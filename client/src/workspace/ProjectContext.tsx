@@ -19,6 +19,8 @@ interface ProjectData {
   plans: Plan[];
   users: PublicUser[];
   reloadPlans(): Promise<void>;
+  /** E.g. after inviting a user from the Project panel. */
+  reloadUsers(): Promise<void>;
   /** Subscribe to live changes from other users (and this one). */
   onChange(listener: (change: Change) => void): () => void;
   /** Also receive live changes of another project (e.g. tasks shown on a timeline). */
@@ -38,9 +40,11 @@ export function ProjectProvider({ project, children }: { project: Project; child
     [project.id],
   );
 
+  const reloadUsers = useCallback(async () => setUsers(await api.users.list()), []);
+
   useEffect(() => {
     void reloadPlans();
-    void api.users.list().then(setUsers);
+    void reloadUsers();
     const connection = new RealtimeConnection(project.id);
     connectionRef.current = connection;
     // Subproject plans can be opened in this workspace: keep them live too.
@@ -58,7 +62,7 @@ export function ProjectProvider({ project, children }: { project: Project; child
       off();
       connection.close();
     };
-  }, [project.id, reloadPlans]);
+  }, [project.id, reloadPlans, reloadUsers]);
 
   const watchProject = useCallback(
     (projectId: string) => connectionRef.current?.watch(projectId),
@@ -70,8 +74,8 @@ export function ProjectProvider({ project, children }: { project: Project; child
   }, []);
 
   const value = useMemo(
-    () => ({ project, plans, users, reloadPlans, onChange, watchProject }),
-    [project, plans, users, reloadPlans, onChange, watchProject],
+    () => ({ project, plans, users, reloadPlans, reloadUsers, onChange, watchProject }),
+    [project, plans, users, reloadPlans, reloadUsers, onChange, watchProject],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

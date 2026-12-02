@@ -8,19 +8,26 @@ import { createAuthProvider } from "../auth/createAuthProvider.js";
 import { SessionStore } from "../auth/sessions.js";
 import { Services } from "../services/Services.js";
 import { fileBackend } from "../testing/backends.js";
+import { MemoryMailer } from "../mail/Mailer.js";
 import { createApp } from "./app.js";
 
 const configText = (allowFileClient: boolean) => `{
   // comments are allowed
   "backend": "file",
   "server": { "port": 0, "allowedOrigins": ["https://planning.example.com"], "allowFileClient": ${allowFileClient} },
-  "auth": { "mode": "local", "local": { "passwordMinLength": 8, "sessionTimeoutMinutes": 5 } }
+  "auth": { "mode": "local", "local": { "passwordMinLength": 8, "sessionTimeoutMinutes": 5, "allowSignUp": true } }
 }`;
 
 async function start(allowFileClient: boolean) {
   const { storage, cleanup } = await fileBackend.create();
   const config = parseConfig(configText(allowFileClient), {});
-  const services = new Services(storage, { passwordMinLength: 8, roleMapping: {} });
+  const mailer = new MemoryMailer();
+  const services = new Services(storage, {
+    passwordMinLength: 8,
+    roleMapping: {},
+    allowSignUp: config.auth.local.allowSignUp,
+    mailer,
+  });
   const sessions = new SessionStore(5);
   const app = createApp({
     services,
@@ -31,7 +38,11 @@ async function start(allowFileClient: boolean) {
   const server: Server = createServer(app);
   await new Promise<void>((r) => server.listen(0, r));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  return { base, stop: async () => (await new Promise((r) => server.close(r)), await cleanup()) };
+  return {
+    base,
+    mailer,
+    stop: async () => (await new Promise((r) => server.close(r)), await cleanup()),
+  };
 }
 
 describe("REST API", () => {
@@ -51,6 +62,7 @@ describe("REST API", () => {
       expect(await (await fetch(`${ctx.base}/api/auth/info`)).json()).toEqual({
         mode: "local",
         setupRequired: true,
+        signUpAllowed: true,
       });
       const setup = await fetch(
         `${ctx.base}/api/auth/setup`,
@@ -104,6 +116,45 @@ describe("REST API", () => {
 
       await fetch(`${ctx.base}/api/auth/logout`, json("POST", undefined, auth));
       expect((await fetch(`${ctx.base}/api/projects`, { headers: auth })).status).toBe(401);
+    });
+
+    it("signs up, emails a link to the requesting client and signs in with the new password", async () => {
+      const origin = "https://planning.example.com";
+      const signUp = await fetch(
+        `${ctx.base}/api/auth/signup`,
+        json(
+          "POST",
+          { username: "dana", displayName: "Dana", email: "dana@example.com" },
+          { Origin: origin },
+        ),
+      );
+      expect(signUp.status).toBe(202);
+      const invalidEmail = await fetch(
+        `${ctx.base}/api/auth/signup`,
+        json("POST", { username: "eve", displayName: "Eve", email: "not-an-address" }),
+      );
+      expect(invalidEmail.status).toBe(400);
+      const text = ctx.mailer.sent[0]!.text;
+      const link = /(\S+#\/set-password\?token=\S+)/.exec(text)![1]!;
+      expect(link.startsWith(`${origin}/#/set-password?token=`)).toBe(true);
+      const token = decodeURIComponent(new URL(link).hash.split("token=")[1]!);
+      const set = await fetch(
+        `${ctx.base}/api/auth/set-password`,
+        json("POST", { token, password: "dana-password" }),
+      );
+      expect(set.status).toBe(200);
+      const result = (await set.json()) as LoginResult;
+      expect(result.user).toMatchObject({ username: "dana", invitationPending: false });
+      expect(result.user).not.toHaveProperty("passwordSetup");
+      const me = await fetch(`${ctx.base}/api/auth/me`, {
+        headers: { Authorization: `Bearer ${result.token}` },
+      });
+      expect(me.status).toBe(200);
+      const again = await fetch(
+        `${ctx.base}/api/auth/set-password`,
+        json("POST", { token, password: "dana-password" }),
+      );
+      expect(again.status).toBe(401);
     });
 
     it("rejects file:// (Origin: null) and unknown origins, allows configured ones", async () => {

@@ -99,7 +99,8 @@ Rules that make `file://` work:
     "port": 8080,
     "allowedOrigins": ["https://planning.example.com"],
     "allowFileClient": false,    // allow clients opened from file:// (Origin: null)
-    "trustProxy": false          // true behind a reverse proxy (e.g. for HTTPS)
+    "trustProxy": false,         // true behind a reverse proxy (e.g. for HTTPS)
+    "publicUrl": "https://planning.example.com/"  // optional: client URL in emailed links
   },
   "mcp": {
     "enabled": true,
@@ -111,11 +112,17 @@ Rules that make `file://` work:
       "refreshTokenDays": 30
     }
   },
+  "mail": {                      // optional: without it, mails go to the server log
+    "smtp": "smtps://user:${SMTP_PASSWORD}@smtp.example.com:465",  // or smtp://…:587 (STARTTLS)
+    "from": "Project Planner <planner@example.com>"
+  },
   "auth": {
     "mode": "local",             // "local" | "sso" | "ldap"
     "local": {
       "passwordMinLength": 12,
-      "sessionTimeoutMinutes": 480
+      "sessionTimeoutMinutes": 480,
+      "allowSignUp": false,      // sign-in page offers "Create an account"
+      "passwordLinkHours": 72    // validity of set-password links
     },
     "sso": {
       "protocol": "oidc",        // "oidc" | "saml"
@@ -145,6 +152,23 @@ Rules that make `file://` work:
 - Authentication is selected with `auth.mode`; only the section for the selected mode is required. Each mode is implemented as an `AuthProvider` behind a common interface in `/server/auth`, so the rest of the server is independent of the mode.
 - For SSO and LDAP, users are created in the system on first login. `roleMapping` can assign roles from external groups; roles can also be managed in the system.
 
+### Local accounts, invitations and email
+
+- **Invitations** (`UserService.invite`, `POST /api/users/invite`; local mode only):
+  - Creates a local user without a password and emails a **set-password link**.
+  - System administrators may invite anyone, also without a project, and may make the new user a system administrator.
+  - Project administrators invite only into a project they administer, with a role. The user and the role assignment are saved in one transaction.
+- **Sign-up** (`auth.local.allowSignUp`, off by default; `POST /api/auth/signup`): the sign-in page offers "Create an account". The account has no password and no projects until the link is used and an administrator adds it to projects. System administrators get a notice email.
+- **Set-password links** (`/server/auth/passwordLinks.ts`):
+  - The token is `<userId>.<secret>`. Only a SHA-256 hash of the secret is stored on the user (`User.passwordSetup`, never sent to clients).
+  - A link is valid for `passwordLinkHours`, can be used once, and a new link replaces the old one.
+  - Using it (`POST /api/auth/set-password`, client route `#/set-password?token=…`) sets the password and signs the user in.
+  - System administrators send new links from the Users page (`POST /api/users/:id/password-link`).
+- **Link URL**: `server.publicUrl`, otherwise the request's `Origin`, otherwise this server (`appUrlOf`). Clients opened from `file://` send `Origin: null`, so set `publicUrl` when the server does not host the client.
+- **Mail** (`/server/mail`): `mail.smtp` sends through nodemailer (`SmtpMailer`). Without `mail`, messages are written to the server log (`LogMailer`). Tests use `MemoryMailer`.
+- **When a link cannot be emailed** (no mail server, no address, or sending failed), the API returns it to the administrator (`PasswordLinkResult.setupUrl`) to pass on. This happens only for users who have no password yet, so a link cannot be used to take over an account in use.
+- **Users page** (`#/users`, system and project administrators): lists users with their memberships. Administrators add and remove roles in projects they administer. System administrators can also edit a user (`PATCH /api/users/:id`: name, email, system-administrator flag; the last system administrator cannot be removed). `PublicUser.invitationPending` marks local users who have not set a password yet.
+
 ## 3. Folder structure
 
 ```
@@ -156,7 +180,7 @@ Rules that make `file://` work:
     /components    shared UI components and status badges
     /workspace     Dockview workspace, panel registry, project data + live updates
     /api           REST client (bearer token in memory) and WebSocket client
-    /auth, /pages  login (local/LDAP/SSO), projects list
+    /auth, /pages  login (local/LDAP/SSO), sign-up and set-password, projects list, users
   /vendor-patches  (empty — library patches only if unavoidable)
 /server
   /src
@@ -164,7 +188,8 @@ Rules that make `file://` work:
     /services      one service per area; workflow.ts holds steps shared by items and approvals
     /api           REST endpoints (Express 5)
     /mcp           MCP server (tools and resources over the same services)
-    /auth          AuthProvider interface + local, OIDC (sso), LDAP providers; sessions
+    /auth          AuthProvider interface + local, OIDC (sso), LDAP providers; sessions; set-password links
+    /mail          outgoing email (SMTP via nodemailer, or the server log) and mail templates
     /realtime      WebSocket live updates
     /storage       StorageAdapter.ts, contract.test.ts, /file FileAdapter, /sql SqlAdapter + migrations
     /config        config.json loading and validation
@@ -199,7 +224,7 @@ Unit and integration tests live next to the code as `*.test.ts`.
 | **Timeline** | User-defined timeline that items are dragged into. |
 | **Workspace/View** | The user's layout of open panels (plans, timelines, calendars), per user and project, plus `viewState` (UI state outside the panel layout, e.g. which projects are expanded in the Project panel's structure tree). |
 | **ReportDefinition** | Saved report setup that can be run repeatedly. |
-| **User / Role / Party** | Users, roles per project/plan, and parties (organisations/teams) that approve. A user has `preferences` (own UI settings kept across sign-ins, e.g. the projects page's expanded projects). |
+| **User / Role / Party** | Users, roles per project/plan, and parties (organisations/teams) that approve. A user has `preferences` (own UI settings kept across sign-ins, e.g. the projects page's expanded projects) and, while a set-password link is open, `passwordSetup` (hash + expiry; see §2). |
 | **AuditLog** | Immutable log of all changes and approvals. |
 
 ### Task kinds
@@ -453,7 +478,8 @@ data/
 - Roles per project/plan: `ADMIN`, `PLAN_OWNER`, `EDITOR`, `APPROVER`, `VIEWER`.
 - Parties represent organisations/teams in approvals; a user can represent a party.
 - All access control is enforced in the server.
-- All changes and approvals are written to the AuditLog.
+- All changes and approvals are written to the AuditLog. This includes invitations, sign-ups, set-password links sent and used, and changes to users.
+- System administrators manage all users. Project administrators invite and assign users in their own projects only (see "Local accounts, invitations and email" in §2).
 
 ## 11. Conventions for Claude
 

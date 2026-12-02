@@ -14,6 +14,8 @@ import {
   createTaskInput,
   createTimelineInput,
   createUserInput,
+  inviteUserInput,
+  updateUserInput,
   decideApprovalInput,
   moveReferenceInput,
   moveTaskInput,
@@ -32,7 +34,7 @@ import {
   updateTimelineInput,
 } from "@planning/shared";
 import type { Services } from "../services/Services.js";
-import { ctxOf } from "./middleware.js";
+import { appUrlOf, ctxOf } from "./middleware.js";
 
 const version = z.object({ version: z.number().int() });
 
@@ -46,7 +48,7 @@ const q = (req: Request, name: string): string | undefined => {
   return typeof value === "string" && value ? value : undefined;
 };
 
-export function apiRoutes(s: Services): Router {
+export function apiRoutes(s: Services, publicUrl?: string): Router {
   const r = Router();
 
   // Users and parties
@@ -57,6 +59,28 @@ export function apiRoutes(s: Services): Router {
       createUserInput.parse(req.body),
     );
     res.status(201).json(user);
+  });
+  r.get(
+    "/users/memberships",
+    async (req, res) => void res.json(await s.users.memberships(ctxOf(req))),
+  );
+  /** Create a local user (optionally straight into a project) and email a set-password link. */
+  r.post("/users/invite", async (req, res) => {
+    res
+      .status(201)
+      .json(
+        await s.users.invite(ctxOf(req), inviteUserInput.parse(req.body), appUrlOf(req, publicUrl)),
+      );
+  });
+  r.patch(
+    "/users/:id",
+    async (req, res) =>
+      void res.json(
+        await s.users.update(ctxOf(req), p(req, "id"), updateUserInput.parse(req.body)),
+      ),
+  );
+  r.post("/users/:id/password-link", async (req, res) => {
+    res.json(await s.users.sendPasswordLink(ctxOf(req), p(req, "id"), appUrlOf(req, publicUrl)));
   });
   r.put("/users/me/preferences", async (req, res) => {
     res.json(await s.users.setPreferences(ctxOf(req), userPreferencesSchema.parse(req.body)));

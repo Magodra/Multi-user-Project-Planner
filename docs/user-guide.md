@@ -24,6 +24,12 @@ This guide is for people who plan and approve work in the planner. If the planne
 
 Sign in with the account your administrator gave you. Depending on the setup, this is a local password, your directory (LDAP) password, or single sign-on.
 
+With local passwords:
+
+- **Invited** by an administrator: you get an email with a link. Open it, choose a password and you are signed in. The email also tells you your username.
+- **Create an account**: if the sign-in page offers it, enter a username, display name and email. You get an email with a link to set your password. A new account is in no project yet: create one, or ask an administrator to add you.
+- **Forgotten password or expired link**: ask a system administrator to send you a new link. A link works once, for a limited time (72 hours unless your administrator changed it).
+
 The Projects page lists your projects as a tree:
 
 - **Expand and collapse** a project with ▸ / ▾ to show or hide its subprojects. The tree remembers what you expanded, also after you sign in again. Projects start collapsed.
@@ -210,3 +216,5 @@ What you can do depends on your role in the project or plan:
 | ADMIN      | Everything in the project, including members and subprojects        |
 
 A role can be given for the whole project or for one plan. Your administrator can also give roles through your directory groups.
+
+Project administrators add people on the **Users** page (link on the Projects page) or in the Project panel under **Members**. With local passwords they can also invite new users there by email. See [Server administration](admin-guide.md#the-users-page).

@@ -31,6 +31,8 @@ On the first start there are no users yet. The login page asks you to create the
 
 Sessions are kept in the server's memory and the client keeps no token on disk. Reloading the page or restarting the server asks you to sign in again.
 
+To add more users, open **Users** on the Projects page and invite them. The development setup has no mail server, so each invitation email, with its set-password link, is written to the server's console. The Users page also shows the link. To send real emails, see [Email](admin-guide.md#email).
+
 ## Plan a first project
 
 1. **Create a project.** On the Projects page, enter a name (and optionally a project type) and choose **Create project**. To make it a subproject, choose a parent project first.

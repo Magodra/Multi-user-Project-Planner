@@ -309,6 +309,18 @@ export interface User extends Versioned {
   externalGroups: string[];
   /** The user's own UI settings, kept across sign-ins. Missing on users stored before it existed. */
   preferences?: UserPreferences;
+  /**
+   * Open set-password link (local users: invitations, sign-ups and new links
+   * sent by an administrator). Never sent to clients.
+   */
+  passwordSetup?: PasswordSetup | null;
+}
+
+/** A set-password link: only the hash of its secret is stored. */
+export interface PasswordSetup {
+  /** SHA-256 (hex) of the link's secret. */
+  tokenHash: string;
+  expiresAt: IsoDateTime;
 }
 
 /** UI settings a user keeps across sign-ins. */
@@ -317,7 +329,10 @@ export interface UserPreferences {
   expandedProjectIds: UUID[];
 }
 
-export type PublicUser = Omit<User, "passwordHash">;
+export type PublicUser = Omit<User, "passwordHash" | "passwordSetup"> & {
+  /** A local user who has not set a password yet (invited or signed up, link not used). */
+  invitationPending: boolean;
+};
 
 export interface Party extends Versioned {
   name: string;

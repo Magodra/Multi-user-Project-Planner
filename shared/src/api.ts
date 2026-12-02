@@ -17,6 +17,7 @@ import type {
   Project,
   PublicUser,
   Role,
+  RoleAssignment,
   Task,
 } from "./types.js";
 
@@ -34,6 +35,35 @@ export interface AuthInfo {
   mode: "local" | "sso" | "ldap";
   /** True in local mode when no users exist yet and the first admin can be created. */
   setupRequired: boolean;
+  /** Local mode with `auth.local.allowSignUp`: the sign-in page offers "Create an account". */
+  signUpAllowed: boolean;
+}
+
+/** Result of sending a set-password link (invitation or new link). */
+export interface PasswordLinkResult {
+  /** The email with the link was sent. */
+  mailSent: boolean;
+  /**
+   * The link itself, only when it could not be emailed (no mail server
+   * configured, no address, or sending failed) and the user has no password
+   * yet, so the administrator can pass it on.
+   */
+  setupUrl: string | null;
+  /** Why the email was not sent. */
+  mailError: string | null;
+}
+
+export interface InviteResult extends PasswordLinkResult {
+  user: PublicUser;
+  /** The role given in the project the user was invited into. */
+  assignment: RoleAssignment | null;
+}
+
+/** A user's role in a project (or one plan of it), with names for display. */
+export interface UserMembership {
+  assignment: RoleAssignment;
+  projectName: string;
+  planName: string | null;
 }
 
 /** A plan that uses an external task, with the reference's effective link type. */

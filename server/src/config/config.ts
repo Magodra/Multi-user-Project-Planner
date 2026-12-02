@@ -27,6 +27,11 @@ const configSchema = z
         clientDir: z.string().optional(),
         /** Behind a reverse proxy (e.g. for HTTPS): trust its X-Forwarded-* headers. */
         trustProxy: z.boolean().default(false),
+        /**
+         * Public URL of the client, used in emailed links (e.g. https://planning.example.com/).
+         * Default: the origin of the request (the hosted client or the server itself).
+         */
+        publicUrl: z.url().optional(),
       })
       .default({ port: 8080, allowedOrigins: [], allowFileClient: false, trustProxy: false }),
     mcp: z
@@ -49,14 +54,31 @@ const configSchema = z
         path: "/mcp",
         oauth: { enabled: false, accessTokenMinutes: 60, refreshTokenDays: 30 },
       }),
+    /** Outgoing email (invitations, set-password links). Without it, mails go to the server log. */
+    mail: z
+      .object({
+        /** smtps://user:pass@host:465, or smtp://user:pass@host:587 (STARTTLS). */
+        smtp: z.string().min(1),
+        from: z.string().min(1),
+      })
+      .optional(),
     auth: z.object({
       mode: z.enum(["local", "sso", "ldap"]),
       local: z
         .object({
           passwordMinLength: z.number().int().min(1).default(12),
           sessionTimeoutMinutes: z.number().int().min(1).default(480),
+          /** The sign-in page offers "Create an account" (the user gets a set-password email). */
+          allowSignUp: z.boolean().default(false),
+          /** How long a set-password link (invitation, sign-up, new link) is valid. */
+          passwordLinkHours: z.number().int().min(1).default(72),
         })
-        .default({ passwordMinLength: 12, sessionTimeoutMinutes: 480 }),
+        .default({
+          passwordMinLength: 12,
+          sessionTimeoutMinutes: 480,
+          allowSignUp: false,
+          passwordLinkHours: 72,
+        }),
       sso: z
         .object({
           protocol: z.enum(["oidc", "saml"]),

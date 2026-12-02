@@ -24,7 +24,13 @@ import type {
   CreateTimelineInput,
   DecideApprovalInput,
   Dependency,
+  InviteResult,
+  InviteUserInput,
   LoginResult,
+  PasswordLinkResult,
+  SignUpInput,
+  UpdateUserInput,
+  UserMembership,
   MoveReferenceInput,
   MoveTaskInput,
   PendingApproval,
@@ -127,12 +133,24 @@ export const api = {
     login: (username: string, password: string) =>
       post<LoginResult>("/api/auth/login", { username, password }),
     exchange: (code: string) => post<LoginResult>("/api/auth/sso/exchange", { code }),
+    /** Create an account; the set-password link is emailed. */
+    signUp: (input: SignUpInput) => post<{ mailSent: boolean }>("/api/auth/signup", input),
+    /** Use a set-password link and sign in. */
+    setPassword: (token: string, password: string) =>
+      post<LoginResult>("/api/auth/set-password", { token, password }),
     logout: () => post<void>("/api/auth/logout"),
     me: () => get<PublicUser>("/api/auth/me"),
     ssoStartUrl: () => `${apiUrl}/api/auth/sso/start`,
   },
   users: {
     list: () => get<PublicUser[]>("/api/users"),
+    /** Role assignments in the projects the signed-in user can read. */
+    memberships: () => get<UserMembership[]>("/api/users/memberships"),
+    invite: (input: InviteUserInput) => post<InviteResult>("/api/users/invite", input),
+    update: (id: string, input: UpdateUserInput) =>
+      patch<PublicUser>(`/api/users/${enc(id)}`, input),
+    sendPasswordLink: (id: string) =>
+      post<PasswordLinkResult>(`/api/users/${enc(id)}/password-link`),
     /** The signed-in user's own UI settings. */
     setPreferences: (preferences: UserPreferences) =>
       put<PublicUser>("/api/users/me/preferences", preferences),

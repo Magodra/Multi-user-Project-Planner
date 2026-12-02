@@ -143,6 +143,7 @@ export function ProjectsPage() {
       <header className="pp-page-header">
         <h1>Projects</h1>
         <span className="pp-spacer" />
+        {(user?.isSystemAdmin || all.some((p) => p.canEdit)) && <Link to="/users">Users</Link>}
         <span>{user?.displayName}</span>
         <button type="button" onClick={() => void signOut()}>
           Sign out
@@ -161,7 +162,13 @@ export function ProjectsPage() {
           Show inactive projects ({inactiveCount})
         </label>
       )}
-      {projects?.length === 0 && <Empty>No projects yet.</Empty>}
+      {projects?.length === 0 && (
+        <Empty>
+          {user?.isSystemAdmin
+            ? "No projects yet."
+            : "No projects yet. Create one below, or ask an administrator to add you to a project."}
+        </Empty>
+      )}
       <ProjectTree
         nodes={buildProjectTree(shown)}
         expanded={expanded}

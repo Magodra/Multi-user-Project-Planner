@@ -87,7 +87,7 @@ export function createApp({ services, provider, sessions, config }: AppDeps): Ex
   if (oauth) app.use(oauthRoutes(oauth, provider));
 
   const auth = authenticate(services, sessions);
-  app.use("/api", auth, apiRoutes(services));
+  app.use("/api", auth, apiRoutes(services, config.server.publicUrl));
 
   if (config.mcp.enabled) {
     // With OAuth: 401s carry WWW-Authenticate with the resource metadata URL,

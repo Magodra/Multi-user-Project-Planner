@@ -47,6 +47,18 @@ export function userFromOAuth(services: Services) {
   };
 }
 
+/**
+ * Where the client is served, for links in emails: `server.publicUrl`, else
+ * the request's origin (already checked against the allowed origins), else
+ * this server (clients opened from file:// send `Origin: null`).
+ */
+export function appUrlOf(req: Request, publicUrl: string | undefined): string {
+  if (publicUrl) return publicUrl;
+  const origin = req.headers.origin;
+  if (origin && origin !== "null") return `${origin}/`;
+  return `${req.protocol}://${req.get("host")}/`;
+}
+
 export function ctxOf(req: Request): ServiceContext {
   if (!req.ctx) throw new UnauthorizedError();
   return req.ctx;

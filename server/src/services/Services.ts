@@ -1,4 +1,3 @@
-import type { Role } from "@planning/shared";
 import type { StorageAdapter } from "../storage/StorageAdapter.js";
 import { AccessService } from "./AccessService.js";
 import { AuditService } from "./AuditService.js";
@@ -11,12 +10,9 @@ import { PlanService } from "./PlanService.js";
 import { ProjectService } from "./ProjectService.js";
 import { ReportService } from "./reports/ReportService.js";
 import { TimelineService, WorkspaceService } from "./TimelineService.js";
-import { UserService } from "./UserService.js";
+import { UserService, type UserServiceOptions } from "./UserService.js";
 
-export interface ServiceOptions {
-  passwordMinLength: number;
-  roleMapping: Record<string, Role>;
-}
+export type ServiceOptions = UserServiceOptions;
 
 /** All services wired together. REST, MCP and WebSocket layers only talk to this. */
 export class Services {
@@ -40,7 +36,7 @@ export class Services {
   ) {
     this.access = new AccessService(storage);
     this.audit = new AuditService(storage, this.access);
-    this.users = new UserService(storage, this.audit, options);
+    this.users = new UserService(storage, this.audit, this.access, options);
     this.projects = new ProjectService(storage, this.access, this.audit, this.events);
     this.plans = new PlanService(storage, this.access, this.audit, this.events);
     this.items = new ItemService(storage, this.access, this.audit, this.events);

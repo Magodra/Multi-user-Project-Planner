@@ -6,6 +6,7 @@ import { loadConfig } from "./config/config.js";
 import { attachWebSocket } from "./realtime/websocket.js";
 import { Services } from "./services/Services.js";
 import { createStorage } from "./storage/createStorage.js";
+import { createMailer } from "./mail/Mailer.js";
 
 async function main(): Promise<void> {
   const config = loadConfig();
@@ -13,7 +14,13 @@ async function main(): Promise<void> {
   const services = new Services(storage, {
     passwordMinLength: config.auth.local.passwordMinLength,
     roleMapping: config.auth.roleMapping,
+    authMode: config.auth.mode,
+    allowSignUp: config.auth.local.allowSignUp,
+    passwordLinkHours: config.auth.local.passwordLinkHours,
+    mailer: createMailer(config.mail),
   });
+  if (config.auth.mode === "local" && !config.mail)
+    console.log("No mail server configured (mail): invitation emails are written to this log");
   // One-off: plan-level links become links per reference (idempotent).
   const converted = await services.links.convertPlanLevelLinks();
   if (converted > 0) console.log(`Converted ${converted} plan-level link(s) to links per task`);

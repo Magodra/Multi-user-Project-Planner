@@ -1,6 +1,6 @@
 import { Router } from "express";
 import type { AuthInfo, LoginResult, User } from "@planning/shared";
-import { loginInput, setupInput } from "@planning/shared";
+import { loginInput, setPasswordInput, setupInput, signUpInput } from "@planning/shared";
 import { ForbiddenError, UnauthorizedError, ValidationError } from "../domain/errors.js";
 import type { AuthProvider } from "../auth/AuthProvider.js";
 import type { SessionStore } from "../auth/sessions.js";
@@ -9,7 +9,7 @@ import type { Services } from "../services/Services.js";
 import { toPublicUser } from "../services/UserService.js";
 import type { PlannerOAuthProvider } from "../auth/oauth/PlannerOAuthProvider.js";
 import { OAUTH_SSO_CONTEXT } from "../auth/oauth/routes.js";
-import { authenticate, ctxOf } from "./middleware.js";
+import { appUrlOf, authenticate, ctxOf } from "./middleware.js";
 
 export function authRoutes(
   services: Services,
@@ -30,6 +30,7 @@ export function authRoutes(
     const info: AuthInfo = {
       mode: provider.mode,
       setupRequired: provider.mode === "local" && !(await services.users.hasUsers()),
+      signUpAllowed: services.users.signUpAllowed,
     };
     res.json(info);
   });
@@ -40,6 +41,20 @@ export function authRoutes(
       throw new ForbiddenError("Setup is only available in local mode");
     const user = await services.users.setupFirstAdmin(setupInput.parse(req.body));
     res.status(201).json(issue(user));
+  });
+
+  /** Self-registration (local mode, `auth.local.allowSignUp`): emails a set-password link. */
+  router.post("/api/auth/signup", async (req, res) => {
+    await services.users.signUp(
+      signUpInput.parse(req.body),
+      appUrlOf(req, config.server.publicUrl),
+    );
+    res.status(202).json({ mailSent: true });
+  });
+
+  /** Use a set-password link (invitation, sign-up or new link) and sign in. */
+  router.post("/api/auth/set-password", async (req, res) => {
+    res.json(issue(await services.users.setPassword(setPasswordInput.parse(req.body))));
   });
 
   router.post("/api/auth/login", async (req, res) => {

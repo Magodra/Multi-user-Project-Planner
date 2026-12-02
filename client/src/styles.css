@@ -200,6 +200,56 @@ button:disabled {
 .pp-b-inactive {
   color: var(--pp-muted);
 }
+.pp-b-admin {
+  color: #7c3aed;
+}
+
+/* Users page and invitations */
+.pp-user {
+  background: var(--pp-surface);
+  border: 1px solid var(--pp-border);
+  border-radius: var(--pp-radius);
+  padding: 0.4rem 0.7rem;
+}
+.pp-user > header {
+  margin: 0;
+  align-items: center;
+}
+.pp-memberships {
+  margin: 0.3rem 0;
+  table-layout: fixed;
+}
+.pp-memberships th {
+  font-weight: 600;
+  font-size: 0.85rem;
+  color: var(--pp-muted);
+}
+.pp-memberships th:nth-child(3),
+.pp-memberships td:nth-child(3) {
+  width: 8rem;
+}
+.pp-memberships th:nth-child(4),
+.pp-memberships td:nth-child(4) {
+  width: 5rem;
+  text-align: right;
+}
+.pp-add-to-project {
+  margin: 0.2rem 0;
+}
+.pp-notice {
+  margin: 0.4rem 0;
+}
+.pp-notice input {
+  flex: 1;
+  min-width: 12rem;
+}
+.pp-invite-details {
+  margin: 0.6rem 0;
+}
+.pp-invite-details > summary {
+  cursor: pointer;
+  color: var(--pp-primary);
+}
 .pp-tree,
 .pp-tree-group {
   list-style: none;

@@ -38,6 +38,39 @@ export const createUserInput = setupInput.extend({
   partyIds: z.array(id).default([]),
 });
 
+const newUserFields = {
+  username: z.string().trim().min(1).max(100),
+  displayName: z.string().trim().min(1).max(200),
+  email: z.email(),
+};
+
+/** Self-registration from the sign-in page (local mode, `auth.local.allowSignUp`). */
+export const signUpInput = z.object(newUserFields);
+
+/** An administrator creates a local user, who gets an email with a set-password link. */
+export const inviteUserInput = z.object({
+  ...newUserFields,
+  isSystemAdmin: z.boolean().default(false),
+  /** Add the user to this project right away; required unless the caller is a system administrator. */
+  projectId: id.nullable().default(null),
+  /** With `projectId`: the role on one plan instead of the whole project. */
+  planId: id.nullable().default(null),
+  role: roleSchema.default("VIEWER"),
+});
+
+/** Use a set-password link. */
+export const setPasswordInput = z.object({
+  token: z.string().min(1),
+  password: z.string().min(1),
+});
+
+export const updateUserInput = z.object({
+  version: z.number().int(),
+  displayName: z.string().trim().min(1).max(200).optional(),
+  email: z.union([z.email(), z.literal("")]).optional(),
+  isSystemAdmin: z.boolean().optional(),
+});
+
 export const createPartyInput = z.object({
   name: z.string().min(1),
   description: z.string().default(""),
@@ -284,6 +317,10 @@ export const runReportInput = z.object({
 export type LoginInput = z.infer<typeof loginInput>;
 export type SetupInput = z.infer<typeof setupInput>;
 export type CreateUserInput = z.infer<typeof createUserInput>;
+export type SignUpInput = z.infer<typeof signUpInput>;
+export type InviteUserInput = z.infer<typeof inviteUserInput>;
+export type SetPasswordInput = z.infer<typeof setPasswordInput>;
+export type UpdateUserInput = z.infer<typeof updateUserInput>;
 export type CreatePartyInput = z.infer<typeof createPartyInput>;
 export type CreateProjectInput = z.infer<typeof createProjectInput>;
 export type UpdateProjectInput = z.infer<typeof updateProjectInput>;

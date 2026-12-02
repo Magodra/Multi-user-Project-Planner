@@ -72,13 +72,14 @@ On the first start with local sign-in and no users, the login page asks for the 
 
 ### `server`
 
-| Setting           | Default | Meaning                                                                                        |
-| ----------------- | ------- | ---------------------------------------------------------------------------------------------- |
-| `port`            | 8080    | HTTP port                                                                                      |
-| `allowedOrigins`  | `[]`    | Web origins allowed to call the API (CORS), e.g. `["https://planning.example.com"]`            |
-| `allowFileClient` | false   | Allow clients opened from `file://` (they send `Origin: null`)                                 |
-| `clientDir`       | —       | Serve the built client from this directory, e.g. `"./client/dist"`. Omit to serve only the API |
-| `trustProxy`      | false   | Set to true behind a reverse proxy, so its `X-Forwarded-*` headers are trusted                 |
+| Setting           | Default | Meaning                                                                                                     |
+| ----------------- | ------- | ----------------------------------------------------------------------------------------------------------- |
+| `port`            | 8080    | HTTP port                                                                                                   |
+| `allowedOrigins`  | `[]`    | Web origins allowed to call the API (CORS), e.g. `["https://planning.example.com"]`                         |
+| `allowFileClient` | false   | Allow clients opened from `file://` (they send `Origin: null`)                                              |
+| `clientDir`       | —       | Serve the built client from this directory, e.g. `"./client/dist"`. Omit to serve only the API              |
+| `trustProxy`      | false   | Set to true behind a reverse proxy, so its `X-Forwarded-*` headers are trusted                              |
+| `publicUrl`       | —       | The client's public URL, used in emailed links, e.g. `"https://planning.example.com/"`. See [Email](#email) |
 
 The server speaks plain HTTP. For HTTPS, put it behind a reverse proxy (nginx, IIS, Caddy, a load balancer) that also forwards WebSocket upgrades, and set `trustProxy: true`. See [Behind nginx](#behind-nginx) for a complete example.
 
@@ -278,11 +279,50 @@ Choose the mode with `auth.mode`. Only the section for that mode is needed.
 ```jsonc
 "auth": {
   "mode": "local",
-  "local": { "passwordMinLength": 12, "sessionTimeoutMinutes": 480 }
+  "local": {
+    "passwordMinLength": 12,
+    "sessionTimeoutMinutes": 480,
+    "allowSignUp": false,
+    "passwordLinkHours": 72
+  }
 }
 ```
 
-Passwords are stored as scrypt hashes. A session lasts `sessionTimeoutMinutes`.
+| Setting                 | Default | Meaning                                                                    |
+| ----------------------- | ------- | -------------------------------------------------------------------------- |
+| `passwordMinLength`     | 12      | Minimum password length                                                    |
+| `sessionTimeoutMinutes` | 480     | How long a session lasts                                                   |
+| `allowSignUp`           | false   | The sign-in page offers **Create an account**                              |
+| `passwordLinkHours`     | 72      | How long a set-password link (invitation, sign-up or new link) can be used |
+
+Passwords are stored as scrypt hashes.
+
+New users get an email with a **set-password link**. The link can be used once and expires after `passwordLinkHours`. Sending a new link makes the old one stop working. Only a hash of the link is stored, so a copy of the data directory or database does not contain usable links.
+
+With `allowSignUp`, anyone who can reach the sign-in page can create an account. The account has no projects until an administrator adds it to one, and system administrators get an email about every new account. Leave it off on servers that can be reached from the internet, unless that is what you want.
+
+### Email
+
+Invitations and set-password links are sent by email. Configure an SMTP server in `mail`:
+
+```jsonc
+"mail": {
+  "smtp": "smtps://planner%40example.com:${SMTP_PASSWORD}@smtp.example.com:465",
+  "from": "Project Planner <planner@example.com>"
+}
+```
+
+- `smtps://` connects with TLS (usually port 465). `smtp://` starts plain and upgrades with STARTTLS (usually port 587).
+- Characters with a special meaning in a URL must be percent-encoded in the user name and password, e.g. `@` as `%40`.
+- Keep the password in an environment variable (`${SMTP_PASSWORD}`).
+
+**Without `mail`**, nothing is sent and each email, with its link, is written to the server log. The server says so at startup. When an administrator invites someone and the link cannot be emailed, the Users page shows the link so it can be passed on another way. This applies only to users who have not set a password yet. A new link for an existing account is only ever sent by email.
+
+**Links in the emails** point to the client:
+
+- With `server.publicUrl` set, the links use that URL.
+- Without it, they use the address the administrator's browser used, or this server's own address when the client was opened from a file.
+- Set `publicUrl` when the client is not hosted by this server, or when people reach the planner under a different address than the administrators do.
 
 ### LDAP (`"ldap"`)
 
@@ -335,10 +375,31 @@ With LDAP and SSO, users are created on their first sign-in. `roleMapping` gives
 - **Roles** per project or plan: ADMIN, PLAN_OWNER, EDITOR, APPROVER and VIEWER (see the [User guide](user-guide.md#roles)).
   - The user who creates a project becomes its administrator.
   - Project administrators assign roles in the Project panel under **Members**, for the whole project or for one plan.
-- **System administrators**: the first administrator, and users created as such. They can create users and parties.
+- **System administrators**: the first administrator, and users created as such. They can manage all users and create parties.
 - **Parties** are organisations or teams that take part in approvals. A user can represent one or more parties.
 
-Creating local users and parties has no screen yet; use the REST API with a system administrator's token:
+### The Users page
+
+System administrators and project administrators open **Users** from the Projects page.
+
+- **Invite a user** (local sign-in only): enter a username, display name and email, and optionally a project, plan and role. The user gets an email with a set-password link ([Email](#email)).
+  - Project administrators can invite only into projects they administer.
+  - System administrators can also invite without a project, and can make the new user a system administrator.
+  - Project administrators can also invite from the Project panel, under **Members** → **Invite a new user into this project**.
+- **All users** lists everyone with their projects and roles. Use **Search**, or **Only users without projects** to find users who are in no project yet, such as new sign-ups.
+  - Add a user to a project, or remove a role, in projects you administer.
+  - **INVITED** marks a user who has not set a password yet.
+- **System administrators** can also:
+  - **Edit** a user's display name, email and system-administrator flag. The last system administrator cannot lose the flag.
+  - Click **Send password link** (**Send invitation again** for an invited user) to email a local user a new link, for example after a forgotten password or an expired invitation. Older links stop working.
+
+With LDAP and single sign-on, users appear here after their first sign-in. The page is then used to add them to projects; there are no invitations or passwords.
+
+Every invitation, sign-up, link sent or used, and change to a user is written to the audit log.
+
+### Parties and the REST API
+
+Parties have no screen yet. Use the REST API with a system administrator's token. A local user can also be created there with a password set straight away:
 
 ```sh
 # Sign in and keep the token

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import type { AuthInfo } from "@planning/shared";
 import { api } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
@@ -96,6 +96,11 @@ export function LoginPage() {
           </>
         )}
         <ErrorText error={error} />
+        {info?.signUpAllowed && !info.setupRequired && (
+          <p className="pp-hint">
+            New here? <Link to="/signup">Create an account</Link>
+          </p>
+        )}
         {info && <p className="pp-hint">Authentication: {info.mode}</p>}
       </form>
     </main>

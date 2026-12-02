@@ -19,7 +19,8 @@
     "allowedOrigins": ["https://planning.example.com"],
     "allowFileClient": false, // allow clients opened from file:// (Origin: null)
     "clientDir": "./client/dist", // serve the built client (hosted mode); omit to disable
-    "trustProxy": false // true behind a reverse proxy (e.g. for HTTPS)
+    "trustProxy": false, // true behind a reverse proxy (e.g. for HTTPS)
+    "publicUrl": "https://planning.example.com/" // client URL in emailed links; default: the request's origin
   },
   "mcp": {
     "enabled": true,
@@ -32,11 +33,19 @@
       "refreshTokenDays": 30
     }
   },
+  // Outgoing email (invitations, set-password links). Omit to write the mails to the server log.
+  "mail": {
+    // smtps://…:465 (TLS) or smtp://…:587 (STARTTLS)
+    "smtp": "smtps://planner%40example.com:${SMTP_PASSWORD}@smtp.example.com:465",
+    "from": "Project Planner <planner@example.com>"
+  },
   "auth": {
     "mode": "local", // "local" | "sso" | "ldap"
     "local": {
       "passwordMinLength": 12,
-      "sessionTimeoutMinutes": 480
+      "sessionTimeoutMinutes": 480,
+      "allowSignUp": false, // the sign-in page offers "Create an account"
+      "passwordLinkHours": 72 // how long a set-password link is valid
     }
     // "sso": {
     //   "protocol": "oidc",

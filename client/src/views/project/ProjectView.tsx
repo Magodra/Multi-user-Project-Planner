@@ -1,13 +1,30 @@
 /** Project settings: plans and subprojects, members and roles. */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ROLES, type Role } from "@planning/shared";
 import { api } from "../../api/client";
+import { useAuth } from "../../auth/AuthContext";
+import { InviteUserForm } from "../../components/InviteUserForm";
 import { ErrorText, Field, useAction } from "../../components/ui";
 import { useLive, useProject } from "../../workspace/ProjectContext";
 import { ProjectStructure } from "./ProjectStructure";
 
 export function ProjectView() {
-  const { project, plans, users, reloadPlans } = useProject();
+  const { project, plans, users, reloadPlans, reloadUsers } = useProject();
+  const { user: me } = useAuth();
+  // Inviting new users: local accounts, and only for the project's administrators.
+  const [canInvite, setCanInvite] = useState(false);
+  useEffect(() => {
+    let current = true;
+    void Promise.all([api.auth.info(), api.projects.list()]).then(
+      ([info, projects]) =>
+        current &&
+        setCanInvite(info.mode === "local" && !!projects.find((p) => p.id === project.id)?.canEdit),
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
+  }, [project.id]);
   const { data: members, reload: reloadMembers } = useLive(
     () => api.projects.members(project.id),
     (c) => c.entityType === "roleAssignment",
@@ -139,6 +156,21 @@ export function ProjectView() {
             Assign
           </button>
         </div>
+        {canInvite && (
+          <details className="pp-invite-details">
+            <summary>Invite a new user into this project</summary>
+            <InviteUserForm
+              projects={[project]}
+              fixedProjectId={project.id}
+              allowNoProject={false}
+              canMakeSystemAdmin={me?.isSystemAdmin ?? false}
+              onInvited={() => {
+                void reloadUsers();
+                void reloadMembers();
+              }}
+            />
+          </details>
+        )}
       </section>
     </div>
   );
