@@ -11,16 +11,16 @@ The user interface is an HTML page with Gantt charts, timelines and a calendar v
 ## 2. Architecture
 
 ```
-┌──────────────────────────────┐
-│  Client (HTML + JS/TS)       │  Gantt, timelines, calendars, reports
-└──────────────┬───────────────┘
+┌───────────────────────────────┐
+│  Client (HTML + JS/TS)        │  Gantt, timelines, calendars, reports
+└──────────────┬────────────────┘
                │ REST/JSON (+ WebSocket for live updates)
-┌──────────────▼───────────────┐
+┌──────────────▼────────────────┐
 │  Application server           │  Business logic, approvals, access control
 │  └─ StorageAdapter (interface)│
 │      ├─ FileAdapter           │  JSON files on disk
 │      └─ SqlAdapter            │  PostgreSQL / SQLite / SQL Server / MariaDB
-└──────────────────────────────┘
+└───────────────────────────────┘
 ```
 
 - **All business logic lives in the server**, not in the client and not in the adapters. Adapters only store and retrieve.
