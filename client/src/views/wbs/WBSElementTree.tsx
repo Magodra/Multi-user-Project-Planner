@@ -2,33 +2,24 @@
  * WBS Element Tree: Hierarchical tree of WBS elements within a project.
  */
 import { useEffect, useState } from "react";
-import { type UUID } from "@planning/shared";
+import type { UUID, WBSElement as WBSElementType } from "@planning/shared";
 import { api } from "../../api/client";
-
-export interface WBSElement {
-  id: UUID;
-  wbsProjectId: UUID;
-  projectId: UUID;
-  title: string;
-  code: string;
-  description?: string;
-  wbsIndex: number;
-  calculatedWBSCode: string;
-  parentId: UUID | null;
-  isWorkPackage: boolean;
-  sortOrder: number;
-  version: number;
-}
+import { WBSElementDialog } from "./WBSElementDialog";
 
 export interface Props {
   wbsProjectId: UUID;
 }
 
 export function WBSElementTree({ wbsProjectId }: Props) {
-  const [elements, setElements] = useState<WBSElement[]>([]);
+  const [elements, setElements] = useState<WBSElementType[]>([]);
   const [loading, setLoading] = useState(true);
   const [expandedIds, setExpandedIds] = useState<Set<UUID>>(new Set());
   const [error, setError] = useState<string | null>(null);
+  const [dialogState, setDialogState] = useState<{
+    mode: "create" | "edit";
+    parentId: UUID | null;
+    element?: WBSElementType;
+  } | null>(null);
 
   useEffect(() => {
     const load = async () => {
@@ -68,25 +59,197 @@ export function WBSElementTree({ wbsProjectId }: Props) {
     }
   };
 
-  const handleAddChild = (_parentId: UUID) => {
-    // TODO: Open dialog to create child element
+  const handleAddChild = (parentId: UUID) => {
+    // Check if parent is a work package - cannot add children to work packages
+    const parent = elements.find((e) => e.id === parentId);
+    if (parent?.isWorkPackage) {
+      setError("Cannot add children to a work package (leaf node)");
+      return;
+    }
+
+    setDialogState({
+      mode: "create",
+      parentId,
+      element: undefined,
+    });
   };
 
-  const handleMoveUp = async (_element: WBSElement) => {
-    // TODO: Reorder up
+  const handleEditElement = (element: WBSElementType) => {
+    setDialogState({
+      mode: "edit",
+      parentId: element.parentId,
+      element,
+    });
   };
 
-  const handleMoveDown = async (_element: WBSElement) => {
-    // TODO: Reorder down
+  const handleMoveUp = async (element: WBSElementType) => {
+    // Find siblings and swap sort order with the one above
+    const siblings = elements.filter(
+      (e) => e.parentId === element.parentId && e.wbsProjectId === wbsProjectId,
+    );
+    siblings.sort((a, b) => a.sortOrder - b.sortOrder);
+
+    const currentIndex = siblings.findIndex((e) => e.id === element.id);
+    if (currentIndex <= 0) return; // Already at top
+
+    const sibling = siblings[currentIndex - 1];
+    if (!sibling) return;
+
+    try {
+      setError(null);
+      // Swap sort orders
+      await api.wbs.updateElement(element.id, {
+        version: element.version,
+        sortOrder: sibling.sortOrder,
+      });
+      await api.wbs.updateElement(sibling.id, {
+        version: sibling.version,
+        sortOrder: element.sortOrder,
+      });
+
+      // Update local state
+      setElements(
+        elements.map((e) => {
+          if (e.id === element.id) return { ...e, sortOrder: sibling.sortOrder };
+          if (e.id === sibling.id) return { ...e, sortOrder: element.sortOrder };
+          return e;
+        }),
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to move element up");
+    }
   };
 
-  const handleIndent = async (_element: WBSElement) => {
-    // TODO: Indent into previous sibling
+  const handleMoveDown = async (element: WBSElementType) => {
+    // Find siblings and swap sort order with the one below
+    const siblings = elements.filter(
+      (e) => e.parentId === element.parentId && e.wbsProjectId === wbsProjectId,
+    );
+    siblings.sort((a, b) => a.sortOrder - b.sortOrder);
+
+    const currentIndex = siblings.findIndex((e) => e.id === element.id);
+    if (currentIndex >= siblings.length - 1) return; // Already at bottom
+
+    const sibling = siblings[currentIndex + 1];
+    if (!sibling) return;
+
+    try {
+      setError(null);
+      // Swap sort orders
+      await api.wbs.updateElement(element.id, {
+        version: element.version,
+        sortOrder: sibling.sortOrder,
+      });
+      await api.wbs.updateElement(sibling.id, {
+        version: sibling.version,
+        sortOrder: element.sortOrder,
+      });
+
+      // Update local state
+      setElements(
+        elements.map((e) => {
+          if (e.id === element.id) return { ...e, sortOrder: sibling.sortOrder };
+          if (e.id === sibling.id) return { ...e, sortOrder: element.sortOrder };
+          return e;
+        }),
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to move element down");
+    }
   };
 
-  const handleOutdent = async (_element: WBSElement) => {
-    if (!_element.parentId) return; // Already at root
-    // TODO: Outdent one level up
+  const handleIndent = async (element: WBSElementType) => {
+    // Cannot indent if no parent or at root
+    if (!element.parentId) return;
+
+    // Find the sibling above this element to use as new parent
+    const siblings = elements.filter(
+      (e) => e.parentId === element.parentId && e.wbsProjectId === wbsProjectId,
+    );
+    siblings.sort((a, b) => a.sortOrder - b.sortOrder);
+
+    const currentIndex = siblings.findIndex((e) => e.id === element.id);
+    if (currentIndex <= 0) return; // Cannot indent if first sibling
+
+    const newParent = siblings[currentIndex - 1];
+    if (!newParent || newParent.isWorkPackage) return; // Cannot indent under work package
+
+    try {
+      setError(null);
+      // Move element under new parent, as last child
+      const newSortOrder = (Math.max(...elements
+        .filter((e) => e.parentId === newParent.id)
+        .map((e) => e.sortOrder), 0) + 1);
+
+      await api.wbs.updateElement(element.id, {
+        version: element.version,
+        parentId: newParent.id,
+        sortOrder: newSortOrder,
+      });
+
+      // Update local state
+      setElements(
+        elements.map((e) => {
+          if (e.id === element.id) {
+            return { ...e, parentId: newParent.id, sortOrder: newSortOrder };
+          }
+          return e;
+        }),
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to indent element");
+    }
+  };
+
+  const handleOutdent = async (element: WBSElementType) => {
+    if (!element.parentId) return; // Already at root
+
+    const currentParent = elements.find((e) => e.id === element.parentId);
+    if (!currentParent || !currentParent.parentId) return; // Parent is at root
+
+    try {
+      setError(null);
+      // Move element to parent's level, right after parent
+      const newSortOrder = (currentParent.sortOrder + 1);
+
+      await api.wbs.updateElement(element.id, {
+        version: element.version,
+        parentId: currentParent.parentId,
+        sortOrder: newSortOrder,
+      });
+
+      // Adjust sort orders for siblings that were between parent and new position
+      const affectedSiblings = elements.filter(
+        (e) =>
+          e.parentId === currentParent.parentId &&
+          e.sortOrder > currentParent.sortOrder &&
+          e.id !== element.id,
+      );
+
+      await Promise.all(
+        affectedSiblings.map((e) =>
+          api.wbs.updateElement(e.id, {
+            version: e.version,
+            sortOrder: e.sortOrder + 1,
+          }),
+        ),
+      );
+
+      // Update local state
+      setElements(
+        elements.map((e) => {
+          if (e.id === element.id) {
+            return { ...e, parentId: currentParent.parentId, sortOrder: newSortOrder };
+          }
+          if (affectedSiblings.find((s) => s.id === e.id)) {
+            return { ...e, sortOrder: e.sortOrder + 1 };
+          }
+          return e;
+        }),
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to outdent element");
+    }
   };
 
   if (loading) {
@@ -100,7 +263,7 @@ export function WBSElementTree({ wbsProjectId }: Props) {
   // Build tree structure: elements with parentId are shown as children
   const rootElements = elements.filter((e) => !e.parentId);
 
-  const renderElement = (element: WBSElement, depth: number): React.ReactNode[] => {
+  const renderElement = (element: WBSElementType, depth: number): React.ReactNode[] => {
     const children = elements.filter((e) => e.parentId === element.id);
     const isExpanded = expandedIds.has(element.id);
     const hasChildren = children.length > 0;
@@ -124,6 +287,15 @@ export function WBSElementTree({ wbsProjectId }: Props) {
         </div>
 
         <div className="wbs-element-actions">
+          <button
+            type="button"
+            className="btn-icon"
+            onClick={() => handleEditElement(element)}
+            title="Edit element"
+          >
+            ✎
+          </button>
+
           <button
             type="button"
             className="btn-icon"
@@ -194,19 +366,38 @@ export function WBSElementTree({ wbsProjectId }: Props) {
   };
 
   return (
-    <div className="wbs-element-tree">
-      {rootElements.length === 0 ? (
-        <div className="empty-state">
-          <p>No elements in this WBS project.</p>
-          <button type="button" className="btn-secondary" onClick={() => handleAddChild(wbsProjectId)}>
-            Create first element
-          </button>
-        </div>
-      ) : (
-        rootElements
-          .sort((a, b) => a.sortOrder - b.sortOrder)
-          .flatMap((e) => renderElement(e, 0))
+    <>
+      <div className="wbs-element-tree">
+        {rootElements.length === 0 ? (
+          <div className="empty-state">
+            <p>No elements in this WBS project.</p>
+            <button type="button" className="btn-secondary" onClick={() => handleAddChild(wbsProjectId)}>
+              Create first element
+            </button>
+          </div>
+        ) : (
+          rootElements
+            .sort((a, b) => a.sortOrder - b.sortOrder)
+            .flatMap((e) => renderElement(e, 0))
+        )}
+      </div>
+
+      {dialogState && (
+        <WBSElementDialog
+          wbsProjectId={wbsProjectId}
+          parentId={dialogState.parentId}
+          element={dialogState.element}
+          onSave={(element) => {
+            setElements(
+              dialogState.mode === "create"
+                ? [...elements, element]
+                : elements.map((e) => (e.id === element.id ? element : e)),
+            );
+            setDialogState(null);
+          }}
+          onCancel={() => setDialogState(null)}
+        />
       )}
-    </div>
+    </>
   );
 }
