@@ -87,7 +87,7 @@ export class ActivityNetworkService {
     return this.storage.save("activityNetwork", updated);
   }
 
-  async deleteNetwork(id: UUID, userId: UUID): Promise<void> {
+  async deleteNetwork(id: UUID, _userId: UUID): Promise<void> {
     const network = await this.getNetwork(id);
     if (!network) {
       throw new ValidationError("Activity network not found", "not_found");
@@ -154,6 +154,7 @@ export class ActivityNetworkService {
       createdBy: userId,
       updatedAt: new Date().toISOString(),
       updatedBy: userId,
+      projectId: network.projectId, // Added for FileAdapter path resolution
       activityNetworkId: networkId,
       fromWorkPackageId: input.fromWorkPackageId,
       toWorkPackageId: input.toWorkPackageId,
@@ -192,7 +193,7 @@ export class ActivityNetworkService {
     return this.storage.save("activityNetworkLink", updated);
   }
 
-  async deleteLink(id: UUID, userId: UUID): Promise<void> {
+  async deleteLink(id: UUID, _userId: UUID): Promise<void> {
     const link = await this.getLink(id);
     if (!link) {
       throw new ValidationError("Activity network link not found", "not_found");

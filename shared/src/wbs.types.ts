@@ -27,6 +27,7 @@ export interface WBSProject extends Versioned {
  * The kind (container vs work package) is derived from whether it has children.
  */
 export interface WBSElement extends Versioned {
+  projectId: UUID; // For FileAdapter path resolution (projects/<projectId>/wbs/elements/)
   wbsProjectId: UUID;
   /** Parent element ID; null means this is the root under a WBSProject */
   parentId: UUID | null;
@@ -89,6 +90,7 @@ export interface ActivityNetwork extends Versioned {
  * Represents a task dependency between two work packages.
  */
 export interface ActivityNetworkLink extends Versioned {
+  projectId: UUID; // For FileAdapter path resolution (projects/<projectId>/wbs/networkLinks.json)
   activityNetworkId: UUID;
   /** FK to WBSElement; must have isWorkPackage=true */
   fromWorkPackageId: UUID;

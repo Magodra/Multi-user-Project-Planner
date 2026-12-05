@@ -97,7 +97,7 @@ export class WBSService {
       throw new ValidationError("WBS project not found", "not_found");
     }
 
-    let cascade: WBSDeleteCascadeInfo = {
+    const cascade: WBSDeleteCascadeInfo = {
       deletedElements: 0,
       removedTaskLinks: 0,
       removedFromNetworks: 0,
@@ -152,6 +152,12 @@ export class WBSService {
     input: CreateWBSElementInput,
     userId: UUID,
   ): Promise<WBSElement> {
+    // Get the WBS project to retrieve projectId
+    const wbsProject = await this.storage.get("wbsProject", wbsProjectId);
+    if (!wbsProject) {
+      throw new ValidationError("WBS project not found", "not_found");
+    }
+
     // Verify parent exists (if provided)
     if (input.parentId) {
       const parent = await this.getElement(input.parentId);
@@ -178,6 +184,7 @@ export class WBSService {
       createdBy: userId,
       updatedAt: new Date().toISOString(),
       updatedBy: userId,
+      projectId: wbsProject.projectId, // For FileAdapter path resolution
       wbsProjectId,
       parentId: input.parentId || null,
       title: input.title,
@@ -451,7 +458,7 @@ export class WBSService {
     tx: StorageAdapter,
     userId: UUID,
   ): Promise<WBSDeleteCascadeInfo> {
-    let cascade: WBSDeleteCascadeInfo = {
+    const cascade: WBSDeleteCascadeInfo = {
       deletedElements: 0,
       removedTaskLinks: 0,
       removedFromNetworks: 0,

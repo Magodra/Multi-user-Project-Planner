@@ -1,7 +1,18 @@
 /** StorageAdapter contract, run against every backend (CLAUDE.md §12). */
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
-import type { AuditLogEntry, Baseline, OAuthClient, Party, Task, Timeline } from "@planning/shared";
+import type {
+  AuditLogEntry,
+  Baseline,
+  OAuthClient,
+  Party,
+  Task,
+  Timeline,
+  WBSProject,
+  WBSElement,
+  ActivityNetwork,
+  ActivityNetworkLink,
+} from "@planning/shared";
 import { ConflictError, ValidationError } from "../domain/errors.js";
 import type { StorageAdapter } from "./StorageAdapter.js";
 import { allBackends } from "../testing/backends.js";
@@ -231,5 +242,211 @@ describe.each(allBackends)("StorageAdapter contract: $name", (backend) => {
     ]);
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
     expect(results.filter((r) => r.status === "rejected")).toHaveLength(1);
+  });
+
+  describe("WBS entities", () => {
+    it("creates and retrieves WBS Projects", async () => {
+      const wbsProject: WBSProject = {
+        ...meta(),
+        projectId,
+        name: "Main WBS",
+        description: "Main work breakdown structure",
+        projectNumber: 1,
+        sortOrder: 0,
+      };
+      const saved = await storage.save("wbsProject", wbsProject);
+      expect(saved.version).toBe(1);
+      const retrieved = await storage.get("wbsProject", wbsProject.id);
+      expect(retrieved).not.toBeNull();
+      expect(retrieved).toEqual(saved);
+    });
+
+    it("queries WBS Projects by projectId", async () => {
+      const wbsProject1: WBSProject = {
+        ...meta(),
+        projectId,
+        name: "WBS 1",
+        description: "",
+        projectNumber: 1,
+        sortOrder: 0,
+      };
+      const wbsProject2: WBSProject = {
+        ...meta(),
+        projectId: randomUUID(),
+        name: "WBS 2",
+        description: "",
+        projectNumber: 1,
+        sortOrder: 0,
+      };
+      await storage.save("wbsProject", wbsProject1);
+      await storage.save("wbsProject", wbsProject2);
+      const result = await storage.query("wbsProject", { projectId });
+      expect(result).toHaveLength(1);
+      expect(result[0]!.id).toBe(wbsProject1.id);
+    });
+
+    it("creates and retrieves WBS Elements", async () => {
+      const wbsProject: WBSProject = {
+        ...meta(),
+        projectId,
+        name: "Main WBS",
+        description: "",
+        projectNumber: 1,
+        sortOrder: 0,
+      };
+      const saved1 = await storage.save("wbsProject", wbsProject);
+
+      const element: WBSElement = {
+        ...meta(),
+        projectId, // FileAdapter needs this for path resolution
+        wbsProjectId: saved1.id,
+        parentId: null,
+        code: "1",
+        title: "Phase 1",
+        description: "First phase",
+        wbsIndex: 1,
+        calculatedWBSCode: "1",
+        isWorkPackage: true,
+        sortOrder: 0,
+      };
+      const saved = await storage.save("wbsElement", element);
+      expect(saved.version).toBe(1);
+      const retrieved = await storage.get("wbsElement", element.id);
+      expect(retrieved).not.toBeNull();
+      expect(retrieved).toEqual(saved);
+    });
+
+    it("queries WBS Elements by wbsProjectId", async () => {
+      const wbsProject: WBSProject = {
+        ...meta(),
+        projectId,
+        name: "Main WBS",
+        description: "",
+        projectNumber: 1,
+        sortOrder: 0,
+      };
+      const saved1 = await storage.save("wbsProject", wbsProject);
+
+      const elem1: WBSElement = {
+        ...meta(),
+        projectId, // FileAdapter needs this for path resolution
+        wbsProjectId: saved1.id,
+        parentId: null,
+        code: "1",
+        title: "Phase 1",
+        description: "",
+        wbsIndex: 1,
+        calculatedWBSCode: "1",
+        isWorkPackage: true,
+        sortOrder: 0,
+      };
+      const elem2: WBSElement = {
+        ...meta(),
+        projectId: randomUUID(), // Different project
+        wbsProjectId: randomUUID(),
+        parentId: null,
+        code: "1",
+        title: "Phase 1",
+        description: "",
+        wbsIndex: 1,
+        calculatedWBSCode: "1",
+        isWorkPackage: true,
+        sortOrder: 0,
+      };
+      await storage.save("wbsElement", elem1);
+      await storage.save("wbsElement", elem2);
+      const result = await storage.query("wbsElement", { wbsProjectId: saved1.id });
+      expect(result).toHaveLength(1);
+      expect(result[0]!.id).toBe(elem1.id);
+    });
+
+    it("creates and retrieves Activity Networks", async () => {
+      const network: ActivityNetwork = {
+        ...meta(),
+        projectId,
+        wbsProjectId: randomUUID(),
+        name: "Main Network",
+        description: "Main activity network",
+        viewState: { zoom: 1, panX: 0, panY: 0 },
+      };
+      const saved = await storage.save("activityNetwork", network);
+      expect(saved.version).toBe(1);
+      const retrieved = await storage.get("activityNetwork", network.id);
+      expect(retrieved).not.toBeNull();
+      expect(retrieved).toEqual(saved);
+    });
+
+    it("queries Activity Networks by projectId", async () => {
+      const otherProjectId = randomUUID();
+      const network1: ActivityNetwork = {
+        ...meta(),
+        projectId,
+        wbsProjectId: randomUUID(),
+        name: "Network 1",
+        description: "",
+        viewState: undefined,
+      };
+      const network2: ActivityNetwork = {
+        ...meta(),
+        projectId: otherProjectId,
+        wbsProjectId: randomUUID(),
+        name: "Network 2",
+        description: "",
+        viewState: undefined,
+      };
+      await storage.save("activityNetwork", network1);
+      await storage.save("activityNetwork", network2);
+      const result = await storage.query("activityNetwork", { projectId });
+      expect(result).toHaveLength(1);
+      expect(result[0]!.id).toBe(network1.id);
+    });
+
+    it("creates and retrieves Activity Network Links", async () => {
+      const link: ActivityNetworkLink = {
+        ...meta(),
+        projectId, // FileAdapter needs this for path resolution
+        activityNetworkId: randomUUID(),
+        fromWorkPackageId: randomUUID(),
+        toWorkPackageId: randomUUID(),
+        linkType: "FS",
+        lagValue: 0,
+        lagUnit: "d",
+      };
+      const saved = await storage.save("activityNetworkLink", link);
+      expect(saved.version).toBe(1);
+      const retrieved = await storage.get("activityNetworkLink", link.id);
+      expect(retrieved).not.toBeNull();
+      expect(retrieved).toEqual(saved);
+    });
+
+    it("queries Activity Network Links by activityNetworkId", async () => {
+      const networkId = randomUUID();
+      const otherId = randomUUID();
+      const link1: ActivityNetworkLink = {
+        ...meta(),
+        projectId, // FileAdapter needs this for path resolution
+        activityNetworkId: networkId,
+        fromWorkPackageId: randomUUID(),
+        toWorkPackageId: randomUUID(),
+        linkType: "FS",
+        lagValue: 0,
+        lagUnit: "d",
+      };
+      const link2: ActivityNetworkLink = {
+        ...meta(),
+        projectId: randomUUID(), // Different project
+        activityNetworkId: otherId,
+        fromWorkPackageId: randomUUID(),
+        toWorkPackageId: randomUUID(),
+        linkType: "SS",
+        lagValue: 1,
+        lagUnit: "h",
+      };
+      await storage.save("activityNetworkLink", link1);
+      await storage.save("activityNetworkLink", link2);
+      const result = await storage.query("activityNetworkLink", { activityNetworkId: networkId });
+      expect(result).toHaveLength(1);
+      expect(result[0]!.id).toBe(link1.id);
+    });
   });
 });
