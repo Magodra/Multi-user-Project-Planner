@@ -110,8 +110,23 @@ export function WBSView({ wbsProjectId }: Props) {
 
       {showNewProjectDialog && (
         <WBSProjectDialog
-          onSave={handleCreateProject}
-          onCancel={() => setShowNewProjectDialog(false)}
+          wbs={null}
+          projectId={project.id}
+          onClose={() => setShowNewProjectDialog(false)}
+          onChanged={() => {
+            setShowNewProjectDialog(false);
+            // Reload projects
+            const load = async () => {
+              try {
+                const data = await api.wbs.listProjects(project.id);
+                setProjects(data);
+                setError(null);
+              } catch (err) {
+                setError(err instanceof Error ? err.message : "Failed to load WBS projects");
+              }
+            };
+            load();
+          }}
         />
       )}
     </div>
