@@ -275,20 +275,33 @@ button:disabled {
   margin-left: auto;
   font-size: 0.85rem;
 }
-.pp-tree-timeline::before {
-  content: "";
-  width: 0.7rem;
-  height: 0.25rem;
-  border-radius: 2px;
-  background: var(--pp-slot-1);
+/* Content icons (components/icons.tsx): tree rows and Dockview tabs. */
+.pp-icon {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  color: var(--pp-muted);
 }
-.pp-tree-plan::before {
-  content: "";
-  width: 0.55rem;
-  height: 0.55rem;
-  border-radius: 2px;
-  background: var(--pp-primary);
-  opacity: 0.6;
+.pp-tree-row .pp-icon {
+  margin-right: -0.1rem;
+}
+.pp-icon-project {
+  color: var(--pp-primary);
+}
+.pp-icon-plan {
+  color: var(--pp-primary);
+}
+.pp-icon-timeline {
+  color: var(--pp-slot-1);
+}
+.pp-tab {
+  gap: 0.35rem;
+}
+.pp-tab .pp-icon {
+  width: 0.9rem;
+  height: 0.9rem;
+  color: inherit;
+  opacity: 0.75;
 }
 .pp-task-request + .pp-task-request {
   border-top: 1px solid var(--pp-border);
@@ -454,6 +467,20 @@ body:has(.pp-workspace) {
   border-radius: var(--pp-radius);
   padding: 0.3rem 0.6rem;
   background: var(--pp-surface);
+}
+/* Top-bar buttons and menus with their content icon. */
+.pp-menu summary,
+.pp-top-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.pp-menu summary .pp-icon,
+.pp-top-button .pp-icon {
+  color: var(--pp-primary);
+}
+.pp-menu[open] summary {
+  background: var(--pp-bg, #f3f5f9);
 }
 .pp-menu summary::-webkit-details-marker {
   display: none;

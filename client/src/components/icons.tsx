@@ -1,0 +1,168 @@
+/**
+ * Icons for the kinds of content in the workspace: used on Dockview tabs, the
+ * workspace's top bar and the Project panel's structure tree. Inline SVG (no asset files, so the
+ * single-file build works on file://), drawn in `currentColor` on a 16×16 grid.
+ */
+import type { ReactNode, SVGProps } from "react";
+
+export type ContentKind =
+  | "plan"
+  | "timeline"
+  | "wbs"
+  | "activityNetwork"
+  | "calendar"
+  | "report"
+  | "project"
+  | "members"
+  | "approvals";
+
+type IconProps = Omit<SVGProps<SVGSVGElement>, "children"> & {
+  /** Accessible name; without it the icon is decorative (aria-hidden). */
+  title?: string;
+};
+
+function Svg({ title, children, className, ...rest }: IconProps & { children: ReactNode }) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      width="1em"
+      height="1em"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.4}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className ? `pp-icon ${className}` : "pp-icon"}
+      role={title ? "img" : undefined}
+      aria-hidden={title ? undefined : true}
+      focusable="false"
+      {...rest}
+    >
+      {title && <title>{title}</title>}
+      {children}
+    </svg>
+  );
+}
+
+/** Plan: Gantt bars on a time axis. */
+export function PlanIcon(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M2 2v12h12" />
+      <rect x="4" y="3.5" width="5" height="2" rx="0.5" fill="currentColor" stroke="none" />
+      <rect x="7" y="7" width="5" height="2" rx="0.5" fill="currentColor" stroke="none" />
+      <rect x="9.5" y="10.5" width="4" height="2" rx="0.5" fill="currentColor" stroke="none" />
+    </Svg>
+  );
+}
+
+/** Timeline: an axis with a bar above and a milestone. */
+export function TimelineIcon(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M1.5 10h13" />
+      <path d="M4 8.5v3M8 8.5v3M12 8.5v3" strokeWidth={1} />
+      <rect x="3" y="3.5" width="6.5" height="2.5" rx="0.6" fill="currentColor" stroke="none" />
+      <path d="M12.5 2.8l1.7 1.7-1.7 1.7-1.7-1.7z" fill="currentColor" strokeWidth={0.8} />
+    </Svg>
+  );
+}
+
+/** WBS: a breakdown tree (one box over three). */
+export function WBSIcon(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <rect x="5.5" y="1.5" width="5" height="3.5" rx="0.6" />
+      <path d="M8 5v2.5M3 10V7.5h10V10M8 7.5V10" />
+      <rect x="1" y="10" width="4" height="3.5" rx="0.6" />
+      <rect x="6" y="10" width="4" height="3.5" rx="0.6" />
+      <rect x="11" y="10" width="4" height="3.5" rx="0.6" />
+    </Svg>
+  );
+}
+
+/** Activity network: work packages joined by dependency arrows. */
+export function ActivityNetworkIcon(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <rect x="1" y="6.25" width="3.5" height="3.5" rx="0.6" />
+      <rect x="11.5" y="1.5" width="3.5" height="3.5" rx="0.6" />
+      <rect x="11.5" y="11" width="3.5" height="3.5" rx="0.6" />
+      <path d="M4.5 7.2L10.5 3.6M4.5 8.8l6 3.6" />
+      <path d="M9 2.9l1.6.6-.9 1.4M9 13.1l1.6-.6-.9-1.4" />
+    </Svg>
+  );
+}
+
+/** Calendar: a month sheet. */
+export function CalendarIcon(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <rect x="1.75" y="3" width="12.5" height="11" rx="1.2" />
+      <path d="M1.75 6.5h12.5M5 1.5v3M11 1.5v3" />
+      <path d="M4.5 9h1M7.5 9h1M10.5 9h1M4.5 11.5h1M7.5 11.5h1" strokeWidth={1.6} />
+    </Svg>
+  );
+}
+
+/** Report: a page with a chart. */
+export function ReportIcon(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M3 1.5h6.5L13 5v9.5H3z" />
+      <path d="M9.5 1.5V5H13" />
+      <path d="M5.5 12.5V10M8 12.5V8M10.5 12.5V9.5" strokeWidth={1.6} />
+    </Svg>
+  );
+}
+
+/** Project: a folder. */
+export function ProjectIcon(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M1.5 4V13a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V5.5a1 1 0 0 0-1-1H8L6.5 2.5h-4a1 1 0 0 0-1 1z" />
+      <path d="M1.5 6.5h13" />
+    </Svg>
+  );
+}
+
+/** Members: two people. */
+export function MembersIcon(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <circle cx="6" cy="5" r="2.5" />
+      <path d="M1.5 14v-1a4 4 0 0 1 4-4h1a4 4 0 0 1 4 4v1" />
+      <path d="M10.5 2.7a2.5 2.5 0 0 1 0 4.6M12 9.3a4 4 0 0 1 2.5 3.7v1" />
+    </Svg>
+  );
+}
+
+/** Approvals: a check mark in a circle. */
+export function ApprovalsIcon(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <circle cx="8" cy="8" r="6.25" />
+      <path d="M5.2 8.2l2 2 3.6-4" strokeWidth={1.6} />
+    </Svg>
+  );
+}
+
+const ICONS: Record<ContentKind, (p: IconProps) => ReactNode> = {
+  plan: PlanIcon,
+  timeline: TimelineIcon,
+  wbs: WBSIcon,
+  activityNetwork: ActivityNetworkIcon,
+  calendar: CalendarIcon,
+  report: ReportIcon,
+  project: ProjectIcon,
+  members: MembersIcon,
+  approvals: ApprovalsIcon,
+};
+
+/** The icon of a kind of content. */
+export function ContentIcon({ kind, className, ...rest }: IconProps & { kind: ContentKind }) {
+  const Icon = ICONS[kind];
+  return (
+    <Icon {...rest} className={className ? `pp-icon-${kind} ${className}` : `pp-icon-${kind}`} />
+  );
+}

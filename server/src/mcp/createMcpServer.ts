@@ -23,7 +23,9 @@ import {
   createWBSElementInput,
   updateWBSElementInput,
   createActivityNetworkInput,
-  createActivityNetworkLinkInput,
+  createWBSDependencyInput,
+  updateWBSDependencyInput,
+  linkWBSElementsInput,
 } from "@planning/shared";
 import { AppError } from "../domain/errors.js";
 import type { Services } from "../services/Services.js";
@@ -49,13 +51,18 @@ export const MCP_TOOL_NAMES = [
   "get_wbs_project",
   "create_wbs_project",
   "list_wbs_elements",
+  "list_work_packages",
   "get_wbs_element",
   "create_wbs_element",
   "update_wbs_element",
   "list_activity_networks",
   "get_activity_network",
   "create_activity_network",
-  "add_activity_network_link",
+  "list_wbs_dependencies",
+  "add_wbs_dependency",
+  "link_wbs_elements",
+  "update_wbs_dependency",
+  "delete_wbs_dependency",
 ] as const;
 
 function ok(value: unknown): CallToolResult {
@@ -295,30 +302,43 @@ export function createMcpServer(services: Services, ctx: ServiceContext): McpSer
       inputSchema: { projectId: id, ...createWBSProjectInput.shape },
     },
     ({ projectId, ...rest }) =>
-      run(() => services.wbs.createWBSProject(projectId, createWBSProjectInput.parse(rest), ctx.user.id)),
+      run(() =>
+        services.wbs.createWBSProject(projectId, createWBSProjectInput.parse(rest), ctx.user.id),
+      ),
   );
 
   server.registerTool(
     "list_wbs_elements",
     {
       title: "List WBS elements",
-      description: "WBS elements in a WBS project (tree view).",
+      description:
+        "The nodes of one WBS: its summary elements and every work package of the project, each with its place in this WBS (parentId, code, calculatedWBSCode, sortOrder). Work packages are shared by all WBSes of a project; each WBS arranges them in its own hierarchy.",
       inputSchema: { wbsProjectId: id },
     },
     ({ wbsProjectId }) => run(() => services.wbs.getElementTree(wbsProjectId)),
   );
 
   server.registerTool(
+    "list_work_packages",
+    {
+      title: "List work packages",
+      description: "The project's work packages, shared by all its WBSes. Tasks link to these.",
+      inputSchema: { projectId: id },
+    },
+    ({ projectId }) => run(() => services.wbs.listWorkPackages(projectId)),
+  );
+
+  server.registerTool(
     "get_wbs_element",
     {
       title: "Get WBS element",
-      description: "Get a WBS element and its children.",
+      description: "Get a WBS element and its placements (one per WBS for a work package).",
       inputSchema: { elementId: id },
     },
     ({ elementId }) =>
       run(async () => ({
         element: await services.wbs.getElement(elementId),
-        children: await services.wbs.getElementChildren(elementId),
+        placements: await services.wbs.getPlacements(elementId),
       })),
   );
 
@@ -326,7 +346,8 @@ export function createMcpServer(services: Services, ctx: ServiceContext): McpSer
     "create_wbs_element",
     {
       title: "Create WBS element",
-      description: "Create a WBS element (node in the WBS tree).",
+      description:
+        "Create a WBS element in a WBS: a work package (default; also added to every other WBS of the project, standalone at the top level) or a summary element (isWorkPackage false; only in this WBS). parentId must be a summary element of this WBS.",
       inputSchema: createWBSElementInput.shape,
     },
     (args) =>
@@ -340,11 +361,14 @@ export function createMcpServer(services: Services, ctx: ServiceContext): McpSer
     "update_wbs_element",
     {
       title: "Update WBS element",
-      description: "Update a WBS element's title or description.",
+      description:
+        "Change a WBS element's title or description, and/or its place (parentId, code, sortOrder) in one WBS (wbsProjectId; a summary element's own WBS by default).",
       inputSchema: { elementId: id, ...updateWBSElementInput.shape },
     },
     ({ elementId, ...rest }) =>
-      run(() => services.wbs.updateElement(elementId, updateWBSElementInput.parse(rest), ctx.user.id)),
+      run(() =>
+        services.wbs.updateElement(elementId, updateWBSElementInput.parse(rest), ctx.user.id),
+      ),
   );
 
   server.registerTool(
@@ -361,13 +385,14 @@ export function createMcpServer(services: Services, ctx: ServiceContext): McpSer
     "get_activity_network",
     {
       title: "Get activity network",
-      description: "Get an activity network and its links (dependencies between work packages).",
+      description:
+        "Get an activity network and the dependencies it shows: those of its WBS, or of every WBS in the project.",
       inputSchema: { networkId: id },
     },
     ({ networkId }) =>
       run(async () => ({
         network: await services.activityNetwork.getNetwork(networkId),
-        links: await services.activityNetwork.getNetworkLinks(networkId),
+        dependencies: await services.activityNetwork.getNetworkDependencies(networkId),
       })),
   );
 
@@ -380,21 +405,80 @@ export function createMcpServer(services: Services, ctx: ServiceContext): McpSer
     },
     ({ projectId, ...rest }) =>
       run(() =>
-        services.activityNetwork.createNetwork(projectId, createActivityNetworkInput.parse(rest), ctx.user.id),
+        services.activityNetwork.createNetwork(
+          projectId,
+          createActivityNetworkInput.parse(rest),
+          ctx.user.id,
+        ),
       ),
   );
 
   server.registerTool(
-    "add_activity_network_link",
+    "list_wbs_dependencies",
     {
-      title: "Add activity network link",
-      description: "Add a dependency link between work packages in an activity network.",
-      inputSchema: { networkId: id, ...createActivityNetworkLinkInput.shape },
+      title: "List WBS dependencies",
+      description:
+        "Dependencies between the elements of a WBS (fromElementId = predecessor, toElementId = successor). Activity networks of the WBS show them.",
+      inputSchema: { wbsProjectId: id },
     },
-    ({ networkId, ...rest }) =>
+    ({ wbsProjectId }) => run(() => services.wbs.listDependencies(wbsProjectId)),
+  );
+
+  server.registerTool(
+    "add_wbs_dependency",
+    {
+      title: "Add WBS dependency",
+      description:
+        "Make one WBS element depend on another of the same WBS (FS, SS, FF or SF, with an optional lag). Refused for an element's own summary or sub-elements, duplicates and loops.",
+      inputSchema: { wbsProjectId: id, ...createWBSDependencyInput.shape },
+    },
+    ({ wbsProjectId, ...rest }) =>
       run(() =>
-        services.activityNetwork.addLink(networkId, createActivityNetworkLinkInput.parse(rest), ctx.user.id),
+        services.wbs.addDependency(wbsProjectId, createWBSDependencyInput.parse(rest), ctx.user.id),
       ),
+  );
+
+  server.registerTool(
+    "link_wbs_elements",
+    {
+      title: "Link WBS elements",
+      description:
+        "Link WBS elements in the given order with Finish-to-Start dependencies, each to the next. Pairs already linked are skipped.",
+      inputSchema: { wbsProjectId: id, ...linkWBSElementsInput.shape },
+    },
+    ({ wbsProjectId, elementIds }) =>
+      run(() => services.wbs.linkElements(wbsProjectId, elementIds, ctx.user.id)),
+  );
+
+  server.registerTool(
+    "update_wbs_dependency",
+    {
+      title: "Update WBS dependency",
+      description: "Change a WBS dependency's type or lag.",
+      inputSchema: { dependencyId: id, ...updateWBSDependencyInput.shape },
+    },
+    ({ dependencyId, ...rest }) =>
+      run(() =>
+        services.wbs.updateDependency(
+          dependencyId,
+          updateWBSDependencyInput.parse(rest),
+          ctx.user.id,
+        ),
+      ),
+  );
+
+  server.registerTool(
+    "delete_wbs_dependency",
+    {
+      title: "Delete WBS dependency",
+      description: "Remove a dependency between two WBS elements.",
+      inputSchema: { dependencyId: id },
+    },
+    ({ dependencyId }) =>
+      run(async () => {
+        await services.wbs.deleteDependency(dependencyId);
+        return { deleted: dependencyId };
+      }),
   );
 
   // --- resources -------------------------------------------------------------
@@ -469,7 +553,7 @@ export function createMcpServer(services: Services, ctx: ServiceContext): McpSer
       const networkId = param(vars.networkId);
       return json(uri, {
         network: await services.activityNetwork.getNetwork(networkId),
-        links: await services.activityNetwork.getNetworkLinks(networkId),
+        dependencies: await services.activityNetwork.getNetworkDependencies(networkId),
       });
     },
   );

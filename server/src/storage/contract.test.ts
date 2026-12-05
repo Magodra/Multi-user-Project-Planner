@@ -12,6 +12,8 @@ import type {
   WBSElement,
   ActivityNetwork,
   ActivityNetworkLink,
+  WBSDependency,
+  WBSPlacement,
 } from "@planning/shared";
 import { ConflictError, ValidationError } from "../domain/errors.js";
 import type { StorageAdapter } from "./StorageAdapter.js";
@@ -447,6 +449,60 @@ describe.each(allBackends)("StorageAdapter contract: $name", (backend) => {
       const result = await storage.query("activityNetworkLink", { activityNetworkId: networkId });
       expect(result).toHaveLength(1);
       expect(result[0]!.id).toBe(link1.id);
+    });
+
+    it("stores WBS placements and queries them by WBS, element and parent", async () => {
+      const [wbsA, wbsB, element, parent] = [
+        randomUUID(),
+        randomUUID(),
+        randomUUID(),
+        randomUUID(),
+      ];
+      const placement = (wbsProjectId: string, parentId: string | null) =>
+        ({
+          ...meta(),
+          projectId,
+          wbsProjectId,
+          elementId: element,
+          parentId,
+          code: "2",
+          calculatedWBSCode: parentId ? "1.2" : "2",
+          sortOrder: 2,
+        }) satisfies WBSPlacement;
+      const inA = await storage.save("wbsPlacement", placement(wbsA, parent));
+      const inB = await storage.save("wbsPlacement", placement(wbsB, null));
+      expect(await storage.get("wbsPlacement", inA.id)).toEqual(inA);
+      const ids = (list: { id: string }[]) => list.map((p) => p.id).sort();
+      expect(ids(await storage.query("wbsPlacement", { elementId: element }))).toEqual(
+        ids([inA, inB]),
+      );
+      expect(ids(await storage.query("wbsPlacement", { wbsProjectId: wbsB }))).toEqual([inB.id]);
+      expect(ids(await storage.query("wbsPlacement", { parentId: parent }))).toEqual([inA.id]);
+      expect(
+        ids(await storage.query("wbsPlacement", { elementId: element, parentId: null })),
+      ).toEqual([inB.id]);
+    });
+
+    it("stores WBS dependencies and queries them by WBS and by element", async () => {
+      const wbsProjectId = randomUUID();
+      const [a, b, c] = [randomUUID(), randomUUID(), randomUUID()];
+      const dep = (fromElementId: string, toElementId: string, wbs = wbsProjectId) =>
+        ({
+          ...meta(),
+          projectId,
+          wbsProjectId: wbs,
+          fromElementId,
+          toElementId,
+          linkType: "FS",
+        }) satisfies WBSDependency;
+      const ab = await storage.save("wbsDependency", { ...dep(a, b), lagValue: -2, lagUnit: "w" });
+      const bc = await storage.save("wbsDependency", dep(b, c));
+      await storage.save("wbsDependency", dep(randomUUID(), randomUUID(), randomUUID()));
+      expect(await storage.get("wbsDependency", ab.id)).toEqual(ab);
+      const ids = (list: { id: string }[]) => list.map((d) => d.id).sort();
+      expect(ids(await storage.query("wbsDependency", { wbsProjectId }))).toEqual(ids([ab, bc]));
+      expect(ids(await storage.query("wbsDependency", { toElementId: b }))).toEqual([ab.id]);
+      expect(ids(await storage.query("wbsDependency", { fromElementId: b }))).toEqual([bc.id]);
     });
   });
 });

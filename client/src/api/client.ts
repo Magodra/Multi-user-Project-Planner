@@ -66,13 +66,16 @@ import type {
   Workspace,
   WBSProject,
   WBSElement,
+  WBSNode,
   ActivityNetwork,
-  ActivityNetworkLink,
+  WBSDependency,
   CreateWBSProjectInput,
+  UpdateWBSProjectInput,
   CreateWBSElementInput,
   UpdateWBSElementInput,
   CreateActivityNetworkInput,
-  CreateActivityNetworkLinkInput,
+  CreateWBSDependencyInput,
+  UpdateWBSDependencyInput,
   UUID,
 } from "@planning/shared";
 import { apiUrl, configError } from "../config";
@@ -223,8 +226,9 @@ export const api = {
     createDependency: (input: CreateDependencyInput) =>
       post<Dependency>("/api/dependencies", input),
     deleteDependency: (id: string) => del(`/api/dependencies/${enc(id)}`),
-    linkToWBSWorkPackage: (taskId: string, wbsWorkPackageId: string) =>
-      patch<Task>(`/api/items/${enc(taskId)}`, { wbsWorkPackageId }),
+    /** Link a task to a WBS work package, or unlink it (null). */
+    linkToWBSWorkPackage: (taskId: string, wbsWorkPackageId: string | null) =>
+      put<Task>(`/api/items/${enc(taskId)}/wbs-link`, { wbsWorkPackageId }),
   },
   baselines: {
     list: (planId: string) => get<Baseline[]>(`/api/plans/${enc(planId)}/baselines`),
@@ -303,17 +307,33 @@ export const api = {
     getProject: (id: UUID) => get<WBSProject>(`/api/wbs-projects/${enc(id)}`),
     createProject: (projectId: UUID, input: CreateWBSProjectInput) =>
       post<WBSProject>(`/api/projects/${enc(projectId)}/wbs-projects`, input),
-    updateProject: (id: UUID, input: Partial<CreateWBSProjectInput>) =>
+    updateProject: (id: UUID, input: UpdateWBSProjectInput) =>
       put<WBSProject>(`/api/wbs-projects/${enc(id)}`, input),
     deleteProject: (id: UUID) => del(`/api/wbs-projects/${enc(id)}`),
+    /** One WBS: its summary elements and every work package of the project, as placed there. */
     getElementTree: (wbsProjectId: UUID) =>
-      get<WBSElement[]>(`/api/wbs-elements?wbsProjectId=${enc(wbsProjectId)}`),
+      get<WBSNode[]>(`/api/wbs-elements?wbsProjectId=${enc(wbsProjectId)}`),
     getElement: (id: UUID) => get<WBSElement>(`/api/wbs-elements/${enc(id)}`),
-    createElement: (input: CreateWBSElementInput) =>
-      post<WBSElement>("/api/wbs-elements", input),
+    /** The project's work packages, shared by all its WBSes. */
+    workPackages: (projectId: UUID) =>
+      get<WBSElement[]>(`/api/projects/${enc(projectId)}/work-packages`),
+    createElement: (input: CreateWBSElementInput) => post<WBSNode>("/api/wbs-elements", input),
     updateElement: (id: UUID, input: UpdateWBSElementInput) =>
-      put<WBSElement>(`/api/wbs-elements/${enc(id)}`, input),
+      put<WBSNode>(`/api/wbs-elements/${enc(id)}`, input),
     deleteElement: (id: UUID) => del(`/api/wbs-elements/${enc(id)}`),
+    /** Dependencies between the WBS's elements (activity networks show them). */
+    dependencies: (wbsProjectId: UUID) =>
+      get<WBSDependency[]>(`/api/wbs-projects/${enc(wbsProjectId)}/dependencies`),
+    addDependency: (wbsProjectId: UUID, input: CreateWBSDependencyInput) =>
+      post<WBSDependency>(`/api/wbs-projects/${enc(wbsProjectId)}/dependencies`, input),
+    /** Finish-to-Start from each element to the next; pairs already linked are skipped. */
+    linkElements: (wbsProjectId: UUID, elementIds: UUID[]) =>
+      post<WBSDependency[]>(`/api/wbs-projects/${enc(wbsProjectId)}/dependencies/chain`, {
+        elementIds,
+      }),
+    updateDependency: (id: UUID, input: UpdateWBSDependencyInput) =>
+      put<WBSDependency>(`/api/wbs-dependencies/${enc(id)}`, input),
+    deleteDependency: (id: UUID) => del(`/api/wbs-dependencies/${enc(id)}`),
   },
   activityNetworks: {
     list: (projectId: UUID) =>
@@ -324,12 +344,5 @@ export const api = {
     update: (id: UUID, input: Partial<CreateActivityNetworkInput>) =>
       put<ActivityNetwork>(`/api/activity-networks/${enc(id)}`, input),
     delete: (id: UUID) => del(`/api/activity-networks/${enc(id)}`),
-    getLinks: (networkId: UUID) =>
-      get<ActivityNetworkLink[]>(`/api/activity-networks/${enc(networkId)}/links`),
-    addLink: (networkId: UUID, input: CreateActivityNetworkLinkInput) =>
-      post<ActivityNetworkLink>(`/api/activity-networks/${enc(networkId)}/links`, input),
-    updateLink: (id: UUID, input: Partial<CreateActivityNetworkLinkInput>) =>
-      put<ActivityNetworkLink>(`/api/activity-network-links/${enc(id)}`, input),
-    deleteLink: (id: UUID) => del(`/api/activity-network-links/${enc(id)}`),
   },
 };

@@ -1,427 +1,244 @@
-/* WBS Editor Styles */
-
-.wbs-view {
+/* WBS and Activity Network panels: graph on the left, the selected element's form on the right. */
+.pp-wbs {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  container-type: inline-size;
+}
+.pp-wbs-main {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  height: 100%;
-  gap: 12px;
-  padding: 12px;
-  background: var(--color-bg-secondary);
+  padding: 0.4rem;
+  gap: 0.3rem;
+}
+.pp-wbs-main > .pp-toolbar {
+  flex-wrap: wrap;
+}
+.pp-wbs-graph {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  border: 1px solid var(--pp-border);
+  border-radius: var(--pp-radius);
   overflow: hidden;
 }
 
-.wbs-toolbar {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  align-items: center;
+/* Nodes (ar-graph-view): the WBS project, summary elements and work packages. */
+.pp-wbs-graph .grv {
+  --grv-selected: var(--pp-primary);
 }
-
-.wbs-toolbar button {
-  padding: 6px 12px;
-  border: 1px solid var(--color-border);
-  border-radius: 4px;
-  background: white;
-  cursor: pointer;
-  font-size: 12px;
-  font-weight: 500;
-  transition: all 150ms;
-}
-
-.wbs-toolbar .btn-primary {
-  background: var(--color-primary);
-  color: white;
-  border-color: var(--color-primary);
-}
-
-.wbs-toolbar .btn-primary:hover {
-  background: var(--color-primary-dark);
-  border-color: var(--color-primary-dark);
-}
-
-.wbs-toolbar .btn-secondary:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.error-message {
-  padding: 8px 12px;
-  background: #fee;
-  color: #c33;
-  border: 1px solid #f88;
-  border-radius: 4px;
-  font-size: 12px;
-}
-
-.loading,
-.empty-state {
-  padding: 24px;
+.pp-wbs-node {
+  padding: 0.15rem 0.3rem;
   text-align: center;
-  color: #666;
-  font-size: 14px;
+  max-width: 12rem;
+}
+.pp-wbs-title {
+  font-weight: 500;
+}
+.grv-node.pp-wbs-root {
+  --grv-node-fill: var(--pp-primary);
+  --grv-node-stroke: var(--pp-primary);
+  --grv-node-color: #fff;
+}
+.grv-node.pp-wbs-container {
+  --grv-node-fill: #eef3fc;
+  --grv-node-stroke: var(--pp-primary);
+}
+.grv-node.pp-wbs-package {
+  --grv-node-fill: #fff;
 }
 
-.wbs-project-list {
-  flex: 1;
+/* The selected element's form. */
+.pp-wbs-form {
+  flex: none;
+  width: 20rem;
+  max-width: 45%;
   overflow-y: auto;
-  border: 1px solid var(--color-border);
-  border-radius: 4px;
-  background: white;
+  border-left: 1px solid var(--pp-border);
+  padding: 0.6rem 0.8rem;
+  background: var(--pp-surface);
 }
-
-.wbs-project-item {
-  border-bottom: 1px solid var(--color-border);
-}
-
-.wbs-project-item:last-child {
-  border-bottom: none;
-}
-
-.wbs-project-header {
+.pp-wbs-form header {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  cursor: pointer;
-  transition: background 150ms;
+  align-items: flex-start;
+  gap: 0.4rem;
 }
-
-.wbs-project-header:hover {
-  background: var(--color-bg-hover);
-}
-
-.wbs-project-header.selected {
-  background: var(--color-primary-light);
-}
-
-.toggle-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  min-width: 20px;
-  padding: 0;
-  border: none;
-  background: none;
-  cursor: pointer;
-  color: #666;
-}
-
-.toggle-btn:disabled {
-  opacity: 0;
-  cursor: default;
-}
-
-.project-name {
+.pp-wbs-form h3 {
   flex: 1;
+  margin: 0 0 0.2rem;
+  font-size: 1rem;
+}
+.pp-wbs-form h4 {
+  margin: 0.9rem 0 0.3rem;
+  font-size: 0.85rem;
+  color: var(--pp-muted);
+}
+.pp-wbs-form-code {
+  color: var(--pp-muted);
+  font-variant-numeric: tabular-nums;
+}
+.pp-wbs-form .pp-field {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
+  margin-bottom: 0.5rem;
+}
+.pp-wbs-form .pp-field input,
+.pp-wbs-form .pp-field textarea {
+  width: 100%;
+}
+.pp-wbs-actions {
+  margin-bottom: 0.3rem;
+}
+.pp-wbs-fieldset {
   border: none;
-  background: none;
-  cursor: pointer;
-  color: inherit;
-  text-align: left;
-}
-
-.project-name strong {
-  font-weight: 600;
-}
-
-.project-name .description {
-  font-size: 11px;
-  color: #999;
-}
-
-.wbs-project-header .btn-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
+  margin: 0;
   padding: 0;
-  border: none;
-  background: none;
-  color: #999;
-  cursor: pointer;
-  opacity: 0;
-  transition: all 150ms;
-}
-
-.wbs-project-header:hover .btn-icon {
-  opacity: 1;
-  color: #c33;
-}
-
-.wbs-project-header .btn-icon:hover {
-  color: #a22;
-}
-
-/* WBS Element Tree */
-
-.wbs-element-tree {
-  flex: 1;
-  overflow-y: auto;
-  padding: 8px 0;
-}
-
-.wbs-element-row {
-  display: flex;
-  align-items: center;
-  padding: 4px 8px;
-  gap: 8px;
-  transition: background 150ms;
-}
-
-.wbs-element-row:hover {
-  background: var(--color-bg-hover);
-}
-
-.wbs-element-row.wbs-drop-over {
-  background: var(--color-primary-light);
-  border: 2px solid var(--color-primary);
-  border-radius: 4px;
-}
-
-.wbs-element-content {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  gap: 8px;
   min-width: 0;
 }
 
-.wbs-code {
-  font-weight: 600;
-  color: #666;
-  min-width: 60px;
-  font-family: monospace;
-  font-size: 11px;
+/* The node's ⋯ menu button (in the body template) and the node menu. */
+.pp-wbs-node {
+  position: relative;
 }
-
-.wbs-title {
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 12px;
+/* Room for the ⋯ button, so it never covers the title. */
+.pp-wbs-node:has(.pp-wbs-node-menu) {
+  padding-right: 1.3rem;
 }
-
-.wbs-badge {
-  display: inline-block;
-  padding: 2px 6px;
-  background: var(--color-primary-light);
-  color: var(--color-primary-dark);
-  border-radius: 3px;
-  font-size: 10px;
-  font-weight: 500;
-  white-space: nowrap;
-}
-
-.wbs-element-actions {
-  display: flex;
-  gap: 2px;
+.pp-wbs-node-menu {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  transform: translateY(-50%);
+  border: none;
+  background: none;
+  padding: 0 0.2rem;
+  line-height: 1;
+  font-size: 1rem;
+  color: var(--pp-muted);
+  cursor: pointer;
   opacity: 0;
-  transition: opacity 150ms;
 }
-
-.wbs-element-row:hover .wbs-element-actions {
+.grv-node:hover .pp-wbs-node-menu,
+.grv-node--selected .pp-wbs-node-menu,
+.pp-wbs-node-menu:focus-visible {
   opacity: 1;
 }
-
-.wbs-element-actions .btn-icon {
+.grv-node.pp-wbs-root .pp-wbs-node-menu {
+  color: #fff;
+}
+.pp-wbs-menu {
+  position: absolute;
+  z-index: 20;
   display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  min-width: 24px;
-  padding: 0;
+  flex-direction: column;
+  min-width: 9rem;
+  padding: 0.3rem;
+  background: var(--pp-surface);
+  border: 1px solid var(--pp-border);
+  border-radius: var(--pp-radius);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.12);
+}
+.pp-wbs-menu button {
+  text-align: left;
   border: none;
   background: none;
-  color: #999;
+}
+.pp-wbs-menu button:hover,
+.pp-wbs-menu button:focus-visible {
+  background: var(--pp-bg);
+}
+/* The code label in the upper left corner. */
+.pp-wbs-graph .grv-label--top-left {
+  color: var(--pp-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Dependencies: the edges (dashed in the WBS graph), the toolbar toggle and the form's lists. */
+.pp-wbs-graph .grv-edge.pp-wbs-dependency {
+  --grv-edge-stroke: #c2410c;
+}
+.pp-wbs-main .pp-toolbar button[aria-pressed="true"] {
+  background: #eef3fc;
+  border-color: var(--pp-primary);
+}
+.pp-wbs-menu .pp-wbs-menu-separated {
+  border-top: 1px solid var(--pp-border);
+  margin-top: 0.2rem;
+  padding-top: 0.3rem;
+}
+.pp-wbs-deps {
+  list-style: none;
+  margin: 0 0 0.3rem;
+  padding: 0;
+}
+.pp-wbs-deps li {
+  padding: 0.25rem 0;
+  border-bottom: 1px solid var(--pp-border);
+}
+.pp-wbs-deps .pp-row {
+  gap: 0.25rem;
+  flex-wrap: nowrap;
+}
+.pp-wbs-deps select {
+  min-width: 0;
+}
+.pp-wbs-deps .pp-row > .pp-link-button {
+  flex: 1;
+  min-width: 0;
+}
+.pp-wbs-lag {
+  width: 4.5rem;
+}
+.pp-wbs-deps .pp-link-button {
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--pp-primary);
+  text-align: left;
   cursor: pointer;
-  font-size: 12px;
-  transition: all 150ms;
+}
+.pp-wbs-deps .pp-link-button:hover {
+  text-decoration: underline;
 }
 
-.wbs-element-actions .btn-icon:hover:not(:disabled) {
-  color: #333;
-  background: var(--color-bg-secondary);
-  border-radius: 3px;
+/* In a narrow panel the form goes below the graph, so the graph keeps the panel's width.
+   (A container query styles the container's children: .pp-wbs wraps, they take full rows.) */
+.pp-wbs {
+  flex-wrap: wrap;
 }
-
-.wbs-element-actions .btn-icon:disabled {
-  opacity: 0.3;
-  cursor: not-allowed;
+@container (max-width: 40rem) {
+  .pp-wbs-main {
+    flex: 1 1 100%;
+    height: 58%;
+  }
+  .pp-wbs-form {
+    flex: 1 1 100%;
+    width: auto;
+    max-width: none;
+    height: 42%;
+    border-left: none;
+    border-top: 1px solid var(--pp-border);
+  }
 }
-
-/* Dialog Styles */
-
-.dialog-overlay {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(0, 0, 0, 0.3);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 1000;
+.pp-wbs-dep-ends {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.2rem 0.6rem;
+  margin: 0.4rem 0 0.6rem;
 }
-
-.dialog {
-  background: white;
-  border-radius: 8px;
-  box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1);
-  max-width: 500px;
-  width: 90%;
-  overflow: hidden;
+.pp-wbs-dep-ends dt {
+  color: var(--pp-muted);
 }
-
-.dialog-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 16px 20px;
-  border-bottom: 1px solid var(--color-border);
-}
-
-.dialog-header h2 {
+.pp-wbs-dep-ends dd {
   margin: 0;
-  font-size: 16px;
-  font-weight: 600;
 }
-
-.dialog-header .btn-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
+.pp-wbs-dep-ends .pp-link-button {
   border: none;
   background: none;
-  color: #999;
+  padding: 0;
+  color: var(--pp-primary);
+  text-align: left;
   cursor: pointer;
-  transition: all 150ms;
-}
-
-.dialog-header .btn-icon:hover {
-  color: #333;
-}
-
-.dialog-form {
-  padding: 16px 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.form-group {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.form-group label {
-  font-size: 12px;
-  font-weight: 600;
-  color: #333;
-}
-
-.form-group input,
-.form-group textarea {
-  padding: 8px 12px;
-  border: 1px solid var(--color-border);
-  border-radius: 4px;
-  font-size: 12px;
-  font-family: inherit;
-  transition: border-color 150ms;
-}
-
-.form-group input:focus,
-.form-group textarea:focus {
-  outline: none;
-  border-color: var(--color-primary);
-  box-shadow: 0 0 0 2px var(--color-primary-light);
-}
-
-.dialog-actions {
-  display: flex;
-  gap: 8px;
-  justify-content: flex-end;
-  padding-top: 8px;
-  border-top: 1px solid var(--color-border);
-}
-
-.dialog-actions button {
-  padding: 8px 16px;
-  border: 1px solid var(--color-border);
-  border-radius: 4px;
-  background: white;
-  cursor: pointer;
-  font-size: 12px;
-  font-weight: 500;
-  transition: all 150ms;
-}
-
-.dialog-actions .btn-secondary {
-  color: #333;
-}
-
-.dialog-actions .btn-secondary:hover:not(:disabled) {
-  background: var(--color-bg-secondary);
-}
-
-.dialog-actions .btn-primary {
-  background: var(--color-primary);
-  color: white;
-  border-color: var(--color-primary);
-}
-
-.dialog-actions .btn-primary:hover:not(:disabled) {
-  background: var(--color-primary-dark);
-  border-color: var(--color-primary-dark);
-}
-
-.dialog-actions button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-/* Loading and empty states */
-
-.wbs-loading,
-.wbs-error {
-  padding: 16px;
-  text-align: center;
-  font-size: 12px;
-  color: #666;
-}
-
-.wbs-error {
-  color: #c33;
-  background: #fee;
-  border-radius: 4px;
-  margin: 8px;
-}
-
-.empty-state {
-  padding: 32px 16px;
-  text-align: center;
-}
-
-.empty-state p {
-  margin: 0 0 12px 0;
-  font-size: 12px;
-  color: #666;
-}
-
-.empty-state .btn-secondary {
-  margin-top: 8px;
 }

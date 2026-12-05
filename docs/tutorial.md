@@ -49,15 +49,17 @@ Use **Edit** on a project to change its name, type, description or parent.
 
 _Priya adds the plans and gives each person a role._
 
-Click a project's name to open its workspace, and choose **Project** in the top bar. The Project panel has three jobs:
+Click a project's name to open its workspace. Three parts of the top bar do this job:
 
-1. **Plans:** the structure tree lists plans and subprojects. Add a plan with the **Plan name** field and **Add plan**. The person who adds a plan becomes its owner.
-2. **Members:** choose a **User**, a **Plan** (or _All plans_) and a **Role**, then **Assign**.
-3. **Navigation:** click any plan in the tree to open it, including plans in subprojects.
+1. **Plans:** **+ New plan…** in the **Plans** menu creates a plan and opens it. The person who adds a plan becomes its owner.
+2. **Project:** the Project panel's structure tree lists plans and subprojects. Click any plan in the tree to open it, including plans in subprojects.
+3. **Members:** the Members panel lists who has which role. Choose a **User**, a **Plan** (or _All plans_) and a **Role**, then **Assign**.
+
+![The Project panel with the structure tree](images/tutorial/03-project-panel.png)
 
 Here Priya makes Marta the owner of the contract plan, which lets Marta approve its dates without having any say over Kestrel's internal plans.
 
-![The Project panel with the structure tree and a role being assigned](images/tutorial/03-project-panel.png)
+![The Members panel with a role being assigned](images/tutorial/03b-members.png)
 
 Roles are set per project, so someone who works across subprojects needs a role in each one. Tomas and Ada get VIEWER on all three projects, so they can see each other's work.
 

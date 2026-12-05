@@ -331,11 +331,17 @@ export const updateWBSProjectInput = z.object({
   version: z.number().int(),
   name: z.string().min(1).optional(),
   description: z.string().optional(),
+  projectNumber: z.number().int().positive().optional(),
   sortOrder: z.number().int().optional(),
 });
 
+/**
+ * A new element, placed in `wbsProjectId`. A work package (the default) is also
+ * added to every other WBS of the project, standalone at the top level.
+ */
 export const createWBSElementInput = z.object({
   wbsProjectId: id,
+  isWorkPackage: z.boolean().default(true),
   parentId: id.nullable().default(null),
   title: z.string().min(1),
   code: z.string().min(1),
@@ -343,8 +349,16 @@ export const createWBSElementInput = z.object({
   sortOrder: z.number().int().optional(),
 });
 
+/**
+ * Change an element: its content (title, description; checked against
+ * `version`) and its place in one WBS (parent, order, code; in `wbsProjectId`,
+ * by default a summary element's own WBS; checked against `placementVersion`
+ * when given).
+ */
 export const updateWBSElementInput = z.object({
   version: z.number().int(),
+  wbsProjectId: id.optional(),
+  placementVersion: z.number().int().optional(),
   title: z.string().min(1).optional(),
   code: z.string().min(1).optional(),
   description: z.string().optional(),
@@ -371,20 +385,28 @@ export const updateActivityNetworkInput = z.object({
     .optional(),
 });
 
-export const createActivityNetworkLinkInput = z.object({
-  activityNetworkId: id,
-  fromWorkPackageId: id,
-  toWorkPackageId: id,
-  linkType: z.enum(["FS", "SS", "FF", "SF"]),
+const wbsDependencyType = z.enum(["FS", "SS", "FF", "SF"]);
+const wbsLagUnit = z.enum(["h", "d", "w", "mo", "y"]);
+
+/** A dependency between two elements of one WBS: `toElementId` follows `fromElementId`. */
+export const createWBSDependencyInput = z.object({
+  fromElementId: id,
+  toElementId: id,
+  linkType: wbsDependencyType.default("FS"),
   lagValue: z.number().optional(),
-  lagUnit: z.enum(["h", "d", "w", "mo", "y"]).optional(),
+  lagUnit: wbsLagUnit.optional(),
 });
 
-export const updateActivityNetworkLinkInput = z.object({
+export const updateWBSDependencyInput = z.object({
   version: z.number().int(),
-  linkType: z.enum(["FS", "SS", "FF", "SF"]).optional(),
+  linkType: wbsDependencyType.optional(),
   lagValue: z.number().optional(),
-  lagUnit: z.enum(["h", "d", "w", "mo", "y"]).optional(),
+  lagUnit: wbsLagUnit.optional(),
+});
+
+/** Link elements in this order with Finish-to-Start dependencies (each to the next). */
+export const linkWBSElementsInput = z.object({
+  elementIds: z.array(id).min(2),
 });
 
 /** Link or unlink a Task to a WBS Work Package. */
@@ -428,14 +450,11 @@ export type RunReportInput = z.infer<typeof runReportInput>;
 // WBS types
 export type CreateWBSProjectInput = z.infer<typeof createWBSProjectInput>;
 export type UpdateWBSProjectInput = z.infer<typeof updateWBSProjectInput>;
-export type CreateWBSElementInput = z.infer<typeof createWBSElementInput>;
+export type CreateWBSElementInput = z.input<typeof createWBSElementInput>;
 export type UpdateWBSElementInput = z.infer<typeof updateWBSElementInput>;
 export type CreateActivityNetworkInput = z.infer<typeof createActivityNetworkInput>;
 export type UpdateActivityNetworkInput = z.infer<typeof updateActivityNetworkInput>;
-export type CreateActivityNetworkLinkInput = z.infer<
-  typeof createActivityNetworkLinkInput
->;
-export type UpdateActivityNetworkLinkInput = z.infer<
-  typeof updateActivityNetworkLinkInput
->;
+export type CreateWBSDependencyInput = z.input<typeof createWBSDependencyInput>;
+export type UpdateWBSDependencyInput = z.infer<typeof updateWBSDependencyInput>;
+export type LinkWBSElementsInput = z.infer<typeof linkWBSElementsInput>;
 export type SetTaskWBSLinkInput = z.infer<typeof setTaskWBSLinkInput>;

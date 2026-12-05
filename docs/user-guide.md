@@ -43,16 +43,21 @@ Click a project's name to open its workspace.
 
 The workspace shows any number of panels side by side. Drag a panel's tab to dock it next to, above or below another one, or into another group of tabs. The layout is saved automatically for you and this project.
 
-The top bar opens panels:
+The top bar opens panels. Each kind of panel has its own icon, shown on the top-bar button, on the panel's tab and in the project structure tree. A menu closes when you choose an item, click elsewhere or press Esc.
 
-| Menu      | Opens                                                                |
-| --------- | -------------------------------------------------------------------- |
-| Plans     | The Gantt chart of a plan                                            |
-| Timelines | An existing timeline, or **+ New timeline**                          |
-| Calendar  | A calendar of the plans' tasks                                       |
-| Approvals | Your approval inbox; the number shows how many requests wait for you |
-| Reports   | Saved report definitions                                             |
-| Project   | The project structure, plans and members                             |
+| Menu              | Opens                                                                      |
+| ----------------- | -------------------------------------------------------------------------- |
+| Plans             | The Gantt chart of a plan, or **+ New plan…** (name, type and description) |
+| Timelines         | An existing timeline, or **+ New timeline**                                |
+| WBS               | A work breakdown structure, or **+ New WBS…**                              |
+| Activity networks | An activity network of work packages, or **+ New activity network…**       |
+| Calendar          | A calendar of the plans' tasks                                             |
+| Approvals         | Your approval inbox; the number shows how many requests wait for you       |
+| Reports           | Saved report definitions                                                   |
+| Project           | The project structure: plans, WBS, timelines and subprojects               |
+| Members           | Who has which role in the project; assigning roles and inviting users      |
+
+**+ New plan…** creates the plan in the current project and opens its Gantt chart. The person who creates a plan becomes its owner.
 
 **Planner** in the top bar goes back to the Projects page.
 
@@ -63,12 +68,55 @@ The structure tree starts at the current project. Under each project you see its
 - Click a plan or timeline to open it, also when it belongs to a subproject. A subproject's panels are titled with the subproject's name.
 - Click a subproject's name to switch to that project's own workspace.
 - **⚠ n** next to a plan or project means it has dependency problems (see [Dependencies](#dependencies)). Hover it to see the list.
-- **Add plan** creates a plan in the current project.
 - **Edit** next to a plan changes its name, type and description, or deletes it. Deleting is permanent and asks for confirmation. It is refused while:
   - the plan's tasks are used in other plans;
   - change requests involving the plan are open;
   - the plan has locked baselines.
-- **Members** lists who has which role. Project administrators can give users a role for the whole project or for one plan.
+
+## Work breakdown structure (WBS)
+
+Open a WBS from **WBS** in the top bar, or create one with **+ New WBS…**. The WBS panel draws the structure from the top down: the WBS itself on top, then its elements, each with its full code in the upper left corner.
+
+A project can have several WBSes, each arranging the same work in its own way: one by organisation, another by product, and so on. There are two kinds of element:
+
+- **Work packages** are the units of work. They are shared: every work package of the project is in **every WBS** and in every activity network. A work package added in one WBS appears standalone at the top level of the others, ready to be placed there. Its title and description are the same everywhere; its place and code are set per WBS.
+- **Summary elements** (shaded) group elements. They belong to one WBS only, and only they have sub-elements.
+
+- **⋯** on an element (shown when you point at it), or a right-click, opens its menu. All changes to the structure are made here:
+  - **Add work package**, **Add summary element** (as sub-elements; summary elements only), **Add sibling**
+  - **Move up**, **Move down** (order among siblings), **Indent** (under the summary element above), **Outdent** (one level up)
+  - **Link to…** (see dependencies below)
+  - **Delete…**. A work package is deleted from every WBS and activity network; its tasks are unlinked and its dependencies removed. A summary element is deleted with the summary elements below it; the work packages below it stay, at the top level of this WBS.
+
+  On the WBS itself the menu offers **Add work package** and **Add summary element**.
+
+- **Drag an element onto another** to build the hierarchy: hold it over the target until the target gets a dashed green outline, then let go. On a summary element it becomes its last sub-element; on the WBS itself it moves to the top level; on a work package it goes right after it, under the same parent. Sub-elements move along. An element dropped where its code is taken gets the next free one. Each WBS is arranged on its own: dragging in one WBS does not change the others.
+- A new element gets the next free code and is selected at once: its title is ready to type over in the form; press Enter to save it. **+ Work package** and **+ Summary** above the graph add one at the top level.
+- **Click an element** to edit it in the form beside the graph (below it in a narrow panel): title, code and description, then **Save**. The full code (such as `2.3.1`) is built from the codes above it and follows when a code changes. Codes must be unique among elements with the same parent.
+- **Link a task** to a work package by dragging it from a plan's Task List onto the work package in the graph.
+- Click the WBS itself (the top box) to edit its name, number and description with **Edit WBS…**.
+
+### Dependencies between WBS elements
+
+A dependency says that one element (the successor) follows another (the predecessor): Finish-to-Start (FS), Start-to-Start (SS), Finish-to-Finish (FF) or Start-to-Finish (SF), with an optional lag (negative: a lead). A dependency between two work packages applies to the whole project: it is shown in every WBS and activity network. A dependency with a summary element belongs to that element's WBS.
+
+- **Link** above the graph links the selected elements with Finish-to-Start dependencies, in the order you selected them: Ctrl+click selects several. With one element selected, **Link** (or **Link to…** in its menu or form) waits for you to click the element that follows it; Esc cancels.
+- The form lists the element's **incoming** (predecessors) and **outgoing** (successors) dependencies. Change a dependency's type, lag and lag unit there; × removes it. Click the other element's name to go to it.
+- **Click a dependency** (its arrow or label) to select it; Ctrl+click selects more. The form beside the graph shows its predecessor and successor, its type and lag to change, and **Delete dependency**. The Delete key deletes the selected dependencies too.
+- **Dependencies** above the graph shows or hides them in the WBS. They are drawn as dashed arrows labelled with their type and lag, such as `FS+2d`.
+- Refused: a dependency between an element and its own summary or sub-elements, the same dependency twice, and dependencies that would make a loop. Moving an element into the branch of an element it is linked to is refused too: remove the dependency first.
+
+### Activity networks
+
+An **activity network** (top bar: **Activity networks**) shows the project's work packages and the dependencies between them, with the codes of one WBS (or, for a network of every WBS, those of the first). Summary elements that take part in a dependency are shown too. The network uses the WBS's dependencies, so a dependency added in the WBS appears in its networks and the other way round.
+
+- **Link**, and **Link to…** in a node's menu, add dependencies as in the WBS; click a dependency to change or delete it.
+- **Click an element** to edit it, and its dependencies, in the same form as in the WBS.
+- It stays up to date: elements and dependencies added or removed in the WBS, also by other users, appear at once.
+
+## The Members panel
+
+**Members** in the top bar lists who has which role in the project. Project administrators can give users a role for the whole project or for one plan (**User**, **Plan**, **Role**, then **Assign**), remove a role, and, with local passwords, invite a new user into the project.
 
 ## Gantt chart
 
@@ -217,4 +265,4 @@ What you can do depends on your role in the project or plan:
 
 A role can be given for the whole project or for one plan. Your administrator can also give roles through your directory groups.
 
-Project administrators add people on the **Users** page (link on the Projects page) or in the Project panel under **Members**. With local passwords they can also invite new users there by email. See [Server administration](admin-guide.md#the-users-page).
+Project administrators add people on the **Users** page (link on the Projects page) or in the **Members** panel. With local passwords they can also invite new users there by email. See [Server administration](admin-guide.md#the-users-page).

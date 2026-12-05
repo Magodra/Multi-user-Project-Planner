@@ -38,8 +38,9 @@ import {
   updateWBSElementInput,
   createActivityNetworkInput,
   updateActivityNetworkInput,
-  createActivityNetworkLinkInput,
-  updateActivityNetworkLinkInput,
+  createWBSDependencyInput,
+  updateWBSDependencyInput,
+  linkWBSElementsInput,
   setTaskWBSLinkInput,
 } from "@planning/shared";
 import type { Services } from "../services/Services.js";
@@ -601,24 +602,23 @@ export function apiRoutes(s: Services, publicUrl?: string): Router {
   r.post("/wbs-elements", async (req, res) => {
     const ctx = ctxOf(req);
     const input = createWBSElementInput.parse(req.body);
-    const element = await s.wbs.createElement(
-      input.wbsProjectId,
-      input,
-      ctx.user.id,
-    );
+    const element = await s.wbs.createElement(input.wbsProjectId, input, ctx.user.id);
     res.status(201).json(element);
   });
   r.get("/wbs-elements/:id", async (req, res) => {
     res.json(await s.wbs.getElement(p(req, "id")));
   });
+  r.get("/wbs-elements/:id/placements", async (req, res) => {
+    res.json(await s.wbs.getPlacements(p(req, "id")));
+  });
+  // The project's work packages, shared by all its WBSes.
+  r.get("/projects/:projectId/work-packages", async (req, res) => {
+    res.json(await s.wbs.listWorkPackages(p(req, "projectId")));
+  });
   r.put("/wbs-elements/:id", async (req, res) => {
     const ctx = ctxOf(req);
     res.json(
-      await s.wbs.updateElement(
-        p(req, "id"),
-        updateWBSElementInput.parse(req.body),
-        ctx.user.id,
-      ),
+      await s.wbs.updateElement(p(req, "id"), updateWBSElementInput.parse(req.body), ctx.user.id),
     );
   });
   r.delete("/wbs-elements/:id", async (req, res) => {
@@ -659,32 +659,27 @@ export function apiRoutes(s: Services, publicUrl?: string): Router {
     res.status(204).end();
   });
 
-  // Activity Network Links
-  r.get("/activity-networks/:networkId/links", async (req, res) => {
-    res.json(await s.activityNetwork.getNetworkLinks(p(req, "networkId")));
+  // Dependencies between the elements of a WBS (activity networks show them)
+  r.get("/wbs-projects/:id/dependencies", async (req, res) => {
+    res.json(await s.wbs.listDependencies(p(req, "id")));
   });
-  r.post("/activity-networks/:networkId/links", async (req, res) => {
+  r.post("/wbs-projects/:id/dependencies", async (req, res) => {
     const ctx = ctxOf(req);
-    const link = await s.activityNetwork.addLink(
-      p(req, "networkId"),
-      createActivityNetworkLinkInput.parse(req.body),
-      ctx.user.id,
-    );
-    res.status(201).json(link);
+    const input = createWBSDependencyInput.parse(req.body);
+    res.status(201).json(await s.wbs.addDependency(p(req, "id"), input, ctx.user.id));
   });
-  r.put("/activity-network-links/:id", async (req, res) => {
+  r.post("/wbs-projects/:id/dependencies/chain", async (req, res) => {
     const ctx = ctxOf(req);
-    res.json(
-      await s.activityNetwork.updateLink(
-        p(req, "id"),
-        updateActivityNetworkLinkInput.parse(req.body),
-        ctx.user.id,
-      ),
-    );
+    const { elementIds } = linkWBSElementsInput.parse(req.body);
+    res.status(201).json(await s.wbs.linkElements(p(req, "id"), elementIds, ctx.user.id));
   });
-  r.delete("/activity-network-links/:id", async (req, res) => {
+  r.put("/wbs-dependencies/:id", async (req, res) => {
     const ctx = ctxOf(req);
-    await s.activityNetwork.deleteLink(p(req, "id"), ctx.user.id);
+    const input = updateWBSDependencyInput.parse(req.body);
+    res.json(await s.wbs.updateDependency(p(req, "id"), input, ctx.user.id));
+  });
+  r.delete("/wbs-dependencies/:id", async (req, res) => {
+    await s.wbs.deleteDependency(p(req, "id"));
     res.status(204).end();
   });
 

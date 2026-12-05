@@ -1,5 +1,6 @@
 import { createContext, useContext } from "react";
 import { useDroppable } from "@dnd-kit/core";
+import type { WBSProject } from "@planning/shared";
 
 /** Panel kinds of the Dockview workspace and their parameters. */
 export interface PanelParams {
@@ -11,6 +12,7 @@ export interface PanelParams {
   baselines: { planId: string };
   reports: Record<string, never>;
   project: Record<string, never>;
+  members: Record<string, never>;
   wbs: { wbsProjectId: string };
   activityNetwork: { networkId: string };
 }
@@ -24,6 +26,13 @@ export interface WorkspaceActions {
   setProjectExpanded(projectId: string, expanded: boolean): void;
   /** A plan was renamed (`newName`) or deleted (null): retitle or close its panels. */
   planChanged(planId: string, oldName: string, newName: string | null): void;
+  /** WBS projects of the workspace's project (shared by the top bar, tree and WBS panels). */
+  wbsProjects: WBSProject[];
+  reloadWBSProjects(): Promise<void>;
+  /** Open the WBS dialog: edit `wbs`, or create a new WBS project (null). */
+  editWBS(wbs: WBSProject | null): void;
+  /** An activity network was renamed (`name`) or deleted (null): reload the list, retitle or close its panel. */
+  activityNetworkChanged(networkId: string, name: string | null): void;
 }
 
 export const WorkspaceActionsContext = createContext<WorkspaceActions>({
@@ -31,6 +40,10 @@ export const WorkspaceActionsContext = createContext<WorkspaceActions>({
   expandedProjectIds: [],
   setProjectExpanded: () => undefined,
   planChanged: () => undefined,
+  wbsProjects: [],
+  reloadWBSProjects: () => Promise.resolve(),
+  editWBS: () => undefined,
+  activityNetworkChanged: () => undefined,
 });
 
 export function useWorkspaceActions(): WorkspaceActions {
@@ -70,20 +83,8 @@ export interface TimelineDropData {
   timelineId: string;
 }
 
-/** A WBS element (work package) that accepts task drops for linking. */
+/** An open WBS panel; the view finds the work package under the pointer. */
 export interface WBSDropData {
   type: "wbs";
-  elementId: string;
-  isWorkPackage: boolean;
-}
-
-/** Make a WBS element a drop target for plan items. */
-export function useWBSDropTarget(elementId: string, isWorkPackage: boolean) {
-  const data: WBSDropData = { type: "wbs", elementId, isWorkPackage };
-  const { setNodeRef, isOver, active } = useDroppable({ id: `wbs:element:${elementId}`, data });
-  const dragged = active?.data.current as PlanItemDragData | undefined;
-  return {
-    setNodeRef,
-    isOver: isOver && dragged?.type === "plan-item",
-  };
+  wbsProjectId: string;
 }

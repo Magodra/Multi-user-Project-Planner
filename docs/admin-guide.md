@@ -374,7 +374,7 @@ With LDAP and SSO, users are created on their first sign-in. `roleMapping` gives
 
 - **Roles** per project or plan: ADMIN, PLAN_OWNER, EDITOR, APPROVER and VIEWER (see the [User guide](user-guide.md#roles)).
   - The user who creates a project becomes its administrator.
-  - Project administrators assign roles in the Project panel under **Members**, for the whole project or for one plan.
+  - Project administrators assign roles in the workspace's **Members** panel, for the whole project or for one plan.
 - **System administrators**: the first administrator, and users created as such. They can manage all users and create parties.
 - **Parties** are organisations or teams that take part in approvals. A user can represent one or more parties.
 
@@ -385,7 +385,7 @@ System administrators and project administrators open **Users** from the Project
 - **Invite a user** (local sign-in only): enter a username, display name and email, and optionally a project, plan and role. The user gets an email with a set-password link ([Email](#email)).
   - Project administrators can invite only into projects they administer.
   - System administrators can also invite without a project, and can make the new user a system administrator.
-  - Project administrators can also invite from the Project panel, under **Members** → **Invite a new user into this project**.
+  - Project administrators can also invite from the workspace's **Members** panel, under **Invite a new user into this project**.
 - **All users** lists everyone with their projects and roles. Use **Search**, or **Only users without projects** to find users who are in no project yet, such as new sign-ups.
   - Add a user to a project, or remove a role, in projects you administer.
   - **INVITED** marks a user who has not set a password yet.

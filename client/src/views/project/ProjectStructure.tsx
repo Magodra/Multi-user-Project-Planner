@@ -7,34 +7,28 @@
  */
 import { type ReactNode, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import type { DependencyIssueSummary, Plan, ProjectSummary, WBSProject } from "@planning/shared";
+import type { DependencyIssueSummary, Plan, ProjectSummary } from "@planning/shared";
 import { api } from "../../api/client";
+import { ContentIcon } from "../../components/icons";
 import { Badge, ErrorText } from "../../components/ui";
 import { withoutInactiveSubtrees } from "../../pages/projectTree";
 import { describeDependencyIssue } from "../gantt/dependencyText";
 import { PlanDialog } from "./PlanDialog";
-import { WBSProjectDialog } from "../wbs/WBSProjectDialog";
 import { useLive, useProject } from "../../workspace/ProjectContext";
 import { useWorkspaceActions } from "../../workspace/panels";
 
 export function ProjectStructure() {
   const { project, plans } = useProject();
-  const { openPanel, expandedProjectIds, setProjectExpanded, planChanged } = useWorkspaceActions();
+  const { openPanel, expandedProjectIds, setProjectExpanded, planChanged, wbsProjects, editWBS } =
+    useWorkspaceActions();
   const { reloadPlans } = useProject();
   const [editing, setEditing] = useState<{ plan: Plan; projectId: string } | null>(null);
-  const [editingWBS, setEditingWBS] = useState<{ wbs: WBSProject } | null>(null);
-  const [creatingWBS, setCreatingWBS] = useState(false);
   const { data: projects, error } = useLive(
     () => api.projects.list(),
     (c) => c.entityType === "project",
     [],
   );
   const [subPlans, setSubPlans] = useState<Record<string, Plan[] | "error">>({});
-  const { data: wbsProjects, reload: reloadWBSProjects } = useLive(
-    () => api.wbs.listProjects(project.id),
-    (c) => c.entityType === "wbsProject",
-    [project.id],
-  );
 
   // The current project is always the root, even when it is itself inactive.
   const visible = withoutInactiveSubtrees(
@@ -101,6 +95,7 @@ export function ProjectStructure() {
           >
             {open ? "▾" : "▸"}
           </button>
+          <ContentIcon kind="project" />
           {isRoot ? (
             <strong>{name}</strong>
           ) : (
@@ -134,6 +129,7 @@ export function ProjectStructure() {
                     style={{ paddingLeft: `${(depth + 1) * 1.2}rem` }}
                   >
                     <span className="pp-tree-toggle" aria-hidden />
+                    <ContentIcon kind="plan" />
                     <button
                       type="button"
                       className="pp-link"
@@ -161,7 +157,6 @@ export function ProjectStructure() {
                 </li>
               ))}
             {isRoot &&
-              Array.isArray(wbsProjects) &&
               wbsProjects.map((wbs) => (
                 <li key={wbs.id} role="treeitem" aria-selected={false}>
                   <div
@@ -169,12 +164,11 @@ export function ProjectStructure() {
                     style={{ paddingLeft: `${(depth + 1) * 1.2}rem` }}
                   >
                     <span className="pp-tree-toggle" aria-hidden />
+                    <ContentIcon kind="wbs" />
                     <button
                       type="button"
                       className="pp-link"
-                      onClick={() =>
-                        openPanel("wbs", { wbsProjectId: wbs.id }, wbs.name)
-                      }
+                      onClick={() => openPanel("wbs", { wbsProjectId: wbs.id }, wbs.name)}
                     >
                       {wbs.name}
                     </button>
@@ -183,30 +177,13 @@ export function ProjectStructure() {
                       type="button"
                       className="pp-link pp-tree-edit"
                       aria-label={`Edit WBS ${wbs.name}`}
-                      onClick={() => setEditingWBS({ wbs })}
+                      onClick={() => editWBS(wbs)}
                     >
                       Edit
                     </button>
                   </div>
                 </li>
               ))}
-            {isRoot && (
-              <li role="treeitem" aria-selected={false}>
-                <div
-                  className="pp-tree-row"
-                  style={{ paddingLeft: `${(depth + 1) * 1.2}rem` }}
-                >
-                  <span className="pp-tree-toggle" aria-hidden />
-                  <button
-                    type="button"
-                    className="pp-link"
-                    onClick={() => setCreatingWBS(true)}
-                  >
-                    + WBS
-                  </button>
-                </div>
-              </li>
-            )}
             {(timelinesOf.get(id) ?? []).map((timeline) => (
               <li key={timeline.id} role="treeitem" aria-selected={false}>
                 <div
@@ -214,6 +191,7 @@ export function ProjectStructure() {
                   style={{ paddingLeft: `${(depth + 1) * 1.2}rem` }}
                 >
                   <span className="pp-tree-toggle" aria-hidden />
+                  <ContentIcon kind="timeline" />
                   <button
                     type="button"
                     className="pp-link"
@@ -266,21 +244,6 @@ export function ProjectStructure() {
                 const { [editing.projectId]: _dropped, ...rest } = s;
                 return rest;
               });
-          }}
-        />
-      )}
-      {(editingWBS || creatingWBS) && (
-        <WBSProjectDialog
-          wbs={editingWBS?.wbs ?? null}
-          projectId={project.id}
-          onClose={() => {
-            setEditingWBS(null);
-            setCreatingWBS(false);
-          }}
-          onChanged={() => {
-            setEditingWBS(null);
-            setCreatingWBS(false);
-            void reloadWBSProjects();
           }}
         />
       )}

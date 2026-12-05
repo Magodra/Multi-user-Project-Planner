@@ -120,6 +120,7 @@ export const TABLES: Record<EntityType, TableSpec> = {
   wbsElement: {
     table: "wbs_element",
     columns: [
+      projectId,
       s("wbsProjectId", "wbs_project_id"),
       s("parentId", "parent_id"),
       { field: "isWorkPackage", column: "is_work_package", kind: "boolean" },
@@ -136,6 +137,24 @@ export const TABLES: Record<EntityType, TableSpec> = {
       s("activityNetworkId", "activity_network_id"),
       s("fromWorkPackageId", "from_work_package_id"),
       s("toWorkPackageId", "to_work_package_id"),
+    ],
+  },
+  wbsPlacement: {
+    table: "wbs_placement",
+    columns: [
+      projectId,
+      s("wbsProjectId", "wbs_project_id"),
+      s("elementId", "element_id"),
+      s("parentId", "parent_id"),
+    ],
+  },
+  wbsDependency: {
+    table: "wbs_dependency",
+    columns: [
+      projectId,
+      s("wbsProjectId", "wbs_project_id"),
+      s("fromElementId", "from_element_id"),
+      s("toElementId", "to_element_id"),
     ],
   },
 };

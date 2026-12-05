@@ -24,6 +24,14 @@ async function main(): Promise<void> {
   // One-off: plan-level links become links per reference (idempotent).
   const converted = await services.links.convertPlanLevelLinks();
   if (converted > 0) console.log(`Converted ${converted} plan-level link(s) to links per task`);
+  // One-off: links stored per activity network become dependencies of their WBS.
+  const networkLinks = await services.wbs.convertNetworkLinks();
+  if (networkLinks > 0)
+    console.log(`Converted ${networkLinks} activity network link(s) to WBS dependencies`);
+  // One-off: WBS elements get placements; work packages are shared by every WBS.
+  const placed = await services.wbs.convertToPlacements();
+  if (placed > 0)
+    console.log(`Converted ${placed} WBS element(s) to shared work packages and placements`);
   const provider = createAuthProvider(config.auth, services.users);
   const sessions = new SessionStore(config.auth.local.sessionTimeoutMinutes);
   const app = createApp({ services, provider, sessions, config });

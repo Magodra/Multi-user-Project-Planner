@@ -193,12 +193,14 @@ test("tutorial pictures", async ({ page, request }) => {
   await signIn("priya");
   await openProject("Eastmere Crane Automation");
   await menu("Project");
-  await page.getByLabel("User", { exact: true }).selectOption({ label: "Marta Silva" });
-  await page.getByLabel("Plan", { exact: true }).selectOption({ label: "Customer contract" });
-  await page.getByLabel("Role", { exact: true }).selectOption("PLAN_OWNER");
   await tree.getByRole("button", { name: "Expand Crane Retrofit" }).click();
   await tree.getByRole("button", { name: "Expand Control Software" }).click();
   await shot("03-project-panel");
+  await menu("Members");
+  await page.locator("select[name=memberUserId]").selectOption({ label: "Marta Silva" });
+  await page.locator("select[name=memberPlanId]").selectOption({ label: "Customer contract" });
+  await page.locator("select[name=memberRole]").selectOption("PLAN_OWNER");
+  await shot("03b-members");
   await page.getByRole("button", { name: "Assign", exact: true }).click();
   await expect(page.locator("td", { hasText: "Marta Silva" }).first()).toBeVisible();
 

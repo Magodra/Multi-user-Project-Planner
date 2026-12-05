@@ -1,8 +1,16 @@
 /**
  * Work Breakdown Structure (WBS) types
  *
- * Independent of Plans; allows hierarchical organization of project work.
- * WBSProject → WBSElement (tree) → WBSWorkPackage (leaf nodes that can link to Tasks)
+ * Independent of Plans. A project can have several WBSes (WBSProject), each a
+ * different hierarchy over the same work: one organisation-oriented, another
+ * product-oriented, and so on.
+ *
+ * - Work packages (WBSElement with isWorkPackage) belong to the project and
+ *   exist in every WBS and activity network. Tasks link to them.
+ * - Summary elements belong to one WBS and arrange the work packages there.
+ * - Where an element sits in a WBS (parent, order, code) is its WBSPlacement in
+ *   that WBS. A work package not placed under a summary element is standalone
+ *   at the WBS's top level.
  */
 
 import type { UUID, Versioned } from "./types.js";
@@ -13,7 +21,7 @@ import type { UUID, Versioned } from "./types.js";
  */
 export interface WBSProject extends Versioned {
   projectId: UUID;
-  name: string; // e.g. "Main WBS", "Phase 2 WBS"
+  name: string; // e.g. "Organisation", "Product"
   description?: string;
   /** Top-level index number, e.g. 1, 2, 3 for different WBSProjects in same project */
   projectNumber: number;
@@ -21,40 +29,60 @@ export interface WBSProject extends Versioned {
   sortOrder: number;
 }
 
-/**
- * A node in the WBS hierarchy.
- * Can be a container (parent) or a leaf node (work package).
- * The kind (container vs work package) is derived from whether it has children.
- */
+/** A WBS element's content and kind. Its place in each WBS is a WBSPlacement. */
 export interface WBSElement extends Versioned {
-  projectId: UUID; // For FileAdapter path resolution (projects/<projectId>/wbs/elements/)
-  wbsProjectId: UUID;
-  /** Parent element ID; null means this is the root under a WBSProject */
-  parentId: UUID | null;
-  title: string; // e.g. "Phase 1", "Requirements"
-  /**
-   * Code within this level, e.g. "1", "1.1", "1.1.2"
-   * Unique among siblings (same parent).
-   * Full hierarchical path is in calculatedWBSCode.
-   */
-  code: string;
+  projectId: UUID;
+  /** A summary element's WBS; null for a work package, which every WBS of the project shares. */
+  wbsProjectId: UUID | null;
+  title: string;
   description?: string;
-  /** 1-based index position among siblings at this level */
-  wbsIndex: number;
   /**
-   * Full hierarchical WBS code, e.g. "1.1.2"
-   * Computed from parent chain and stored for display efficiency.
-   * Recomputed whenever parentId changes.
-   */
-  calculatedWBSCode: string;
-  /** Position for reordering among siblings */
-  sortOrder: number;
-  /**
-   * Derived field: true if this element has no children (leaf node = work package).
-   * Stored for query performance, never stored separately.
-   * Recalculated on every child add/remove.
+   * The kind, chosen when the element is created: a work package (shared by
+   * every WBS, never has sub-elements) or a summary element (one WBS; may have
+   * sub-elements, also none).
    */
   isWorkPackage: boolean;
+  /** Legacy, before placements (stored on the element): converted at startup. */
+  parentId?: UUID | null;
+  code?: string;
+  calculatedWBSCode?: string;
+  sortOrder?: number;
+  wbsIndex?: number;
+}
+
+/** Where an element sits in one WBS. A summary element has one; a work package one per WBS. */
+export interface WBSPlacement extends Versioned {
+  projectId: UUID;
+  wbsProjectId: UUID;
+  elementId: UUID;
+  /** The summary element above it in this WBS; null = top level. */
+  parentId: UUID | null;
+  /** Code among its siblings in this WBS, e.g. "2". Unique among siblings. */
+  code: string;
+  /** Full code in this WBS, e.g. "1.2.3": the codes above it joined with dots. */
+  calculatedWBSCode: string;
+  /** Position among its siblings. */
+  sortOrder: number;
+}
+
+/** An element as placed in one WBS (`wbsProjectId`): what the WBS APIs return. */
+export interface WBSNode {
+  /** The element's id. */
+  id: UUID;
+  projectId: UUID;
+  /** The WBS this view is of. */
+  wbsProjectId: UUID;
+  title: string;
+  description?: string;
+  isWorkPackage: boolean;
+  /** The element's version (title, description). */
+  version: number;
+  /** The placement's version (parent, order, code); 0 = not stored yet (standalone). */
+  placementVersion: number;
+  parentId: UUID | null;
+  code: string;
+  calculatedWBSCode: string;
+  sortOrder: number;
 }
 
 /**
@@ -85,9 +113,36 @@ export interface ActivityNetwork extends Versioned {
   };
 }
 
+/** Dependency types: Finish-to-Start, Start-to-Start, Finish-to-Finish, Start-to-Finish. */
+export type WBSDependencyType = "FS" | "SS" | "FF" | "SF";
+/** Lag units: hours, days, weeks, months, years. */
+export type WBSLagUnit = "h" | "d" | "w" | "mo" | "y";
+
 /**
- * Dependency edge in an Activity Network.
- * Represents a task dependency between two work packages.
+ * Dependency between two WBS elements: the successor (`toElementId`) follows
+ * the predecessor (`fromElementId`). Between two work packages it belongs to
+ * the project (`wbsProjectId` null) and every WBS and activity network shows
+ * it; with a summary element it belongs to that element's WBS. Not versioned
+ * through baselines.
+ */
+export interface WBSDependency extends Versioned {
+  projectId: UUID;
+  /** The WBS of the summary element it involves; null between two work packages. */
+  wbsProjectId: UUID | null;
+  /** The predecessor. */
+  fromElementId: UUID;
+  /** The successor. */
+  toElementId: UUID;
+  linkType: WBSDependencyType;
+  /** Lag in `lagUnit`; negative = lead. */
+  lagValue?: number;
+  lagUnit?: WBSLagUnit;
+}
+
+/**
+ * Legacy: a dependency stored per activity network, before dependencies
+ * belonged to the WBS. Stored ones are converted to WBSDependency at startup
+ * (`WBSService.convertNetworkLinks`).
  */
 export interface ActivityNetworkLink extends Versioned {
   projectId: UUID; // For FileAdapter path resolution (projects/<projectId>/wbs/networkLinks.json)
@@ -114,15 +169,6 @@ export interface ResolvedWBSElement extends WBSElement {
   taskLinkCount: number;
 }
 
-/**
- * Resolved ActivityNetwork view for API responses.
- * Includes all work packages and links in the network.
- */
-export interface ResolvedActivityNetwork extends ActivityNetwork {
-  workPackages: WBSElement[];
-  links: ActivityNetworkLink[];
-}
-
 // ============================================================================
 // Cascade Information (for audit log)
 // ============================================================================
@@ -132,4 +178,6 @@ export interface WBSDeleteCascadeInfo {
   removedTaskLinks: number;
   removedFromNetworks: number;
   removedLinks: number;
+  /** Work packages below a deleted summary element, now standalone at the top level of its WBS. */
+  liftedWorkPackages?: number;
 }

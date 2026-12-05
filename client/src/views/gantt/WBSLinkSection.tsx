@@ -1,9 +1,11 @@
 /**
- * WBS Work Package Link Section: Link/unlink tasks to WBS work packages.
+ * The task dialog's WBS section: link the task to one of the project's work
+ * packages (shared by every WBS of the project), or unlink it.
  */
 import { useEffect, useState } from "react";
-import type { UUID, Task, WBSElement } from "@planning/shared";
+import type { Task, UUID, WBSElement } from "@planning/shared";
 import { api } from "../../api/client";
+import { ErrorText } from "../../components/ui";
 
 export interface Props {
   projectId: UUID;
@@ -12,76 +14,62 @@ export interface Props {
 }
 
 export function WBSLinkSection({ projectId, task, disabled = false }: Props) {
-  const [linkedWorkPackageId, setLinkedWorkPackageId] = useState<UUID | null>(task.wbsWorkPackageId ?? null);
-  const [availableWorkPackages, setAvailableWorkPackages] = useState<WBSElement[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [linked, setLinked] = useState<UUID | null>(task.wbsWorkPackageId ?? null);
+  const [workPackages, setWorkPackages] = useState<WBSElement[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  // Load available work packages
   useEffect(() => {
-    const load = async () => {
-      try {
-        setLoading(true);
-        // TODO: Need an endpoint to get all work packages in a project
-        // For now, we'll leave this empty
-        setAvailableWorkPackages([]);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to load work packages");
-      } finally {
-        setLoading(false);
-      }
+    let live = true;
+    api.wbs
+      .workPackages(projectId)
+      .then((list) => {
+        if (live) setWorkPackages([...list].sort((a, b) => a.title.localeCompare(b.title)));
+      })
+      .catch((err: unknown) => {
+        if (live) setError(err instanceof Error ? err.message : String(err));
+      });
+    return () => {
+      live = false;
     };
-
-    load();
   }, [projectId]);
 
-  const handleLink = async (workPackageId: UUID | null) => {
+  const link = async (workPackageId: UUID | null) => {
+    setSaving(true);
+    setError(null);
     try {
-      setSaving(true);
-      setError(null);
-
-      // Update task with WBS work package link
-      await api.items.update(task.id, {
-        version: task.version,
-        wbsWorkPackageId: workPackageId,
-      });
-
-      setLinkedWorkPackageId(workPackageId);
+      await api.items.linkToWBSWorkPackage(task.id, workPackageId);
+      setLinked(workPackageId);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to link work package");
+      setError(err instanceof Error ? err.message : String(err));
     } finally {
       setSaving(false);
     }
   };
 
-  if (loading) {
-    return <div className="text-sm text-gray-600">Loading work packages...</div>;
-  }
-
+  const list = workPackages ?? [];
   return (
     <section className="pp-dialog-section">
-      <h3>WBS Work Package Link</h3>
-      {error && <div className="text-red-600 text-sm mb-2">{error}</div>}
-      <div>
-        <label className="text-sm">
-          <select
-            value={linkedWorkPackageId ?? ""}
-            onChange={(e) => handleLink(e.target.value ? (e.target.value as UUID) : null)}
-            disabled={disabled || saving || availableWorkPackages.length === 0}
-            className="w-full"
-          >
-            <option value="">(no work package linked)</option>
-            {availableWorkPackages.map((wp) => (
-              <option key={wp.id} value={wp.id}>
-                {wp.calculatedWBSCode} {wp.title}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-      {availableWorkPackages.length === 0 && (
-        <p className="pp-hint text-sm mt-2">No work packages available to link.</p>
+      <h3>WBS work package</h3>
+      <ErrorText error={error} />
+      <label>
+        Work package
+        <select
+          name="wbsWorkPackageId"
+          value={linked ?? ""}
+          onChange={(e) => void link(e.target.value ? e.target.value : null)}
+          disabled={disabled || saving || workPackages === null}
+        >
+          <option value="">(none)</option>
+          {list.map((wp) => (
+            <option key={wp.id} value={wp.id}>
+              {wp.title}
+            </option>
+          ))}
+        </select>
+      </label>
+      {workPackages !== null && list.length === 0 && (
+        <p className="pp-hint">The project has no work packages yet.</p>
       )}
     </section>
   );

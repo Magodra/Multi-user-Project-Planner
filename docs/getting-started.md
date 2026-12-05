@@ -37,7 +37,7 @@ To add more users, open **Users** on the Projects page and invite them. The deve
 
 1. **Create a project.** On the Projects page, enter a name (and optionally a project type) and choose **Create project**. To make it a subproject, choose a parent project first.
 2. **Open it.** Click the project's name. The project workspace opens with the **Project** panel.
-3. **Add a plan.** In the Project panel, enter a plan name and type (for example "Delivery", type "contract") and choose **Add plan**. Click the plan in the structure tree to open its Gantt chart.
+3. **Add a plan.** In the top bar, open **Plans** and choose **+ New plan…**. Enter a name and type (for example "Delivery", type "contract") and choose **Create**. The plan's Gantt chart opens.
 4. **Add tasks.** Choose **+ Task** in the Gantt toolbar. Give the task a name, start, duration and unit (hours, days, weeks, months or years). A duration of 0 makes it a milestone.
 5. **Link tasks.** In the task dialog's **Predecessors** field, enter the IDs of the tasks it depends on, for example `1` or `1FS+2d`.
 6. **Accept the plan.** Choose **Baselines & approvals** in the Gantt toolbar, then **Request whole plan: Estimated → Current**. Approve the request in the **Approvals** panel. The plan's Current track now holds your tasks.

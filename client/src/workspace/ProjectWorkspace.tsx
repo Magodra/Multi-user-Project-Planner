@@ -3,12 +3,13 @@
  * user's Workspace. One dnd-kit DndContext spans all panels, so items can be
  * dragged from a plan panel into a timeline panel.
  */
-import { useCallback, useMemo, useRef, useState, type FunctionComponent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FunctionComponent } from "react";
 import {
   DockviewReact,
   themeLight,
   type DockviewApi,
   type DockviewReadyEvent,
+  type IDockviewPanelHeaderProps,
   type IDockviewPanelProps,
 } from "dockview-react";
 import "dockview-react/dist/styles/dockview.css";
@@ -26,24 +27,37 @@ import {
   type DragStartEvent,
 } from "@dnd-kit/core";
 import { Link } from "react-router-dom";
-import { type WorkspaceViewState, addCalendarUnits, nowIso, startOfUnit } from "@planning/shared";
+import {
+  type WBSProject,
+  type WorkspaceViewState,
+  addCalendarUnits,
+  nowIso,
+  startOfUnit,
+} from "@planning/shared";
 import { api } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
+import { type ContentKind, ContentIcon } from "../components/icons";
 import { ErrorText } from "../components/ui";
 import { ApprovalInbox } from "../views/approvals/ApprovalInbox";
 import { BaselinesView } from "../views/approvals/BaselinesView";
 import { CalendarView } from "../views/calendar/CalendarView";
 import { GanttView } from "../views/gantt/GanttView";
 import { PlanItemsView } from "../views/gantt/PlanItemsView";
+import { MembersView } from "../views/project/MembersView";
+import { NewPlanDialog } from "../views/project/NewPlanDialog";
 import { ProjectView } from "../views/project/ProjectView";
 import { ReportsView } from "../views/reports/ReportsView";
-import { WBSView } from "../views/wbs/WBSView";
+import { ActivityNetworkDialog } from "../views/wbs/ActivityNetworkDialog";
+import { ActivityNetworkPanel } from "../views/wbs/ActivityNetworkPanel";
+import { WBSProjectDialog } from "../views/wbs/WBSProjectDialog";
+import { WBSView, dropOnWBS, highlightWBSDrop } from "../views/wbs/WBSView";
 import {
   TimelineView,
   dropOnTimeline,
   highlightTimelineDrop,
 } from "../views/timeline/TimelineView";
 import { useLive, useProject } from "./ProjectContext";
+import { TopButton, TopMenu } from "./TopMenu";
 import {
   type PanelKind,
   type PanelParams,
@@ -66,9 +80,78 @@ const components: Record<PanelKind, FunctionComponent<IDockviewPanelProps>> = {
   baselines: (p: Props<"baselines">) => <BaselinesView planId={p.params.planId} />,
   reports: () => <ReportsView />,
   project: () => <ProjectView />,
+  members: () => <MembersView />,
   wbs: (p: Props<"wbs">) => <WBSView wbsProjectId={p.params.wbsProjectId} />,
-  activityNetwork: (p: Props<"activityNetwork">) => <div>Activity Network: {p.params.networkId}</div>,
+  activityNetwork: (p: Props<"activityNetwork">) => (
+    <ActivityNetworkPanel networkId={p.params.networkId} />
+  ),
 };
+
+/** The icon shown on each panel kind's tab (none for baselines). */
+const TAB_ICONS: Partial<Record<PanelKind, ContentKind>> = {
+  gantt: "plan",
+  planItems: "plan",
+  timeline: "timeline",
+  calendar: "calendar",
+  reports: "report",
+  project: "project",
+  members: "members",
+  approvals: "approvals",
+  wbs: "wbs",
+  activityNetwork: "activityNetwork",
+};
+
+/**
+ * A tab like Dockview's default one (title, close button, middle-click closes)
+ * with the content's icon in front. Written out rather than wrapping
+ * DockviewDefaultTab, whose close buttons are all named "Close tab": here each
+ * is named after its panel, as in Dockview's plain tabs.
+ */
+function IconTab({ api }: IDockviewPanelHeaderProps) {
+  const [title, setTitle] = useState(api.title ?? "");
+  useEffect(() => {
+    setTitle(api.title ?? "");
+    const sub = api.onDidTitleChange((e) => setTitle(e.title));
+    return () => sub.dispose();
+  }, [api]);
+  const middleDown = useRef(false);
+  const kind = TAB_ICONS[api.component as PanelKind];
+  return (
+    <div
+      className="dv-default-tab pp-tab"
+      onPointerDown={(e) => (middleDown.current = e.button === 1)}
+      onPointerUp={(e) => {
+        if (middleDown.current && e.button === 1) api.close();
+        middleDown.current = false;
+      }}
+      onPointerLeave={() => (middleDown.current = false)}
+    >
+      {kind && <ContentIcon kind={kind} />}
+      <span className="dv-default-tab-content">{title}</span>
+      <button
+        type="button"
+        className="dv-default-tab-action"
+        aria-label={`Close ${title}`}
+        onPointerDown={(e) => e.preventDefault()}
+        onClick={(e) => {
+          e.preventDefault();
+          api.close();
+        }}
+      >
+        <svg
+          height="11"
+          width="11"
+          viewBox="0 0 28 28"
+          aria-hidden
+          focusable="false"
+          className="dv-svg"
+        >
+          <path d="M2.1 27.3L0 25.2L11.55 13.65L0 2.1L2.1 0L13.65 11.55L25.2 0L27.3 2.1L15.75 13.65L27.3 25.2L25.2 27.3L13.65 15.75L2.1 27.3Z" />
+        </svg>
+      </button>
+    </div>
+  );
+}
 
 const SAVE_DELAY_MS = 1000;
 
@@ -85,7 +168,7 @@ const pointerOf = (e: DragMoveEvent | DragEndEvent) => {
 };
 
 export function ProjectWorkspace() {
-  const { project, plans } = useProject();
+  const { project, plans, reloadPlans } = useProject();
   const { user, signOut } = useAuth();
   const dockRef = useRef<DockviewApi | null>(null);
   const workspaceRef = useRef<{ id: string; version: number } | null>(null);
@@ -102,6 +185,24 @@ export function ProjectWorkspace() {
     (c) => c.entityType === "timeline",
     [project.id],
   );
+  const { data: wbsData, reload: reloadWBSProjects } = useLive(
+    () => api.wbs.listProjects(project.id),
+    (c) => c.entityType === "wbsProject",
+    [project.id],
+  );
+  const wbsProjects = useMemo(
+    () => [...(wbsData ?? [])].sort((a, b) => a.projectNumber - b.projectNumber),
+    [wbsData],
+  );
+  const { data: networks, reload: reloadNetworks } = useLive(
+    () => api.activityNetworks.list(project.id),
+    (c) => c.entityType === "activityNetwork",
+    [project.id],
+  );
+  const [creatingPlan, setCreatingPlan] = useState(false);
+  const [creatingNetwork, setCreatingNetwork] = useState(false);
+  /** The WBS dialog: undefined = closed, null = new WBS project. */
+  const [wbsDialog, setWbsDialog] = useState<WBSProject | null | undefined>(undefined);
   const { data: pending } = useLive(
     () => api.changeRequests.pending(project.id, true),
     (c) => c.entityType === "changeRequest",
@@ -160,9 +261,39 @@ export function ProjectWorkspace() {
       expandedProjectIds: viewState.expandedProjectIds,
       setProjectExpanded,
       planChanged,
+      wbsProjects,
+      reloadWBSProjects,
+      editWBS: (wbs: WBSProject | null) => setWbsDialog(wbs),
+      activityNetworkChanged: (networkId: string, name: string | null) => {
+        void reloadNetworks();
+        const panel = dockRef.current?.getPanel(`activityNetwork:${JSON.stringify({ networkId })}`);
+        if (name === null) panel?.api.close();
+        else panel?.api.setTitle(name);
+      },
     }),
-    [openPanel, viewState, setProjectExpanded, planChanged],
+    [
+      openPanel,
+      viewState,
+      setProjectExpanded,
+      planChanged,
+      wbsProjects,
+      reloadWBSProjects,
+      reloadNetworks,
+    ],
   );
+
+  /** After the WBS dialog saved or deleted: refresh the list and the open WBS panels. */
+  const wbsSaved = (before: WBSProject | null, saved: WBSProject | null) => {
+    setWbsDialog(undefined);
+    void reloadWBSProjects();
+    const dock = dockRef.current;
+    if (before && dock) {
+      const panel = dock.getPanel(`wbs:${JSON.stringify({ wbsProjectId: before.id })}`);
+      if (saved === null) panel?.api.close();
+      else panel?.api.setTitle(saved.name);
+    }
+    if (!before && saved) openPanel("wbs", { wbsProjectId: saved.id }, saved.name);
+  };
 
   const onReady = useCallback(
     (event: DockviewReadyEvent) => {
@@ -239,28 +370,35 @@ export function ProjectWorkspace() {
   const onDragStart = (e: DragStartEvent) =>
     setDragging((e.active.data.current as PlanItemDragData | undefined) ?? null);
   const onDragMove = (e: DragMoveEvent) => {
-    const target = e.over?.data.current as TimelineDropData | PlanDropData | undefined;
+    const target = e.over?.data.current as
+      TimelineDropData | PlanDropData | WBSDropData | undefined;
     highlightTimelineDrop(
       target?.type === "timeline" ? { timelineId: target.timelineId, point: pointerOf(e) } : null,
+    );
+    highlightWBSDrop(
+      target?.type === "wbs" ? { wbsProjectId: target.wbsProjectId, point: pointerOf(e) } : null,
     );
   };
   const onDragEnd = (e: DragEndEvent) => {
     setDragging(null);
     highlightTimelineDrop(null);
+    highlightWBSDrop(null);
     const item = e.active.data.current as PlanItemDragData | undefined;
-    const target = e.over?.data.current as TimelineDropData | PlanDropData | WBSDropData | undefined;
+    const target = e.over?.data.current as
+      TimelineDropData | PlanDropData | WBSDropData | undefined;
     const fail = (err: unknown) => setError(err instanceof Error ? err.message : String(err));
     if (item?.type !== "plan-item") return;
     if (target?.type === "timeline")
       dropOnTimeline(target.timelineId, pointerOf(e), item).catch(fail);
     if (target?.type === "plan" && target.planId !== item.planId)
       void monitorInPlan(item, target.planId).then(() => setError(null), fail);
-    if (target?.type === "wbs" && target.isWorkPackage)
-      void api.items.linkToWBSWorkPackage(item.itemId, target.elementId).then(() => setError(null), fail);
+    if (target?.type === "wbs")
+      void dropOnWBS(target.wbsProjectId, pointerOf(e), item).then(() => setError(null), fail);
   };
   const onDragCancel = () => {
     setDragging(null);
     highlightTimelineDrop(null);
+    highlightWBSDrop(null);
   };
 
   return (
@@ -271,49 +409,80 @@ export function ProjectWorkspace() {
             Planner
           </Link>
           <span className="pp-project-name">{project.name}</span>
-          <details className="pp-menu">
-            <summary>Plans</summary>
-            <div className="pp-menu-body">
-              {plans.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => openPanel("gantt", { planId: p.id }, p.name)}
-                >
-                  {p.name}
-                </button>
-              ))}
-            </div>
-          </details>
-          <details className="pp-menu">
-            <summary>Timelines</summary>
-            <div className="pp-menu-body">
-              {timelines?.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => openPanel("timeline", { timelineId: t.id }, t.name)}
-                >
-                  {t.name}
-                </button>
-              ))}
-              <button type="button" onClick={() => void createTimeline()}>
-                + New timeline
+          <TopMenu icon="plan" label="Plans">
+            {plans.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => openPanel("gantt", { planId: p.id }, p.name)}
+              >
+                {p.name}
               </button>
-            </div>
-          </details>
-          <button type="button" onClick={() => openPanel("calendar", { planIds: [] }, "Calendar")}>
+            ))}
+            <button type="button" onClick={() => setCreatingPlan(true)}>
+              + New plan…
+            </button>
+          </TopMenu>
+          <TopMenu icon="timeline" label="Timelines">
+            {timelines?.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => openPanel("timeline", { timelineId: t.id }, t.name)}
+              >
+                {t.name}
+              </button>
+            ))}
+            <button type="button" onClick={() => void createTimeline()}>
+              + New timeline
+            </button>
+          </TopMenu>
+          <TopMenu icon="wbs" label="WBS">
+            {wbsProjects.map((w) => (
+              <button
+                key={w.id}
+                type="button"
+                onClick={() => openPanel("wbs", { wbsProjectId: w.id }, w.name)}
+              >
+                {w.projectNumber} {w.name}
+              </button>
+            ))}
+            <button type="button" onClick={() => setWbsDialog(null)}>
+              + New WBS…
+            </button>
+          </TopMenu>
+          <TopMenu icon="activityNetwork" label="Activity networks">
+            {networks?.map((n) => (
+              <button
+                key={n.id}
+                type="button"
+                onClick={() => openPanel("activityNetwork", { networkId: n.id }, n.name)}
+              >
+                {n.name}
+              </button>
+            ))}
+            <button type="button" onClick={() => setCreatingNetwork(true)}>
+              + New activity network…
+            </button>
+          </TopMenu>
+          <TopButton
+            icon="calendar"
+            onClick={() => openPanel("calendar", { planIds: [] }, "Calendar")}
+          >
             Calendar
-          </button>
-          <button type="button" onClick={() => openPanel("approvals", {}, "Approvals")}>
+          </TopButton>
+          <TopButton icon="approvals" onClick={() => openPanel("approvals", {}, "Approvals")}>
             Approvals{pending?.length ? <span className="pp-count">{pending.length}</span> : null}
-          </button>
-          <button type="button" onClick={() => openPanel("reports", {}, "Reports")}>
+          </TopButton>
+          <TopButton icon="report" onClick={() => openPanel("reports", {}, "Reports")}>
             Reports
-          </button>
-          <button type="button" onClick={() => openPanel("project", {}, "Project")}>
+          </TopButton>
+          <TopButton icon="project" onClick={() => openPanel("project", {}, "Project")}>
             Project
-          </button>
+          </TopButton>
+          <TopButton icon="members" onClick={() => openPanel("members", {}, "Members")}>
+            Members
+          </TopButton>
           <span className="pp-spacer" />
           <span className="pp-user">{user?.displayName}</span>
           <button type="button" onClick={() => void signOut()}>
@@ -330,13 +499,50 @@ export function ProjectWorkspace() {
           onDragCancel={onDragCancel}
         >
           <div className="pp-dock">
-            <DockviewReact components={components} onReady={onReady} theme={themeLight} />
+            <DockviewReact
+              components={components}
+              defaultTabComponent={IconTab}
+              onReady={onReady}
+              theme={themeLight}
+            />
           </div>
           <DragOverlay>
             {dragging ? <div className="pp-drag-chip">{dragging.name}</div> : null}
           </DragOverlay>
         </DndContext>
       </div>
+      {creatingPlan && (
+        <NewPlanDialog
+          projectId={project.id}
+          onClose={() => setCreatingPlan(false)}
+          onCreated={(plan) => {
+            setCreatingPlan(false);
+            void reloadPlans();
+            openPanel("gantt", { planId: plan.id }, plan.name);
+          }}
+        />
+      )}
+      {creatingNetwork && (
+        <ActivityNetworkDialog
+          projectId={project.id}
+          wbsProjects={wbsProjects}
+          onClose={() => setCreatingNetwork(false)}
+          onCreated={(network) => {
+            setCreatingNetwork(false);
+            void reloadNetworks();
+            openPanel("activityNetwork", { networkId: network.id }, network.name);
+          }}
+        />
+      )}
+      {wbsDialog !== undefined && (
+        <WBSProjectDialog
+          wbs={wbsDialog}
+          projectId={project.id}
+          nextNumber={Math.max(0, ...wbsProjects.map((w) => w.projectNumber)) + 1}
+          onClose={() => setWbsDialog(undefined)}
+          onChanged={(saved) => wbsSaved(wbsDialog, saved)}
+        />
+      )}
     </WorkspaceActionsContext.Provider>
   );
 }

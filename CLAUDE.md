@@ -374,6 +374,8 @@ Each project starts with three definitions (Estimated, Current, Agreed); see `de
 ## 7. User interface
 
 - **Workspace with any number of panels**: users can open any number of plans, timelines and calendars side by side. The layout is saved as a Workspace.
+- **Top bar and icons**: the workspace's top bar has menus (Plans, Timelines, WBS, Activity networks; each lists its items and ends with "+ New …") and buttons (Calendar, Approvals, Reports, Project, Members) in `workspace/TopMenu.tsx`. Menus close when an item is chosen, on a click outside and on Esc, so an open menu never covers the panels. Every kind of content has an inline-SVG icon (`components/icons.tsx`, `ContentIcon`) used on the top bar, on Dockview tabs (`IconTab`, written like `DockviewDefaultTab` but naming each close button "Close <title>") and in the structure tree. "+ New plan…" opens `NewPlanDialog` and then the plan's Gantt.
+- **Members panel**: roles in the project (assign, remove) and inviting users, opened from the top bar.
 - **Project structure** (Project panel): a tree starting at the current project; under each project its plans first, then its subprojects (inactive ones hidden with their subtrees). Subprojects expand on demand and the expanded set is saved in the workspace's `viewState`. A subproject's plans open in the current workspace (its Gantt panel is titled with the subproject's name); the workspace subscribes to live changes of all its subprojects. Timelines belong to a project but can show tasks from any project.
 - **Gantt**: hierarchy (WBS) with task IDs and a Predecessors column, dependency arrows, drag to move/resize, move up/down among siblings, indent/outdent (→ / ←), a today line, and a timeline scale (hours, days, weeks, months, quarters, years) with zoom −/+, Ctrl + wheel, Fit and Today. The scale logic is library-neutral in `views/gantt/scale.ts`.
 - **Baseline overlay**: select one or more baselines and show them as shadow/outline bars behind the active plan. Variances are colour-coded (earlier/later). Default: Agreed, Current, Estimated.
@@ -539,50 +541,61 @@ Before considering a change done: `npm run typecheck`, `npm run lint` and `npm t
 
 ## 14. Work Breakdown Structure (WBS)
 
-A project can define a **Work Breakdown Structure** to organize work hierarchically from a WBS Project (root) through intermediate WBS Elements to WBS Work Packages (leaf nodes). The WBS is **independent of Plans**: a project may use one, both, or neither.
+A project can define **Work Breakdown Structures** to organize work hierarchically from a WBS Project (root) through summary elements to work packages. The WBS is **independent of Plans**: a project may use one, both, or neither.
+
+**Several WBSes, one set of work packages.** A project may have several WBSes, each a different hierarchy over the same work (e.g. organisation-oriented, product-oriented). **Work packages are shared**: every work package of the project is in every WBS and every activity network. **Summary elements belong to one WBS.** Each WBS places each element in its own way (`WBSPlacement`: parent, code, sort order); a work package without a placement in a WBS is shown standalone at its top level.
 
 ### Core Entities
 
 | Entity | Description |
 |---|---|
 | **WBSProject** | Root level of a WBS in a project. Has a name, description, and project number (top-level index). |
-| **WBSElement** | A node in the WBS tree. Has title, code, description, WBS index among siblings, and a calculated concatenated WBS code (e.g. "1.2.3"). Stored with parent FK, sort order, and a computed `isWorkPackage` flag (true if no children). |
-| **WBSWorkPackage** | A WBSElement with no children (leaf node). Represents a unit of work. Can be linked to multiple Tasks across Plans for execution tracking. |
-| **ActivityNetwork** | Named graph of WBS Work Packages (nodes) with dependencies (edges): FS, SS, FF, SF with lags. Visualized in ar-graph-view. Scoped to one WBSProject or project-wide. UI-only; not versioned through baselines. |
+| **WBSElement** | The content of an element: `projectId`, title, description and an **explicit** kind `isWorkPackage` (set on creation, never derived from children). A work package has `wbsProjectId: null` (it is in every WBS); a summary element has its WBS's id. |
+| **WBSPlacement** | Where one element sits in one WBS: `wbsProjectId`, `elementId`, `parentId` (a summary element of that WBS, null = top level), `code`, `calculatedWBSCode` (e.g. "1.2.3", stored) and `sortOrder`. At most one per (WBS, element). |
+| **WBSNode** (API view, not stored) | An element merged with its placement in one WBS (`buildNodes` in `/server/domain/wbsTree.ts`). `placementVersion` is the placement's version, 0 for a synthesized standalone placement of an unplaced work package (numbered after the top-level codes in use, in creation order). |
+| **WBSDependency** | Dependency between two elements (`fromElementId` = predecessor, `toElementId` = successor): FS, SS, FF, SF with an optional lag (`lagValue`, `lagUnit`; negative = lead). Between two work packages it is **project-wide** (`wbsProjectId: null`, shown in every WBS); with a summary element it belongs to that element's WBS. |
+| **ActivityNetwork** | Named view of the project's work packages, with the codes of one WBSProject (or of every WBS in the project) and the dependencies as edges; summary elements that take part in a dependency are shown too. Visualized in ar-graph-view. UI-only; not versioned through baselines. |
 
-### WBSElement Fields
+### Elements and placements (`WBSService`)
 
-- **title**: display name
-- **code**: identifier within WBSProject (e.g. "1", "1.1", "1.1.2"); unique across tree when concatenated
-- **description**: optional narrative
-- **wbsIndex**: 1-based position among siblings at this level
-- **calculatedWBSCode**: computed field, stored; concatenated parent codes + this element's code
-- **sortOrder**: position among siblings for reordering
-- **isWorkPackage**: derived (true if no children exist); stored for filtering
-- **parentId**: FK to parent WBSElement (null = root of a WBSProject)
-- **wbsProjectId**: FK to WBSProject
+- `createElement(wbsProjectId, input)` places the element in that WBS; a work package also appears in every other WBS (standalone, top level). Creating a WBS gives every existing work package a standalone placement numbered 1..n.
+- `updateElement(id, input)`: title and description are checked against the element's `version`; parent, code and sort order change the placement in `input.wbsProjectId` (default: the summary's own WBS, else the project's first WBS), checked against `placementVersion` (0 creates the placement). Full codes below a moved or recoded element are recomputed.
+- **Delete**: a work package is removed everywhere (placements, task links, dependencies). A summary element is removed with the summary elements below it; work packages below it are lifted to standalone top level in its WBS. Deleting a WBS removes its summaries, placements, own dependencies and networks; work packages stay.
+- There is no change of kind.
+- Elements stored before placements existed (with `parentId`/`code` on the element) are converted at startup (`WBSService.convertToPlacements`): leaves become shared work packages (ordered by their old code, standalone in the other WBSes), the rest summary elements of their WBS; work-package-to-work-package dependencies become project-wide.
 
 ### WBS and Plans Integration
 
 - A **Task** can optionally link to a WBS Work Package via `wbsWorkPackageId` on the Task.
 - Multiple Tasks (across different Plans and projects) can link to the same Work Package.
-- A Task cannot link to a non-leaf element (only Work Packages).
-- Unlinking is always allowed; deleting a Work Package cascades: removes Task links, removes from Activity Networks, removes connected edges.
+- A Task cannot link to a summary element (only Work Packages). The task dialog lists the project's work packages (`GET /api/projects/:projectId/work-packages`).
+- Unlinking is always allowed; deleting a work package removes its Task links.
 
 ### WBS Hierarchy Rules
 
-- **No cycles**: a node cannot be its own ancestor.
-- **Code uniqueness**: `(parentId, code)` unique within a WBSProject.
-- **Indent/outdent**: 
-  - Cannot indent into a Work Package (leaf).
-  - Cannot move a node under one of its descendants.
-  - Reorder (up/down) moves one place among siblings.
-- **Leaf detection**: a WBSElement with no children is a Work Package; displayed and filtered as such. Adding a child to a node marks `isWorkPackage=false`.
+- **Parents** (`assertParent`): only summary elements of the same WBS have sub-elements; never under itself or a descendant; at most `MAX_WBS_DEPTH` (20) levels.
+- **Code uniqueness**: `(parentId, code)` unique within a WBS (`assertCodeFree`).
+- **Indent/outdent**: indent only under the summary element above; outdent one level up, right after the old parent. Reorder (up/down) moves one place among siblings.
+
+### WBS Dependency Rules (`/server/domain/wbsDependencies.ts`)
+
+- Both elements are shown in the WBS (work packages always are) and differ; work packages and summary elements can both be linked. Loop checks run over all dependencies of the project that apply in that WBS.
+- An element cannot depend on its own summary elements or sub-elements, and a move that would put two linked elements in one branch is refused (`assertMoveKeepsDependencies`).
+- The same predecessor → successor pair is stored once; dependencies may not form a loop.
+- `WBSService.linkElements` chains elements in the given order with Finish-to-Start (each to the next) in one transaction, skipping pairs already linked; one refused pair saves nothing.
+- Links stored per activity network before dependencies belonged to the WBS (entity `activityNetworkLink`) are converted at startup (`WBSService.convertNetworkLinks`; links that break the rules are dropped).
 
 ### UI: WBS Panel and Activity Networks
 
-- **WBS Editor panel** (Dockview): tree view of WBS Projects and Elements, with Add/Edit/Delete, Indent/Outdent, Reorder buttons. Shows Task link counts per Work Package. Right-click menu for context actions.
-- **Activity Network panel**: nodes are Work Packages (rectangular boxes); edges show dependencies (FS/SS/FF/SF with lags). Visualized by **ar-graph-view** (new dependency: `ar-graph-view-react`). Users can add/edit/delete edges, pan, zoom. Scoped to one WBSProject or project-wide.
+- **WBS menu** (workspace top bar): lists the project's WBS projects (opens one in a WBS panel) and "+ New WBS…", which opens the WBS dialog (name, project number — next free one suggested — and description) and opens the new WBS. The list is owned by the workspace and shared through `WorkspaceActions` (`wbsProjects`, `editWBS`), so the top bar, the Project panel's tree (WBS rows with Edit) and WBS panels stay in step. WBS and Activity Network changes emit live-update events (`wbsProject`, `wbsElement`, `wbsDependency`, `activityNetwork`): open WBS panels reload their elements and dependencies, and Activity Network panels likewise, so a change in a WBS appears at once in networks showing it.
+- **WBS panel** (Dockview, one per WBS project; `views/wbs/WBSView.tsx`): the WBS drawn by **ar-graph-view** (`ar-graph-view/react`, `wbs` layout preset), the WBS project on top, summary elements and work packages styled apart, and the dependencies as the link layer `dependencies` (dashed; shown in hierarchy layouts). `views/wbs/wbsGraph.ts` converts the elements and dependencies to graph data and holds the tree rules (sibling order, next free code, move/indent/outdent placements that renumber siblings and give a moved element a free code). The graph is display state: the library's editing menu is off, every change goes through the REST API and the data are reloaded. `views/wbs/graphPanel.tsx` holds what both graph panels share: `useGraphSelection` (selection in click order, kept with the viewport across redraws: noted in a layout effect before the wrapper parses new data), `NodeMenu`/`nodeMenuAt` and the graph settings.
+  - Each node shows its full code in the upper left corner (`labels.top_left`) and a ⋯ button in its body template (`NODE_MENU_TEMPLATE`; a button is a control to the library, so it neither drags nor selects). It, or a right-click, opens the panel's own node menu, handled in the capture phase before the library sees the click. **All structure changes are made there**: Add work package / Add summary element (as children; summary elements only), Add sibling, Move up/down, Indent (disabled unless the sibling above is a summary), Outdent, Link to…, Delete (the same two Add items on the WBS node). A new element is selected and its title focused with the text selected.
+  - **Drag and drop** builds the hierarchy: the view has `reparent: true`, so the library marks a node held over another for 400 ms and, on drop, moves the dragged node in its own model and fires `node_reparented`. The panel saves the new place with `dropOn` (`wbsGraph.ts`): onto a summary element or the WBS node → last child; onto a work package → right after it under the same parent (so dragging also reorders). The reload redraws from the server, also when the server refuses the move (e.g. dependencies). A drop elsewhere only offsets the node (display state).
+  - Toolbar: + Work package, + Summary; **Link** (the selected elements, Ctrl+click for several, are chained Finish-to-Start in selection order; with one selected, the library's `startLink` waits for a click on the successor, and its `edge_added` event is saved as an FS dependency); **Dependencies** (`aria-pressed` toggle: `setLayerVisible`, no redraw).
+  - Selecting an element shows `WBSElementForm` beside the graph (below it when the panel is narrower than 40rem, a container query): title, code (checked for format and uniqueness among siblings), description, and its incoming and outgoing dependencies (type, lag, unit saved on change; × removes; the other element's name selects it), plus "Link to…". It has no structure buttons. Selecting the WBS project itself offers "Edit WBS…", "+ Work package" and "+ Summary". Saves send `wbsProjectId` and `placementVersion` with the element's `version`.
+  - Clicking a dependency's arrow or label selects it (Ctrl+click adds; the edge id is the dependency id). `WBSDependencyForm` then shows its predecessor, successor, type and lag, and Delete; the Delete key in the graph deletes the selected dependencies (`onDeleteKey`; the library ignores keys with its menu off). Edge selection is kept across redraws like node selection.
+  - Tasks dragged from a plan onto a work package are linked to it (`dropOnWBS`; the panel is one dnd-kit drop target and the graph's `targetAt` finds the node, as for timelines). `PUT /api/items/:id/wbs-link`.
+- **Activity Network panel** (own tab; top bar: Activity networks → list, "+ New activity network…" with name, scope and description): the project's work packages (with the codes of its WBS; a project-wide network loads every WBS and keeps each node and dependency once, with the first WBS's code), plus linked summary elements, as nodes and the dependencies as edges (`networkGraphData`, `activity_network` layout, labels such as `FS+2d`). The same Link button, node menu (Link to…), dependency selection and forms as the WBS panel; a dependency with a summary element is saved in that element's WBS.
 
 ### Business Rules
 
@@ -590,21 +603,26 @@ A project can define a **Work Breakdown Structure** to organize work hierarchica
 - Creating/editing Activity Networks requires `project.edit`.
 - Linking a Task to a Work Package requires `plan.edit` on the Task's Plan.
 - Activity Network changes are **not versioned** through baselines and do not create approval workflows. Changes to Activity Networks are purely UI-state.
-- **Link cycles in Activity Networks**: the system allows cycles (the user is responsible for validity). No auto-scheduling.
+- WBS dependencies follow the rules above (no loops). No auto-scheduling.
+- **Gap**: the WBS and activity network services do not check access rights or write the AuditLog yet (routes pass only the user id).
 
 ### Storage
 
 **FileAdapter**: New folders under `projects/<projectId>/wbs/`:
 - `projects/<wbsProjectId>.json`
 - `elements/<wbsElementId>.json`
-- `activityNetworks/<networkId>.json`
-- `activityNetworkLinks.json` (all edges)
+- `placements.json` (WBS placements)
+- `networks/<networkId>.json`
+- `dependencies.json` (WBS dependencies)
+- `networkLinks.json` (legacy per-network links; emptied by the startup conversion)
 
 **SqlAdapter**: New tables:
 - `wbs_project`: WBSProject entities; queryable by `projectId`, `sortOrder`
-- `wbs_element`: WBSElement entities; queryable by `wbsProjectId`, `parentId`, `isWorkPackage`, `sortOrder`
+- `wbs_element`: WBSElement entities; queryable by `projectId` (column added by migration `0007_wbs_placement`), `wbsProjectId`, `parentId`, `isWorkPackage`, `sortOrder`
+- `wbs_placement` (migration `0007_wbs_placement`): WBSPlacement; queryable by `projectId`, `wbsProjectId`, `elementId`, `parentId`
 - `activity_network`: ActivityNetwork entities; queryable by `projectId`, `wbsProjectId`
-- `activity_network_link`: ActivityNetworkLink edges; queryable by `activityNetworkId`, `fromWorkPackageId`, `toWorkPackageId`
+- `activity_network_link`: legacy per-network links (converted at startup); queryable by `activityNetworkId`, `fromWorkPackageId`, `toWorkPackageId`
+- `wbs_dependency` (migration `0006_wbs_dependency`): WBSDependency; queryable by `projectId`, `wbsProjectId`, `fromElementId`, `toElementId`
 
 New column on `plan_item`:
 - `wbs_work_package_id` (nullable FK to wbs_element, only valid if isWorkPackage=true)
@@ -618,9 +636,10 @@ WBS changes logged: `create_wbs_project`, `update_wbs_project`, `delete_wbs_proj
 Tools:
 - List WBSProjects of a project
 - Get WBS tree (with Work Packages leaf-only view)
-- Create/update/delete WBSElements
-- Get/list Activity Networks and their structure
-- Add/update/delete Activity Network links
+- Create/update/delete WBSElements; `get_wbs_element` returns the element with its placements; `list_work_packages`
+- Get/list Activity Networks and the dependencies they show
+- WBS dependencies: `list_wbs_dependencies`, `add_wbs_dependency`, `link_wbs_elements` (FS chain), `update_wbs_dependency`, `delete_wbs_dependency`
+- REST: `GET /api/wbs-elements/:id/placements`, `GET /api/projects/:projectId/work-packages`, `GET/POST /api/wbs-projects/:id/dependencies`, `POST /api/wbs-projects/:id/dependencies/chain`, `PUT/DELETE /api/wbs-dependencies/:id`
 
 Resources:
 - `planning://project/{id}/wbs/{wbsProjectId}` — read-only WBS tree

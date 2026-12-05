@@ -10,6 +10,8 @@ import { migration as m0002 } from "./0002_oauth_client.js";
 import { migration as m0003 } from "./0003_timeline_entry_layout.js";
 import { migration as m0004 } from "./0004_timeline_callout_offset.js";
 import { migration as m0005 } from "./0005_wbs.js";
+import { migration as m0006 } from "./0006_wbs_dependency.js";
+import { migration as m0007 } from "./0007_wbs_placement.js";
 
 export function getMigrations(dialect: SqlDialectName): Record<string, Migration> {
   return {
@@ -18,5 +20,7 @@ export function getMigrations(dialect: SqlDialectName): Record<string, Migration
     "0003_timeline_entry_layout": m0003(dialect),
     "0004_timeline_callout_offset": m0004(dialect),
     "0005_wbs": m0005(dialect),
+    "0006_wbs_dependency": m0006(dialect),
+    "0007_wbs_placement": m0007(dialect),
   };
 }
