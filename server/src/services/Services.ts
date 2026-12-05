@@ -11,6 +11,8 @@ import { ProjectService } from "./ProjectService.js";
 import { ReportService } from "./reports/ReportService.js";
 import { TimelineService, WorkspaceService } from "./TimelineService.js";
 import { UserService, type UserServiceOptions } from "./UserService.js";
+import { WBSService } from "./wbsService.js";
+import { ActivityNetworkService } from "./activityNetworkService.js";
 
 export type ServiceOptions = UserServiceOptions;
 
@@ -29,6 +31,8 @@ export class Services {
   readonly timelines: TimelineService;
   readonly workspaces: WorkspaceService;
   readonly reports: ReportService;
+  readonly wbs: WBSService;
+  readonly activityNetwork: ActivityNetworkService;
 
   constructor(
     readonly storage: StorageAdapter,
@@ -52,5 +56,7 @@ export class Services {
     this.timelines = new TimelineService(storage, this.access, this.audit, this.events);
     this.workspaces = new WorkspaceService(storage, this.access);
     this.reports = new ReportService(storage, this.access, this.audit, this.baselines);
+    this.wbs = new WBSService(storage, this.audit);
+    this.activityNetwork = new ActivityNetworkService(storage);
   }
 }

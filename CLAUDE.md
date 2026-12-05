@@ -537,9 +537,103 @@ Before considering a change done: `npm run typecheck`, `npm run lint` and `npm t
 
 ## 13. Open decisions
 
+## 14. Work Breakdown Structure (WBS)
+
+A project can define a **Work Breakdown Structure** to organize work hierarchically from a WBS Project (root) through intermediate WBS Elements to WBS Work Packages (leaf nodes). The WBS is **independent of Plans**: a project may use one, both, or neither.
+
+### Core Entities
+
+| Entity | Description |
+|---|---|
+| **WBSProject** | Root level of a WBS in a project. Has a name, description, and project number (top-level index). |
+| **WBSElement** | A node in the WBS tree. Has title, code, description, WBS index among siblings, and a calculated concatenated WBS code (e.g. "1.2.3"). Stored with parent FK, sort order, and a computed `isWorkPackage` flag (true if no children). |
+| **WBSWorkPackage** | A WBSElement with no children (leaf node). Represents a unit of work. Can be linked to multiple Tasks across Plans for execution tracking. |
+| **ActivityNetwork** | Named graph of WBS Work Packages (nodes) with dependencies (edges): FS, SS, FF, SF with lags. Visualized in ar-graph-view. Scoped to one WBSProject or project-wide. UI-only; not versioned through baselines. |
+
+### WBSElement Fields
+
+- **title**: display name
+- **code**: identifier within WBSProject (e.g. "1", "1.1", "1.1.2"); unique across tree when concatenated
+- **description**: optional narrative
+- **wbsIndex**: 1-based position among siblings at this level
+- **calculatedWBSCode**: computed field, stored; concatenated parent codes + this element's code
+- **sortOrder**: position among siblings for reordering
+- **isWorkPackage**: derived (true if no children exist); stored for filtering
+- **parentId**: FK to parent WBSElement (null = root of a WBSProject)
+- **wbsProjectId**: FK to WBSProject
+
+### WBS and Plans Integration
+
+- A **Task** can optionally link to a WBS Work Package via `wbsWorkPackageId` on the Task.
+- Multiple Tasks (across different Plans and projects) can link to the same Work Package.
+- A Task cannot link to a non-leaf element (only Work Packages).
+- Unlinking is always allowed; deleting a Work Package cascades: removes Task links, removes from Activity Networks, removes connected edges.
+
+### WBS Hierarchy Rules
+
+- **No cycles**: a node cannot be its own ancestor.
+- **Code uniqueness**: `(parentId, code)` unique within a WBSProject.
+- **Indent/outdent**: 
+  - Cannot indent into a Work Package (leaf).
+  - Cannot move a node under one of its descendants.
+  - Reorder (up/down) moves one place among siblings.
+- **Leaf detection**: a WBSElement with no children is a Work Package; displayed and filtered as such. Adding a child to a node marks `isWorkPackage=false`.
+
+### UI: WBS Panel and Activity Networks
+
+- **WBS Editor panel** (Dockview): tree view of WBS Projects and Elements, with Add/Edit/Delete, Indent/Outdent, Reorder buttons. Shows Task link counts per Work Package. Right-click menu for context actions.
+- **Activity Network panel**: nodes are Work Packages (rectangular boxes); edges show dependencies (FS/SS/FF/SF with lags). Visualized by **ar-graph-view** (new dependency: `ar-graph-view-react`). Users can add/edit/delete edges, pan, zoom. Scoped to one WBSProject or project-wide.
+
+### Business Rules
+
+- WBS CRUD requires `project.edit` on the Project (same as Plan edit).
+- Creating/editing Activity Networks requires `project.edit`.
+- Linking a Task to a Work Package requires `plan.edit` on the Task's Plan.
+- Activity Network changes are **not versioned** through baselines and do not create approval workflows. Changes to Activity Networks are purely UI-state.
+- **Link cycles in Activity Networks**: the system allows cycles (the user is responsible for validity). No auto-scheduling.
+
+### Storage
+
+**FileAdapter**: New folders under `projects/<projectId>/wbs/`:
+- `projects/<wbsProjectId>.json`
+- `elements/<wbsElementId>.json`
+- `activityNetworks/<networkId>.json`
+- `activityNetworkLinks.json` (all edges)
+
+**SqlAdapter**: New tables:
+- `wbs_project`: WBSProject entities; queryable by `projectId`, `sortOrder`
+- `wbs_element`: WBSElement entities; queryable by `wbsProjectId`, `parentId`, `isWorkPackage`, `sortOrder`
+- `activity_network`: ActivityNetwork entities; queryable by `projectId`, `wbsProjectId`
+- `activity_network_link`: ActivityNetworkLink edges; queryable by `activityNetworkId`, `fromWorkPackageId`, `toWorkPackageId`
+
+New column on `plan_item`:
+- `wbs_work_package_id` (nullable FK to wbs_element, only valid if isWorkPackage=true)
+
+### Audit Log
+
+WBS changes logged: `create_wbs_project`, `update_wbs_project`, `delete_wbs_project`, `create_wbs_element`, `update_wbs_element`, `delete_wbs_element` (with cascade info if Task links or Activity Network entries were removed), and Activity Network CRUD.
+
+### MCP Support
+
+Tools:
+- List WBSProjects of a project
+- Get WBS tree (with Work Packages leaf-only view)
+- Create/update/delete WBSElements
+- Get/list Activity Networks and their structure
+- Add/update/delete Activity Network links
+
+Resources:
+- `planning://project/{id}/wbs/{wbsProjectId}` — read-only WBS tree
+- `planning://project/{id}/activity-network/{networkId}` — read-only network structure
+
+---
+
+## 13. Open decisions
+
 - **SAML** is not implemented: `auth.sso.protocol: "saml"` fails at startup with a clear message. OIDC is implemented. Adding SAML needs a library (e.g. `@node-saml/node-saml`) and a test IdP.
 - **Sessions** are kept in server memory: a restart signs everyone out, and the server must run as a single process (also assumed by the in-process event bus for live updates). Multi-instance deployments need a shared session store and event bus.
 - **MCP authentication**: OAuth 2.1 (`mcp.oauth`) or the UI's bearer session tokens. OAuth codes and tokens are kept in memory, so after a restart a connected client signs in again; its registration is stored and still valid. Long-lived agent tokens, Client ID Metadata Documents (only dynamic client registration is offered) and rate limiting of the password sign-in (also missing on `/api/auth/login`) are not implemented.
 - **Working calendars** are evaluated in UTC (working hours and dates). Per-project time zones are not supported yet.
 - **PDF export** is a dependency-free, text-only renderer. A richer layout (e.g. Gantt images) needs a decision on a rendering library.
 - **Scheduling across dependencies**: dependencies are stored, drawn and checked (violations are flagged), but successors are not moved automatically (by design: auto-scheduling is out of scope for the Gantt; any future scheduling belongs in `/server/services`).
+- **WBS and Activity Networks**: WBS is independent of Plans and not versioned through baselines. Activity Networks are UI-only and do not participate in approval workflows. Linking Tasks to Work Packages is optional; both structures can exist independently or be used together.

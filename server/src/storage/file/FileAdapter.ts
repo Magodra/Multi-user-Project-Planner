@@ -53,6 +53,10 @@ const LAYOUT: Record<EntityType, Layout> = {
   party: { scope: "global", mode: "dir", dir: "parties" },
   oauthClient: { scope: "global", mode: "dir", dir: "oauth-clients" },
   auditLog: { scope: "append", dir: "audit" },
+  wbsProject: { scope: "project", mode: "dir", dir: "wbs/projects" },
+  wbsElement: { scope: "project", mode: "dir", dir: "wbs/elements" },
+  activityNetwork: { scope: "project", mode: "dir", dir: "wbs/networks" },
+  activityNetworkLink: { scope: "project", mode: "collection", file: "wbs/networkLinks.json" },
 };
 
 type Collection = Record<string, Versioned>;

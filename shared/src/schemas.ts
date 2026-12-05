@@ -314,6 +314,81 @@ export const runReportInput = z.object({
   asOfBaselineId: id.nullable().default(null),
 });
 
+// ============================================================================
+// WBS Schemas
+// ============================================================================
+
+export const createWBSProjectInput = z.object({
+  name: z.string().min(1),
+  description: z.string().default(""),
+  projectNumber: z.number().int().min(1),
+});
+
+export const updateWBSProjectInput = z.object({
+  version: z.number().int(),
+  name: z.string().min(1).optional(),
+  description: z.string().optional(),
+  sortOrder: z.number().int().optional(),
+});
+
+export const createWBSElementInput = z.object({
+  wbsProjectId: id,
+  parentId: id.nullable().default(null),
+  title: z.string().min(1),
+  code: z.string().min(1),
+  description: z.string().default(""),
+  sortOrder: z.number().int().optional(),
+});
+
+export const updateWBSElementInput = z.object({
+  version: z.number().int(),
+  title: z.string().min(1).optional(),
+  code: z.string().min(1).optional(),
+  description: z.string().optional(),
+  parentId: id.nullable().optional(),
+  sortOrder: z.number().int().optional(),
+});
+
+export const createActivityNetworkInput = z.object({
+  name: z.string().min(1),
+  description: z.string().default(""),
+  wbsProjectId: id.nullable().default(null),
+});
+
+export const updateActivityNetworkInput = z.object({
+  version: z.number().int(),
+  name: z.string().min(1).optional(),
+  description: z.string().optional(),
+  viewState: z
+    .object({
+      zoom: z.number().optional(),
+      panX: z.number().optional(),
+      panY: z.number().optional(),
+    })
+    .optional(),
+});
+
+export const createActivityNetworkLinkInput = z.object({
+  activityNetworkId: id,
+  fromWorkPackageId: id,
+  toWorkPackageId: id,
+  linkType: z.enum(["FS", "SS", "FF", "SF"]),
+  lagValue: z.number().optional(),
+  lagUnit: z.enum(["h", "d", "w", "mo", "y"]).optional(),
+});
+
+export const updateActivityNetworkLinkInput = z.object({
+  version: z.number().int(),
+  linkType: z.enum(["FS", "SS", "FF", "SF"]).optional(),
+  lagValue: z.number().optional(),
+  lagUnit: z.enum(["h", "d", "w", "mo", "y"]).optional(),
+});
+
+/** Link or unlink a Task to a WBS Work Package. */
+export const setTaskWBSLinkInput = z.object({
+  wbsWorkPackageId: id.nullable().default(null),
+});
+
 export type LoginInput = z.infer<typeof loginInput>;
 export type SetupInput = z.infer<typeof setupInput>;
 export type CreateUserInput = z.infer<typeof createUserInput>;
@@ -347,3 +422,17 @@ export type UpdateTimelineInput = z.infer<typeof updateTimelineInput>;
 export type SaveWorkspaceInput = z.infer<typeof saveWorkspaceInput>;
 export type ReportDefinitionInput = z.infer<typeof reportDefinitionInput>;
 export type RunReportInput = z.infer<typeof runReportInput>;
+// WBS types
+export type CreateWBSProjectInput = z.infer<typeof createWBSProjectInput>;
+export type UpdateWBSProjectInput = z.infer<typeof updateWBSProjectInput>;
+export type CreateWBSElementInput = z.infer<typeof createWBSElementInput>;
+export type UpdateWBSElementInput = z.infer<typeof updateWBSElementInput>;
+export type CreateActivityNetworkInput = z.infer<typeof createActivityNetworkInput>;
+export type UpdateActivityNetworkInput = z.infer<typeof updateActivityNetworkInput>;
+export type CreateActivityNetworkLinkInput = z.infer<
+  typeof createActivityNetworkLinkInput
+>;
+export type UpdateActivityNetworkLinkInput = z.infer<
+  typeof updateActivityNetworkLinkInput
+>;
+export type SetTaskWBSLinkInput = z.infer<typeof setTaskWBSLinkInput>;

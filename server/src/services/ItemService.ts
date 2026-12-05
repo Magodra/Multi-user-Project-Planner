@@ -1079,6 +1079,108 @@ export class ItemService {
   }
 
   /**
+   * Link a task to a WBS work package.
+   *
+   * Requirements:
+   * - The task must exist and be editable in its plan
+   * - The work package must be a leaf element (isWorkPackage=true)
+   * - Only one work package per task
+   * - Requires plan.edit on the task's project
+   */
+  async linkTaskToWorkPackage(
+    ctx: ServiceContext,
+    taskId: string,
+    wbsWorkPackageId: string,
+  ): Promise<Task> {
+    const task = await this.get(ctx, taskId);
+    await this.access.require(ctx, task.projectId, task.planId, "plan.edit");
+
+    // Verify work package exists and is a leaf
+    const workPackage = await mustGet(this.storage, "wbsElement", wbsWorkPackageId);
+    if (!workPackage.isWorkPackage) {
+      throw new ValidationError(
+        "Target element must be a work package (leaf node)",
+        "not_work_package",
+      );
+    }
+
+    // Note: WBS is project-scoped via wbsProjectId, same project can have multiple WBS projects.
+    // We just check that the work package exists; no cross-project restrictions.
+
+    // Update task with work package link in a transaction
+    const saved = await this.storage.transaction(async (tx) => {
+      const updated: Task = {
+        ...task,
+        wbsWorkPackageId,
+        version: task.version,
+        updatedAt: new Date().toISOString(),
+        updatedBy: ctx.user.id,
+      };
+
+      const saved = await tx.save("task", updated);
+
+      // Log the change
+      await this.audit.record(tx, ctx, {
+        projectId: task.projectId,
+        entityType: "task",
+        entityId: taskId,
+        action: "link_task_to_work_package",
+        details: { wbsWorkPackageId },
+      });
+
+      return saved;
+    });
+
+    // Emit change event
+    this.events.emit(await this.eventFor(saved, "link_task_to_work_package"));
+
+    return saved;
+  }
+
+  /**
+   * Unlink a task from its WBS work package.
+   *
+   * Requires plan.edit on the task's project.
+   */
+  async unlinkTaskFromWorkPackage(ctx: ServiceContext, taskId: string): Promise<Task> {
+    const task = await this.get(ctx, taskId);
+    await this.access.require(ctx, task.projectId, task.planId, "plan.edit");
+
+    if (!task.wbsWorkPackageId) {
+      throw new ValidationError("Task is not linked to a work package", "not_linked");
+    }
+
+    // Update task to remove work package link in a transaction
+    const saved = await this.storage.transaction(async (tx) => {
+      const updated: Task = {
+        ...task,
+        wbsWorkPackageId: undefined,
+        version: task.version,
+        updatedAt: new Date().toISOString(),
+        updatedBy: ctx.user.id,
+      };
+
+      const saved = await tx.save("task", updated);
+
+      // Log the change
+      await this.audit.record(tx, ctx, {
+        projectId: task.projectId,
+        entityType: "task",
+        entityId: taskId,
+        action: "unlink_task_from_work_package",
+        details: { wbsWorkPackageId: task.wbsWorkPackageId },
+      });
+
+      return saved;
+    });
+
+    // Emit change event
+    this.events.emit(await this.eventFor(saved, "unlink_task_from_work_package"));
+
+    return saved;
+  }
+
+  /**
    * Changes are pushed to every plan using the task or one of its activities
    * (their dates roll up), in any project. `before` adds the activities a
    * moved task left.

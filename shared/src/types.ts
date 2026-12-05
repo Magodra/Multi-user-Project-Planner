@@ -88,6 +88,8 @@ export interface Task extends Versioned, Schedule {
   sortOrder: number;
   ownership: Ownership;
   agreementState: AgreementState;
+  /** Optional link to a WBS Work Package; only valid if isWorkPackage=true. */
+  wbsWorkPackageId?: UUID | null;
 }
 
 /** Use of an external item in a recipient plan. Holds no copy of the dates. */

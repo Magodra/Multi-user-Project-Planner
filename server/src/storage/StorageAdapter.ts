@@ -22,6 +22,10 @@ import type {
   User,
   Versioned,
   Workspace,
+  WBSProject,
+  WBSElement,
+  ActivityNetwork,
+  ActivityNetworkLink,
 } from "@planning/shared";
 import { ValidationError } from "../domain/errors.js";
 
@@ -44,6 +48,10 @@ export interface EntityMap {
   oauthClient: OAuthClient;
   roleAssignment: RoleAssignment;
   auditLog: AuditLogEntry;
+  wbsProject: WBSProject;
+  wbsElement: WBSElement;
+  activityNetwork: ActivityNetwork;
+  activityNetworkLink: ActivityNetworkLink;
 }
 
 export type EntityType = keyof EntityMap;
@@ -75,6 +83,10 @@ export const QUERYABLE_FIELDS: { [K in EntityType]: readonly (keyof EntityMap[K]
   oauthClient: [],
   roleAssignment: ["projectId", "userId", "planId"],
   auditLog: ["projectId", "entityId"],
+  wbsProject: ["projectId", "sortOrder"],
+  wbsElement: ["wbsProjectId", "parentId", "isWorkPackage", "sortOrder"],
+  activityNetwork: ["projectId", "wbsProjectId"],
+  activityNetworkLink: ["activityNetworkId", "fromWorkPackageId", "toWorkPackageId"],
 };
 
 export const ENTITY_TYPES = Object.keys(QUERYABLE_FIELDS) as EntityType[];

@@ -113,4 +113,29 @@ export const TABLES: Record<EntityType, TableSpec> = {
     columns: [projectId, s("userId", "user_id"), planId],
   },
   auditLog: { table: "audit_log", columns: [projectId, s("entityId", "entity_id")] },
+  wbsProject: {
+    table: "wbs_project",
+    columns: [projectId, { field: "sortOrder", column: "sort_order", kind: "number" }],
+  },
+  wbsElement: {
+    table: "wbs_element",
+    columns: [
+      s("wbsProjectId", "wbs_project_id"),
+      s("parentId", "parent_id"),
+      { field: "isWorkPackage", column: "is_work_package", kind: "boolean" },
+      { field: "sortOrder", column: "sort_order", kind: "number" },
+    ],
+  },
+  activityNetwork: {
+    table: "activity_network",
+    columns: [projectId, s("wbsProjectId", "wbs_project_id")],
+  },
+  activityNetworkLink: {
+    table: "activity_network_link",
+    columns: [
+      s("activityNetworkId", "activity_network_id"),
+      s("fromWorkPackageId", "from_work_package_id"),
+      s("toWorkPackageId", "to_work_package_id"),
+    ],
+  },
 };
