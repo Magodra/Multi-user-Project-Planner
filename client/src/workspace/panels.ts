@@ -69,3 +69,21 @@ export interface TimelineDropData {
   type: "timeline";
   timelineId: string;
 }
+
+/** A WBS element (work package) that accepts task drops for linking. */
+export interface WBSDropData {
+  type: "wbs";
+  elementId: string;
+  isWorkPackage: boolean;
+}
+
+/** Make a WBS element a drop target for plan items. */
+export function useWBSDropTarget(elementId: string, isWorkPackage: boolean) {
+  const data: WBSDropData = { type: "wbs", elementId, isWorkPackage };
+  const { setNodeRef, isOver, active } = useDroppable({ id: `wbs:element:${elementId}`, data });
+  const dragged = active?.data.current as PlanItemDragData | undefined;
+  return {
+    setNodeRef,
+    isOver: isOver && dragged?.type === "plan-item",
+  };
+}

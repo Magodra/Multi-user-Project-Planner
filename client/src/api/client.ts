@@ -223,6 +223,8 @@ export const api = {
     createDependency: (input: CreateDependencyInput) =>
       post<Dependency>("/api/dependencies", input),
     deleteDependency: (id: string) => del(`/api/dependencies/${enc(id)}`),
+    linkToWBSWorkPackage: (taskId: string, wbsWorkPackageId: string) =>
+      patch<Task>(`/api/items/${enc(taskId)}`, { wbsWorkPackageId }),
   },
   baselines: {
     list: (planId: string) => get<Baseline[]>(`/api/plans/${enc(planId)}/baselines`),

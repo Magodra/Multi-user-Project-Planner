@@ -5,6 +5,138 @@ import { useEffect, useState } from "react";
 import type { UUID, WBSElement as WBSElementType } from "@planning/shared";
 import { api } from "../../api/client";
 import { WBSElementDialog } from "./WBSElementDialog";
+import { useWBSDropTarget } from "../../workspace/panels";
+
+interface ElementRowProps {
+  element: WBSElementType;
+  depth: number;
+  isExpanded: boolean;
+  hasChildren: boolean;
+  onToggleExpanded: (id: UUID) => void;
+  onEdit: (element: WBSElementType) => void;
+  onAddChild: (parentId: UUID) => void;
+  onMoveUp: (element: WBSElementType) => void;
+  onMoveDown: (element: WBSElementType) => void;
+  onIndent: (element: WBSElementType) => void;
+  onOutdent: (element: WBSElementType) => void;
+  onDelete: (id: UUID) => void;
+}
+
+function ElementRow({
+  element,
+  depth,
+  isExpanded,
+  hasChildren,
+  onToggleExpanded,
+  onEdit,
+  onAddChild,
+  onMoveUp,
+  onMoveDown,
+  onIndent,
+  onOutdent,
+  onDelete,
+}: ElementRowProps) {
+  const { setNodeRef, isOver } = useWBSDropTarget(element.id, element.isWorkPackage);
+
+  return (
+    <div
+      ref={setNodeRef}
+      className={`wbs-element-row${isOver && element.isWorkPackage ? " wbs-drop-over" : ""}`}
+      style={{ paddingLeft: `${depth * 24}px` }}
+      onDragOver={(e) => {
+        e.preventDefault();
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        // The drop is handled by ProjectWorkspace.onDragEnd via dnd-kit
+        // This is just for visual feedback
+      }}
+    >
+      <div className="wbs-element-content">
+        <button
+          type="button"
+          className="toggle-btn"
+          onClick={() => onToggleExpanded(element.id)}
+          disabled={!hasChildren}
+          aria-label={isExpanded ? "Collapse" : "Expand"}
+        >
+          {hasChildren && (isExpanded ? "▼" : "▶")}
+        </button>
+
+        <span className="wbs-code">{element.calculatedWBSCode}</span>
+        <span className="wbs-title">{element.title}</span>
+        {element.isWorkPackage && <span className="wbs-badge">Work Package</span>}
+      </div>
+
+      <div className="wbs-element-actions">
+        <button
+          type="button"
+          className="btn-icon"
+          onClick={() => onEdit(element)}
+          title="Edit element"
+        >
+          ✎
+        </button>
+
+        <button
+          type="button"
+          className="btn-icon"
+          onClick={() => onAddChild(element.id)}
+          disabled={element.isWorkPackage}
+          title="Add child element"
+        >
+          ➕
+        </button>
+
+        <button
+          type="button"
+          className="btn-icon"
+          onClick={() => onMoveUp(element)}
+          title="Move up"
+        >
+          ⬆
+        </button>
+
+        <button
+          type="button"
+          className="btn-icon"
+          onClick={() => onMoveDown(element)}
+          title="Move down"
+        >
+          ⬇
+        </button>
+
+        <button
+          type="button"
+          className="btn-icon"
+          onClick={() => onIndent(element)}
+          title="Indent"
+        >
+          →
+        </button>
+
+        <button
+          type="button"
+          className="btn-icon"
+          onClick={() => onOutdent(element)}
+          title="Outdent"
+          disabled={!element.parentId}
+        >
+          ←
+        </button>
+
+        <button
+          type="button"
+          className="btn-icon"
+          onClick={() => onDelete(element.id)}
+          title="Delete element"
+        >
+          🗑
+        </button>
+      </div>
+    </div>
+  );
+}
 
 export interface Props {
   wbsProjectId: UUID;
@@ -252,6 +384,7 @@ export function WBSElementTree({ wbsProjectId }: Props) {
     }
   };
 
+
   if (loading) {
     return <div className="wbs-loading">Loading elements...</div>;
   }
@@ -269,90 +402,21 @@ export function WBSElementTree({ wbsProjectId }: Props) {
     const hasChildren = children.length > 0;
 
     const result: React.ReactNode[] = [
-      <div key={element.id} className="wbs-element-row" style={{ paddingLeft: `${depth * 24}px` }}>
-        <div className="wbs-element-content">
-          <button
-            type="button"
-            className="toggle-btn"
-            onClick={() => toggleExpanded(element.id)}
-            disabled={!hasChildren}
-            aria-label={isExpanded ? "Collapse" : "Expand"}
-          >
-            {hasChildren && (isExpanded ? "▼" : "▶")}
-          </button>
-
-          <span className="wbs-code">{element.calculatedWBSCode}</span>
-          <span className="wbs-title">{element.title}</span>
-          {element.isWorkPackage && <span className="wbs-badge">Work Package</span>}
-        </div>
-
-        <div className="wbs-element-actions">
-          <button
-            type="button"
-            className="btn-icon"
-            onClick={() => handleEditElement(element)}
-            title="Edit element"
-          >
-            ✎
-          </button>
-
-          <button
-            type="button"
-            className="btn-icon"
-            onClick={() => handleAddChild(element.id)}
-            disabled={element.isWorkPackage}
-            title="Add child element"
-          >
-            ➕
-          </button>
-
-          <button
-            type="button"
-            className="btn-icon"
-            onClick={() => handleMoveUp(element)}
-            title="Move up"
-          >
-            ⬆
-          </button>
-
-          <button
-            type="button"
-            className="btn-icon"
-            onClick={() => handleMoveDown(element)}
-            title="Move down"
-          >
-            ⬇
-          </button>
-
-          <button
-            type="button"
-            className="btn-icon"
-            onClick={() => handleIndent(element)}
-            title="Indent"
-          >
-            →
-          </button>
-
-          <button
-            type="button"
-            className="btn-icon"
-            onClick={() => handleOutdent(element)}
-            title="Outdent"
-            disabled={!element.parentId}
-          >
-            ←
-          </button>
-
-          <button
-            type="button"
-            className="btn-icon"
-            onClick={() => handleDelete(element.id)}
-            title="Delete element"
-          >
-            🗑
-          </button>
-        </div>
-      </div>,
+      <ElementRow
+        key={element.id}
+        element={element}
+        depth={depth}
+        isExpanded={isExpanded}
+        hasChildren={hasChildren}
+        onToggleExpanded={toggleExpanded}
+        onEdit={handleEditElement}
+        onAddChild={handleAddChild}
+        onMoveUp={handleMoveUp}
+        onMoveDown={handleMoveDown}
+        onIndent={handleIndent}
+        onOutdent={handleOutdent}
+        onDelete={handleDelete}
+      />,
     ];
 
     // Add children if expanded

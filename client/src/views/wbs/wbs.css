@@ -179,6 +179,12 @@
   background: var(--color-bg-hover);
 }
 
+.wbs-element-row.wbs-drop-over {
+  background: var(--color-primary-light);
+  border: 2px solid var(--color-primary);
+  border-radius: 4px;
+}
+
 .wbs-element-content {
   flex: 1;
   display: flex;

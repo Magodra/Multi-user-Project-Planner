@@ -156,12 +156,14 @@ export class ItemService {
         ...(input.name !== undefined && { name: input.name }),
         ...(input.notes !== undefined && { notes: input.notes }),
         ...(input.ownership !== undefined && { ownership: input.ownership }),
+        ...(input.wbsWorkPackageId !== undefined && { wbsWorkPackageId: input.wbsWorkPackageId }),
         ...(applySchedule && schedule),
       });
       const fieldsChanged =
         updated.name !== task.name ||
         updated.notes !== task.notes ||
-        updated.ownership !== task.ownership;
+        updated.ownership !== task.ownership ||
+        updated.wbsWorkPackageId !== task.wbsWorkPackageId;
       if (fieldsChanged || applySchedule)
         await this.afterChange(
           tx,

@@ -51,6 +51,7 @@ import {
   type PlanItemDragData,
   type TimelineDropData,
   type WorkspaceActions,
+  type WBSDropData,
   WorkspaceActionsContext,
 } from "./panels";
 
@@ -247,13 +248,15 @@ export function ProjectWorkspace() {
     setDragging(null);
     highlightTimelineDrop(null);
     const item = e.active.data.current as PlanItemDragData | undefined;
-    const target = e.over?.data.current as TimelineDropData | PlanDropData | undefined;
+    const target = e.over?.data.current as TimelineDropData | PlanDropData | WBSDropData | undefined;
     const fail = (err: unknown) => setError(err instanceof Error ? err.message : String(err));
     if (item?.type !== "plan-item") return;
     if (target?.type === "timeline")
       dropOnTimeline(target.timelineId, pointerOf(e), item).catch(fail);
     if (target?.type === "plan" && target.planId !== item.planId)
       void monitorInPlan(item, target.planId).then(() => setError(null), fail);
+    if (target?.type === "wbs" && target.isWorkPackage)
+      void api.items.linkToWBSWorkPackage(item.itemId, target.elementId).then(() => setError(null), fail);
   };
   const onDragCancel = () => {
     setDragging(null);
