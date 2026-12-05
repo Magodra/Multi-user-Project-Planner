@@ -11,6 +11,8 @@ export interface PanelParams {
   baselines: { planId: string };
   reports: Record<string, never>;
   project: Record<string, never>;
+  wbs: { wbsProjectId: string };
+  activityNetwork: { networkId: string };
 }
 
 export type PanelKind = keyof PanelParams;

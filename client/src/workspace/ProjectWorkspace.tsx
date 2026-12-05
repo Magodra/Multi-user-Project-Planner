@@ -37,6 +37,7 @@ import { GanttView } from "../views/gantt/GanttView";
 import { PlanItemsView } from "../views/gantt/PlanItemsView";
 import { ProjectView } from "../views/project/ProjectView";
 import { ReportsView } from "../views/reports/ReportsView";
+import { WBSView } from "../views/wbs/WBSView";
 import {
   TimelineView,
   dropOnTimeline,
@@ -64,6 +65,8 @@ const components: Record<PanelKind, FunctionComponent<IDockviewPanelProps>> = {
   baselines: (p: Props<"baselines">) => <BaselinesView planId={p.params.planId} />,
   reports: () => <ReportsView />,
   project: () => <ProjectView />,
+  wbs: (p: Props<"wbs">) => <WBSView wbsProjectId={p.params.wbsProjectId} />,
+  activityNetwork: (p: Props<"activityNetwork">) => <div>Activity Network: {p.params.networkId}</div>,
 };
 
 const SAVE_DELAY_MS = 1000;

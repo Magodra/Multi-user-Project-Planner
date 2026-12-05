@@ -64,6 +64,16 @@ import type {
   UpdateTimelineInput,
   UserPreferences,
   Workspace,
+  WBSProject,
+  WBSElement,
+  ActivityNetwork,
+  ActivityNetworkLink,
+  CreateWBSProjectInput,
+  CreateWBSElementInput,
+  UpdateWBSElementInput,
+  CreateActivityNetworkInput,
+  CreateActivityNetworkLinkInput,
+  UUID,
 } from "@planning/shared";
 import { apiUrl, configError } from "../config";
 
@@ -284,5 +294,40 @@ export const api = {
       }
       return res.blob();
     },
+  },
+  wbs: {
+    listProjects: (projectId: UUID) =>
+      get<WBSProject[]>(`/api/projects/${enc(projectId)}/wbs-projects`),
+    getProject: (id: UUID) => get<WBSProject>(`/api/wbs-projects/${enc(id)}`),
+    createProject: (projectId: UUID, input: CreateWBSProjectInput) =>
+      post<WBSProject>(`/api/projects/${enc(projectId)}/wbs-projects`, input),
+    updateProject: (id: UUID, input: Partial<CreateWBSProjectInput>) =>
+      put<WBSProject>(`/api/wbs-projects/${enc(id)}`, input),
+    deleteProject: (id: UUID) => del(`/api/wbs-projects/${enc(id)}`),
+    getElementTree: (wbsProjectId: UUID) =>
+      get<WBSElement[]>(`/api/wbs-elements?wbsProjectId=${enc(wbsProjectId)}`),
+    getElement: (id: UUID) => get<WBSElement>(`/api/wbs-elements/${enc(id)}`),
+    createElement: (input: CreateWBSElementInput) =>
+      post<WBSElement>("/api/wbs-elements", input),
+    updateElement: (id: UUID, input: UpdateWBSElementInput) =>
+      put<WBSElement>(`/api/wbs-elements/${enc(id)}`, input),
+    deleteElement: (id: UUID) => del(`/api/wbs-elements/${enc(id)}`),
+  },
+  activityNetworks: {
+    list: (projectId: UUID) =>
+      get<ActivityNetwork[]>(`/api/projects/${enc(projectId)}/activity-networks`),
+    get: (id: UUID) => get<ActivityNetwork>(`/api/activity-networks/${enc(id)}`),
+    create: (projectId: UUID, input: CreateActivityNetworkInput) =>
+      post<ActivityNetwork>(`/api/projects/${enc(projectId)}/activity-networks`, input),
+    update: (id: UUID, input: Partial<CreateActivityNetworkInput>) =>
+      put<ActivityNetwork>(`/api/activity-networks/${enc(id)}`, input),
+    delete: (id: UUID) => del(`/api/activity-networks/${enc(id)}`),
+    getLinks: (networkId: UUID) =>
+      get<ActivityNetworkLink[]>(`/api/activity-networks/${enc(networkId)}/links`),
+    addLink: (networkId: UUID, input: CreateActivityNetworkLinkInput) =>
+      post<ActivityNetworkLink>(`/api/activity-networks/${enc(networkId)}/links`, input),
+    updateLink: (id: UUID, input: Partial<CreateActivityNetworkLinkInput>) =>
+      put<ActivityNetworkLink>(`/api/activity-network-links/${enc(id)}`, input),
+    deleteLink: (id: UUID) => del(`/api/activity-network-links/${enc(id)}`),
   },
 };

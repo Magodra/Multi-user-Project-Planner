@@ -1,0 +1,421 @@
+/* WBS Editor Styles */
+
+.wbs-view {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  gap: 12px;
+  padding: 12px;
+  background: var(--color-bg-secondary);
+  overflow: hidden;
+}
+
+.wbs-toolbar {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.wbs-toolbar button {
+  padding: 6px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  background: white;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 500;
+  transition: all 150ms;
+}
+
+.wbs-toolbar .btn-primary {
+  background: var(--color-primary);
+  color: white;
+  border-color: var(--color-primary);
+}
+
+.wbs-toolbar .btn-primary:hover {
+  background: var(--color-primary-dark);
+  border-color: var(--color-primary-dark);
+}
+
+.wbs-toolbar .btn-secondary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.error-message {
+  padding: 8px 12px;
+  background: #fee;
+  color: #c33;
+  border: 1px solid #f88;
+  border-radius: 4px;
+  font-size: 12px;
+}
+
+.loading,
+.empty-state {
+  padding: 24px;
+  text-align: center;
+  color: #666;
+  font-size: 14px;
+}
+
+.wbs-project-list {
+  flex: 1;
+  overflow-y: auto;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  background: white;
+}
+
+.wbs-project-item {
+  border-bottom: 1px solid var(--color-border);
+}
+
+.wbs-project-item:last-child {
+  border-bottom: none;
+}
+
+.wbs-project-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  cursor: pointer;
+  transition: background 150ms;
+}
+
+.wbs-project-header:hover {
+  background: var(--color-bg-hover);
+}
+
+.wbs-project-header.selected {
+  background: var(--color-primary-light);
+}
+
+.toggle-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  min-width: 20px;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+  color: #666;
+}
+
+.toggle-btn:disabled {
+  opacity: 0;
+  cursor: default;
+}
+
+.project-name {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  border: none;
+  background: none;
+  cursor: pointer;
+  color: inherit;
+  text-align: left;
+}
+
+.project-name strong {
+  font-weight: 600;
+}
+
+.project-name .description {
+  font-size: 11px;
+  color: #999;
+}
+
+.wbs-project-header .btn-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: #999;
+  cursor: pointer;
+  opacity: 0;
+  transition: all 150ms;
+}
+
+.wbs-project-header:hover .btn-icon {
+  opacity: 1;
+  color: #c33;
+}
+
+.wbs-project-header .btn-icon:hover {
+  color: #a22;
+}
+
+/* WBS Element Tree */
+
+.wbs-element-tree {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px 0;
+}
+
+.wbs-element-row {
+  display: flex;
+  align-items: center;
+  padding: 4px 8px;
+  gap: 8px;
+  transition: background 150ms;
+}
+
+.wbs-element-row:hover {
+  background: var(--color-bg-hover);
+}
+
+.wbs-element-content {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.wbs-code {
+  font-weight: 600;
+  color: #666;
+  min-width: 60px;
+  font-family: monospace;
+  font-size: 11px;
+}
+
+.wbs-title {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.wbs-badge {
+  display: inline-block;
+  padding: 2px 6px;
+  background: var(--color-primary-light);
+  color: var(--color-primary-dark);
+  border-radius: 3px;
+  font-size: 10px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.wbs-element-actions {
+  display: flex;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 150ms;
+}
+
+.wbs-element-row:hover .wbs-element-actions {
+  opacity: 1;
+}
+
+.wbs-element-actions .btn-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  min-width: 24px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: #999;
+  cursor: pointer;
+  font-size: 12px;
+  transition: all 150ms;
+}
+
+.wbs-element-actions .btn-icon:hover:not(:disabled) {
+  color: #333;
+  background: var(--color-bg-secondary);
+  border-radius: 3px;
+}
+
+.wbs-element-actions .btn-icon:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+
+/* Dialog Styles */
+
+.dialog-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+}
+
+.dialog {
+  background: white;
+  border-radius: 8px;
+  box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1);
+  max-width: 500px;
+  width: 90%;
+  overflow: hidden;
+}
+
+.dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.dialog-header h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.dialog-header .btn-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: #999;
+  cursor: pointer;
+  transition: all 150ms;
+}
+
+.dialog-header .btn-icon:hover {
+  color: #333;
+}
+
+.dialog-form {
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.form-group label {
+  font-size: 12px;
+  font-weight: 600;
+  color: #333;
+}
+
+.form-group input,
+.form-group textarea {
+  padding: 8px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  font-size: 12px;
+  font-family: inherit;
+  transition: border-color 150ms;
+}
+
+.form-group input:focus,
+.form-group textarea:focus {
+  outline: none;
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 2px var(--color-primary-light);
+}
+
+.dialog-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-border);
+}
+
+.dialog-actions button {
+  padding: 8px 16px;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  background: white;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 500;
+  transition: all 150ms;
+}
+
+.dialog-actions .btn-secondary {
+  color: #333;
+}
+
+.dialog-actions .btn-secondary:hover:not(:disabled) {
+  background: var(--color-bg-secondary);
+}
+
+.dialog-actions .btn-primary {
+  background: var(--color-primary);
+  color: white;
+  border-color: var(--color-primary);
+}
+
+.dialog-actions .btn-primary:hover:not(:disabled) {
+  background: var(--color-primary-dark);
+  border-color: var(--color-primary-dark);
+}
+
+.dialog-actions button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Loading and empty states */
+
+.wbs-loading,
+.wbs-error {
+  padding: 16px;
+  text-align: center;
+  font-size: 12px;
+  color: #666;
+}
+
+.wbs-error {
+  color: #c33;
+  background: #fee;
+  border-radius: 4px;
+  margin: 8px;
+}
+
+.empty-state {
+  padding: 32px 16px;
+  text-align: center;
+}
+
+.empty-state p {
+  margin: 0 0 12px 0;
+  font-size: 12px;
+  color: #666;
+}
+
+.empty-state .btn-secondary {
+  margin-top: 8px;
+}
