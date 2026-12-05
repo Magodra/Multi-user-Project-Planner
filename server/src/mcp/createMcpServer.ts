@@ -19,6 +19,11 @@ import {
   runReportInput,
   setPredecessorsInput,
   updateTaskInput,
+  createWBSProjectInput,
+  createWBSElementInput,
+  updateWBSElementInput,
+  createActivityNetworkInput,
+  createActivityNetworkLinkInput,
 } from "@planning/shared";
 import { AppError } from "../domain/errors.js";
 import type { Services } from "../services/Services.js";
@@ -40,6 +45,17 @@ export const MCP_TOOL_NAMES = [
   "create_change_request",
   "list_pending_approvals",
   "run_report",
+  "list_wbs_projects",
+  "get_wbs_project",
+  "create_wbs_project",
+  "list_wbs_elements",
+  "get_wbs_element",
+  "create_wbs_element",
+  "update_wbs_element",
+  "list_activity_networks",
+  "get_activity_network",
+  "create_activity_network",
+  "add_activity_network_link",
 ] as const;
 
 function ok(value: unknown): CallToolResult {
@@ -245,6 +261,142 @@ export function createMcpServer(services: Services, ctx: ServiceContext): McpSer
       run(() => services.reports.run(ctx, reportId, runReportInput.parse(rest))),
   );
 
+  // --- WBS tools -----
+
+  server.registerTool(
+    "list_wbs_projects",
+    {
+      title: "List WBS projects",
+      description: "WBS projects in a project.",
+      inputSchema: { projectId: id },
+    },
+    ({ projectId }) => run(() => services.wbs.listWBSProjects(projectId)),
+  );
+
+  server.registerTool(
+    "get_wbs_project",
+    {
+      title: "Get WBS project",
+      description: "Get a WBS project and its element tree.",
+      inputSchema: { wbsProjectId: id },
+    },
+    ({ wbsProjectId }) =>
+      run(async () => ({
+        project: await services.wbs.getWBSProject(wbsProjectId),
+        elements: await services.wbs.getElementTree(wbsProjectId),
+      })),
+  );
+
+  server.registerTool(
+    "create_wbs_project",
+    {
+      title: "Create WBS project",
+      description: "Create a WBS project (root of a Work Breakdown Structure).",
+      inputSchema: { projectId: id, ...createWBSProjectInput.shape },
+    },
+    ({ projectId, ...rest }) =>
+      run(() => services.wbs.createWBSProject(projectId, createWBSProjectInput.parse(rest), ctx.user.id)),
+  );
+
+  server.registerTool(
+    "list_wbs_elements",
+    {
+      title: "List WBS elements",
+      description: "WBS elements in a WBS project (tree view).",
+      inputSchema: { wbsProjectId: id },
+    },
+    ({ wbsProjectId }) => run(() => services.wbs.getElementTree(wbsProjectId)),
+  );
+
+  server.registerTool(
+    "get_wbs_element",
+    {
+      title: "Get WBS element",
+      description: "Get a WBS element and its children.",
+      inputSchema: { elementId: id },
+    },
+    ({ elementId }) =>
+      run(async () => ({
+        element: await services.wbs.getElement(elementId),
+        children: await services.wbs.getElementChildren(elementId),
+      })),
+  );
+
+  server.registerTool(
+    "create_wbs_element",
+    {
+      title: "Create WBS element",
+      description: "Create a WBS element (node in the WBS tree).",
+      inputSchema: createWBSElementInput.shape,
+    },
+    (args) =>
+      run(() => {
+        const input = createWBSElementInput.parse(args);
+        return services.wbs.createElement(input.wbsProjectId, input, ctx.user.id);
+      }),
+  );
+
+  server.registerTool(
+    "update_wbs_element",
+    {
+      title: "Update WBS element",
+      description: "Update a WBS element's title or description.",
+      inputSchema: { elementId: id, ...updateWBSElementInput.shape },
+    },
+    ({ elementId, ...rest }) =>
+      run(() => services.wbs.updateElement(elementId, updateWBSElementInput.parse(rest), ctx.user.id)),
+  );
+
+  server.registerTool(
+    "list_activity_networks",
+    {
+      title: "List activity networks",
+      description: "Activity networks in a project.",
+      inputSchema: { projectId: id },
+    },
+    ({ projectId }) => run(() => services.activityNetwork.listNetworks(projectId)),
+  );
+
+  server.registerTool(
+    "get_activity_network",
+    {
+      title: "Get activity network",
+      description: "Get an activity network and its links (dependencies between work packages).",
+      inputSchema: { networkId: id },
+    },
+    ({ networkId }) =>
+      run(async () => ({
+        network: await services.activityNetwork.getNetwork(networkId),
+        links: await services.activityNetwork.getNetworkLinks(networkId),
+      })),
+  );
+
+  server.registerTool(
+    "create_activity_network",
+    {
+      title: "Create activity network",
+      description: "Create an activity network (dependency graph of work packages).",
+      inputSchema: { projectId: id, ...createActivityNetworkInput.shape },
+    },
+    ({ projectId, ...rest }) =>
+      run(() =>
+        services.activityNetwork.createNetwork(projectId, createActivityNetworkInput.parse(rest), ctx.user.id),
+      ),
+  );
+
+  server.registerTool(
+    "add_activity_network_link",
+    {
+      title: "Add activity network link",
+      description: "Add a dependency link between work packages in an activity network.",
+      inputSchema: { networkId: id, ...createActivityNetworkLinkInput.shape },
+    },
+    ({ networkId, ...rest }) =>
+      run(() =>
+        services.activityNetwork.addLink(networkId, createActivityNetworkLinkInput.parse(rest), ctx.user.id),
+      ),
+  );
+
   // --- resources -------------------------------------------------------------
 
   server.registerResource(
@@ -292,6 +444,34 @@ export function createMcpServer(services: Services, ctx: ServiceContext): McpSer
     new ResourceTemplate("planning://project/{projectId}/report/{reportId}", { list: undefined }),
     { title: "Report definition", mimeType: "application/json" },
     async (uri, vars) => json(uri, await services.reports.get(ctx, param(vars.reportId))),
+  );
+
+  server.registerResource(
+    "wbs",
+    new ResourceTemplate("planning://project/{projectId}/wbs/{wbsProjectId}", { list: undefined }),
+    { title: "WBS project", mimeType: "application/json" },
+    async (uri, vars) => {
+      const wbsProjectId = param(vars.wbsProjectId);
+      return json(uri, {
+        project: await services.wbs.getWBSProject(wbsProjectId),
+        elements: await services.wbs.getElementTree(wbsProjectId),
+      });
+    },
+  );
+
+  server.registerResource(
+    "activity-network",
+    new ResourceTemplate("planning://project/{projectId}/activity-network/{networkId}", {
+      list: undefined,
+    }),
+    { title: "Activity network", mimeType: "application/json" },
+    async (uri, vars) => {
+      const networkId = param(vars.networkId);
+      return json(uri, {
+        network: await services.activityNetwork.getNetwork(networkId),
+        links: await services.activityNetwork.getNetworkLinks(networkId),
+      });
+    },
   );
 
   return server;

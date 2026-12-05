@@ -32,6 +32,15 @@ import {
   updateProjectInput,
   updateTaskInput,
   updateTimelineInput,
+  createWBSProjectInput,
+  updateWBSProjectInput,
+  createWBSElementInput,
+  updateWBSElementInput,
+  createActivityNetworkInput,
+  updateActivityNetworkInput,
+  createActivityNetworkLinkInput,
+  updateActivityNetworkLinkInput,
+  setTaskWBSLinkInput,
 } from "@planning/shared";
 import type { Services } from "../services/Services.js";
 import { appUrlOf, ctxOf } from "./middleware.js";
@@ -547,6 +556,147 @@ export function apiRoutes(s: Services, publicUrl?: string): Router {
     res.setHeader("Content-Type", result.contentType);
     res.setHeader("Content-Disposition", `attachment; filename="${result.fileName}"`);
     res.send(result.encoding === "base64" ? Buffer.from(result.body, "base64") : result.body);
+  });
+
+  // WBS Projects
+  r.get("/projects/:projectId/wbs-projects", async (req, res) => {
+    res.json(await s.wbs.listWBSProjects(p(req, "projectId")));
+  });
+  r.post("/projects/:projectId/wbs-projects", async (req, res) => {
+    const ctx = ctxOf(req);
+    const project = await s.wbs.createWBSProject(
+      p(req, "projectId"),
+      createWBSProjectInput.parse(req.body),
+      ctx.user.id,
+    );
+    res.status(201).json(project);
+  });
+  r.get("/wbs-projects/:id", async (req, res) => {
+    res.json(await s.wbs.getWBSProject(p(req, "id")));
+  });
+  r.put("/wbs-projects/:id", async (req, res) => {
+    const ctx = ctxOf(req);
+    res.json(
+      await s.wbs.updateWBSProject(
+        p(req, "id"),
+        updateWBSProjectInput.parse(req.body),
+        ctx.user.id,
+      ),
+    );
+  });
+  r.delete("/wbs-projects/:id", async (req, res) => {
+    const ctx = ctxOf(req);
+    await s.wbs.deleteWBSProject(p(req, "id"), ctx.user.id);
+    res.status(204).end();
+  });
+
+  // WBS Elements
+  r.get("/wbs-elements", async (req, res) => {
+    const wbsProjectId = q(req, "wbsProjectId");
+    if (!wbsProjectId) {
+      return res.status(400).json({ error: "wbsProjectId query parameter required" });
+    }
+    res.json(await s.wbs.getElementTree(wbsProjectId));
+  });
+  r.post("/wbs-elements", async (req, res) => {
+    const ctx = ctxOf(req);
+    const input = createWBSElementInput.parse(req.body);
+    const element = await s.wbs.createElement(
+      input.wbsProjectId,
+      input,
+      ctx.user.id,
+    );
+    res.status(201).json(element);
+  });
+  r.get("/wbs-elements/:id", async (req, res) => {
+    res.json(await s.wbs.getElement(p(req, "id")));
+  });
+  r.put("/wbs-elements/:id", async (req, res) => {
+    const ctx = ctxOf(req);
+    res.json(
+      await s.wbs.updateElement(
+        p(req, "id"),
+        updateWBSElementInput.parse(req.body),
+        ctx.user.id,
+      ),
+    );
+  });
+  r.delete("/wbs-elements/:id", async (req, res) => {
+    const ctx = ctxOf(req);
+    const result = await s.wbs.deleteElement(p(req, "id"), ctx.user.id);
+    res.json(result);
+  });
+
+  // Activity Networks
+  r.get("/projects/:projectId/activity-networks", async (req, res) => {
+    res.json(await s.activityNetwork.listNetworks(p(req, "projectId")));
+  });
+  r.post("/projects/:projectId/activity-networks", async (req, res) => {
+    const ctx = ctxOf(req);
+    const network = await s.activityNetwork.createNetwork(
+      p(req, "projectId"),
+      createActivityNetworkInput.parse(req.body),
+      ctx.user.id,
+    );
+    res.status(201).json(network);
+  });
+  r.get("/activity-networks/:id", async (req, res) => {
+    res.json(await s.activityNetwork.getNetwork(p(req, "id")));
+  });
+  r.put("/activity-networks/:id", async (req, res) => {
+    const ctx = ctxOf(req);
+    res.json(
+      await s.activityNetwork.updateNetwork(
+        p(req, "id"),
+        updateActivityNetworkInput.parse(req.body),
+        ctx.user.id,
+      ),
+    );
+  });
+  r.delete("/activity-networks/:id", async (req, res) => {
+    const ctx = ctxOf(req);
+    await s.activityNetwork.deleteNetwork(p(req, "id"), ctx.user.id);
+    res.status(204).end();
+  });
+
+  // Activity Network Links
+  r.get("/activity-networks/:networkId/links", async (req, res) => {
+    res.json(await s.activityNetwork.getNetworkLinks(p(req, "networkId")));
+  });
+  r.post("/activity-networks/:networkId/links", async (req, res) => {
+    const ctx = ctxOf(req);
+    const link = await s.activityNetwork.addLink(
+      p(req, "networkId"),
+      createActivityNetworkLinkInput.parse(req.body),
+      ctx.user.id,
+    );
+    res.status(201).json(link);
+  });
+  r.put("/activity-network-links/:id", async (req, res) => {
+    const ctx = ctxOf(req);
+    res.json(
+      await s.activityNetwork.updateLink(
+        p(req, "id"),
+        updateActivityNetworkLinkInput.parse(req.body),
+        ctx.user.id,
+      ),
+    );
+  });
+  r.delete("/activity-network-links/:id", async (req, res) => {
+    const ctx = ctxOf(req);
+    await s.activityNetwork.deleteLink(p(req, "id"), ctx.user.id);
+    res.status(204).end();
+  });
+
+  // Task WBS Links
+  r.put("/items/:itemId/wbs-link", async (req, res) => {
+    const ctx = ctxOf(req);
+    const input = setTaskWBSLinkInput.parse(req.body);
+    if (input.wbsWorkPackageId) {
+      res.json(await s.items.linkTaskToWorkPackage(ctx, p(req, "itemId"), input.wbsWorkPackageId));
+    } else {
+      res.json(await s.items.unlinkTaskFromWorkPackage(ctx, p(req, "itemId")));
+    }
   });
 
   return r;
