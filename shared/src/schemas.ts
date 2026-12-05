@@ -116,6 +116,7 @@ export const createTaskInput = z.object({
   granularity: granularitySchema,
   notes: z.string().default(""),
   ownership: z.enum(["INTERNAL", "EXTERNAL"]).default("INTERNAL"),
+  wbsWorkPackageId: id.nullable().optional(),
 });
 
 export const updateTaskInput = z.object({
@@ -130,6 +131,8 @@ export const updateTaskInput = z.object({
   ownership: z.enum(["INTERNAL", "EXTERNAL"]).optional(),
   /** Why the schedule changes, when the change goes to other plans for approval. */
   reason: z.string().optional(),
+  /** Link to a WBS Work Package; must be null or a work package (leaf element). */
+  wbsWorkPackageId: id.nullable().optional(),
 });
 
 export const moveTaskInput = z.object({
