@@ -14,7 +14,7 @@ import { useDroppable } from "@dnd-kit/core";
 import type { GraphEvents, GraphView, Id } from "ar-graph-view";
 import { Graph } from "ar-graph-view/react";
 import "ar-graph-view/graphview.css";
-import type { UUID, WBSDependency, WBSNode, WBSProject } from "@planning/shared";
+import type { UUID, WBSDependency, WBSNode } from "@planning/shared";
 import { api } from "../../api/client";
 import { ErrorText } from "../../components/ui";
 import { useProject } from "../../workspace/ProjectContext";
@@ -28,12 +28,18 @@ import {
   GRAPH_TEMPLATES,
   NodeMenu,
   type NodeMenuItem,
+  ResetLayoutButton,
   message,
   nodeMenuAt,
   onDeleteKey,
   useGraphSelection,
 } from "./graphPanel";
-import { WBSDependencyForm, WBSElementForm } from "./WBSElementForm";
+import {
+  type ElementMoves,
+  WBSDependencyForm,
+  WBSElementForm,
+  WBSProjectForm,
+} from "./WBSElementForm";
 import {
   DEPENDENCY_LAYER,
   type Placement,
@@ -94,7 +100,7 @@ const isWorkPackage = (elements: WBSNode[], id: string) =>
   elements.some((e) => e.id === id && e.isWorkPackage);
 
 export function WBSView({ wbsProjectId }: { wbsProjectId: UUID }) {
-  const { wbsProjects, editWBS } = useWorkspaceActions();
+  const { wbsProjects, wbsChanged } = useWorkspaceActions();
   const wbs = wbsProjects.find((w) => w.id === wbsProjectId);
   const [loaded, setLoaded] = useState<{
     elements: WBSNode[];
@@ -295,11 +301,21 @@ export function WBSView({ wbsProjectId }: { wbsProjectId: UUID }) {
     });
   };
 
+  /** The moves open to an element (null: not possible), shared by the node menu and the form. */
+  const movesOf = (element: WBSNode): ElementMoves => {
+    const above = neighbour(list, element, -1);
+    const move = (placements: () => Placement[]) => () => void place(placements(), element.id);
+    return {
+      up: above ? move(() => moveInOrder(list, element, -1)) : null,
+      down: neighbour(list, element, 1) ? move(() => moveInOrder(list, element, 1)) : null,
+      left: element.parentId ? move(() => outdent(list, element)) : null,
+      right: above && !above.isWorkPackage ? move(() => indent(list, element)) : null,
+    };
+  };
+
   const nodeMenuItems = (element: WBSNode | undefined): NodeMenuItem[] => {
     if (!element) return [];
-    const first = !neighbour(list, element, -1);
-    const last = !neighbour(list, element, 1);
-    const above = neighbour(list, element, -1);
+    const moves = movesOf(element);
     const children: NodeMenuItem[] = element.isWorkPackage
       ? []
       : [
@@ -309,27 +325,10 @@ export function WBSView({ wbsProjectId }: { wbsProjectId: UUID }) {
     return [
       ...children,
       { text: "Add sibling", action: () => addSibling(element) },
-      {
-        text: "Move up",
-        disabled: first,
-        separated: true,
-        action: () => void place(moveInOrder(list, element, -1), element.id),
-      },
-      {
-        text: "Move down",
-        disabled: last,
-        action: () => void place(moveInOrder(list, element, 1), element.id),
-      },
-      {
-        text: "Indent",
-        disabled: !above || above.isWorkPackage,
-        action: () => void place(indent(list, element), element.id),
-      },
-      {
-        text: "Outdent",
-        disabled: !element.parentId,
-        action: () => void place(outdent(list, element), element.id),
-      },
+      { text: "Move up", disabled: !moves.up, separated: true, action: () => moves.up?.() },
+      { text: "Move down", disabled: !moves.down, action: () => moves.down?.() },
+      { text: "Indent", disabled: !moves.right, action: () => moves.right?.() },
+      { text: "Outdent", disabled: !moves.left, action: () => moves.left?.() },
       { text: "Link to…", separated: true, action: () => link([element.id]) },
       { text: "Delete…", action: () => remove(element), danger: true },
     ];
@@ -387,6 +386,7 @@ export function WBSView({ wbsProjectId }: { wbsProjectId: UUID }) {
           >
             Dependencies
           </button>
+          <ResetLayoutButton graphRef={graphRef} disabled={!data} />
           <span className="pp-hint">
             Select an element to edit it. Drag an element onto a summary element to put it under it,
             or onto a work package to put it after it; its ⋯ menu has more. Drag tasks from a plan
@@ -444,11 +444,30 @@ export function WBSView({ wbsProjectId }: { wbsProjectId: UUID }) {
         </div>
       </div>
       {selected === rootNodeId(wbs) && (
-        <WBSRootForm
+        <WBSProjectForm
+          key={`${wbs.id}:${wbs.version}`}
           wbs={wbs}
           busy={busy}
-          onEdit={() => editWBS(wbs)}
+          onSave={(input) =>
+            void change(async () => {
+              const saved = await api.wbs.updateProject(wbs.id, { ...input, version: wbs.version });
+              wbsChanged(wbs, saved);
+            })
+          }
+          onDelete={() => {
+            if (
+              !window.confirm(
+                `Delete the WBS '${wbs.name}' with its summary elements and their dependencies? The work packages stay in the other WBSes. This cannot be undone.`,
+              )
+            )
+              return;
+            void change(async () => {
+              await api.wbs.deleteProject(wbs.id);
+              wbsChanged(wbs, null);
+            });
+          }}
           onAdd={(isWorkPackage) => void add(null, isWorkPackage)}
+          onClose={() => select(null)}
         />
       )}
       {!selectedElement && selectedDependencies.length > 0 && (
@@ -497,43 +516,12 @@ export function WBSView({ wbsProjectId }: { wbsProjectId: UUID }) {
               await api.wbs.deleteDependency(d.id);
             })
           }
+          onAddChild={(isWorkPackage) => void add(selectedElement.id, isWorkPackage)}
+          moves={movesOf(selectedElement)}
           onClose={() => select(null)}
         />
       )}
     </div>
-  );
-}
-
-/** The selected WBS project itself: its details, edited in the WBS dialog. */
-function WBSRootForm({
-  wbs,
-  busy,
-  onEdit,
-  onAdd,
-}: {
-  wbs: WBSProject;
-  busy: boolean;
-  onEdit(): void;
-  onAdd(isWorkPackage: boolean): void;
-}) {
-  return (
-    <aside className="pp-wbs-form" aria-label="WBS">
-      <h3>
-        {wbs.projectNumber} {wbs.name}
-      </h3>
-      {wbs.description && <p>{wbs.description}</p>}
-      <div className="pp-row">
-        <button type="button" onClick={onEdit}>
-          Edit WBS…
-        </button>
-        <button type="button" onClick={() => onAdd(true)} disabled={busy}>
-          + Work package
-        </button>
-        <button type="button" onClick={() => onAdd(false)} disabled={busy}>
-          + Summary
-        </button>
-      </div>
-    </aside>
   );
 }
 

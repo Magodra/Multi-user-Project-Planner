@@ -28,6 +28,7 @@ import {
 } from "@dnd-kit/core";
 import { Link } from "react-router-dom";
 import {
+  type ActivityNetwork,
   type WBSProject,
   type WorkspaceViewState,
   addCalendarUnits,
@@ -199,8 +200,13 @@ export function ProjectWorkspace() {
     (c) => c.entityType === "activityNetwork",
     [project.id],
   );
+  const activityNetworks = useMemo(
+    () => [...(networks ?? [])].sort((a, b) => a.name.localeCompare(b.name)),
+    [networks],
+  );
   const [creatingPlan, setCreatingPlan] = useState(false);
-  const [creatingNetwork, setCreatingNetwork] = useState(false);
+  /** The activity network dialog: undefined = closed, null = new network. */
+  const [networkDialog, setNetworkDialog] = useState<ActivityNetwork | null | undefined>(undefined);
   /** The WBS dialog: undefined = closed, null = new WBS project. */
   const [wbsDialog, setWbsDialog] = useState<WBSProject | null | undefined>(undefined);
   const { data: pending } = useLive(
@@ -255,6 +261,21 @@ export function ProjectWorkspace() {
       else panel.api.setTitle(panel.title?.replace(oldName, newName) ?? newName);
     }
   }, []);
+  /** A WBS was created, saved or deleted (null): refresh the list and its panel. */
+  const wbsSaved = useCallback(
+    (before: WBSProject | null, saved: WBSProject | null) => {
+      setWbsDialog(undefined);
+      void reloadWBSProjects();
+      const dock = dockRef.current;
+      if (before && dock) {
+        const panel = dock.getPanel(`wbs:${JSON.stringify({ wbsProjectId: before.id })}`);
+        if (saved === null) panel?.api.close();
+        else panel?.api.setTitle(saved.name);
+      }
+      if (!before && saved) openPanel("wbs", { wbsProjectId: saved.id }, saved.name);
+    },
+    [reloadWBSProjects, openPanel],
+  );
   const actions = useMemo(
     () => ({
       openPanel,
@@ -264,6 +285,9 @@ export function ProjectWorkspace() {
       wbsProjects,
       reloadWBSProjects,
       editWBS: (wbs: WBSProject | null) => setWbsDialog(wbs),
+      wbsChanged: wbsSaved,
+      activityNetworks,
+      editActivityNetwork: (network: ActivityNetwork) => setNetworkDialog(network),
       activityNetworkChanged: (networkId: string, name: string | null) => {
         void reloadNetworks();
         const panel = dockRef.current?.getPanel(`activityNetwork:${JSON.stringify({ networkId })}`);
@@ -278,22 +302,11 @@ export function ProjectWorkspace() {
       planChanged,
       wbsProjects,
       reloadWBSProjects,
+      wbsSaved,
+      activityNetworks,
       reloadNetworks,
     ],
   );
-
-  /** After the WBS dialog saved or deleted: refresh the list and the open WBS panels. */
-  const wbsSaved = (before: WBSProject | null, saved: WBSProject | null) => {
-    setWbsDialog(undefined);
-    void reloadWBSProjects();
-    const dock = dockRef.current;
-    if (before && dock) {
-      const panel = dock.getPanel(`wbs:${JSON.stringify({ wbsProjectId: before.id })}`);
-      if (saved === null) panel?.api.close();
-      else panel?.api.setTitle(saved.name);
-    }
-    if (!before && saved) openPanel("wbs", { wbsProjectId: saved.id }, saved.name);
-  };
 
   const onReady = useCallback(
     (event: DockviewReadyEvent) => {
@@ -452,7 +465,7 @@ export function ProjectWorkspace() {
             </button>
           </TopMenu>
           <TopMenu icon="activityNetwork" label="Activity networks">
-            {networks?.map((n) => (
+            {activityNetworks.map((n) => (
               <button
                 key={n.id}
                 type="button"
@@ -461,7 +474,7 @@ export function ProjectWorkspace() {
                 {n.name}
               </button>
             ))}
-            <button type="button" onClick={() => setCreatingNetwork(true)}>
+            <button type="button" onClick={() => setNetworkDialog(null)}>
               + New activity network…
             </button>
           </TopMenu>
@@ -522,15 +535,20 @@ export function ProjectWorkspace() {
           }}
         />
       )}
-      {creatingNetwork && (
+      {networkDialog !== undefined && (
         <ActivityNetworkDialog
           projectId={project.id}
           wbsProjects={wbsProjects}
-          onClose={() => setCreatingNetwork(false)}
-          onCreated={(network) => {
-            setCreatingNetwork(false);
-            void reloadNetworks();
-            openPanel("activityNetwork", { networkId: network.id }, network.name);
+          network={networkDialog}
+          onClose={() => setNetworkDialog(undefined)}
+          onChanged={(saved) => {
+            const before = networkDialog;
+            setNetworkDialog(undefined);
+            if (before) actions.activityNetworkChanged(before.id, saved?.name ?? null);
+            else if (saved) {
+              void reloadNetworks();
+              openPanel("activityNetwork", { networkId: saved.id }, saved.name);
+            }
           }}
         />
       )}

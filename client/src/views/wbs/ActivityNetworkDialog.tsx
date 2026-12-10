@@ -1,4 +1,8 @@
-/** Create an activity network (top bar: Activity networks → + New activity network…). */
+/**
+ * Create an activity network (top bar: Activity networks → + New activity
+ * network…), or edit or delete one (Project panel: Edit). Its scope (which
+ * WBS's codes it shows) is chosen when it is created.
+ */
 import { useState } from "react";
 import type { ActivityNetwork, WBSProject } from "@planning/shared";
 import { api } from "../../api/client";
@@ -7,47 +11,76 @@ import { Dialog, ErrorText, Field, useAction } from "../../components/ui";
 export function ActivityNetworkDialog({
   projectId,
   wbsProjects,
+  network = null,
   onClose,
-  onCreated,
+  onChanged,
 }: {
   projectId: string;
   wbsProjects: WBSProject[];
+  /** The network to edit; null to create a new one. */
+  network?: ActivityNetwork | null;
   onClose(): void;
-  onCreated(network: ActivityNetwork): void;
+  /** After a create or save (with the network) or a delete (null). */
+  onChanged(network: ActivityNetwork | null): void;
 }) {
-  const [name, setName] = useState("");
+  const [name, setName] = useState(network?.name ?? "");
   const [wbsProjectId, setWbsProjectId] = useState(
-    wbsProjects.length === 1 ? wbsProjects[0]!.id : "",
+    network ? (network.wbsProjectId ?? "") : wbsProjects.length === 1 ? wbsProjects[0]!.id : "",
   );
-  const [description, setDescription] = useState("");
+  const [description, setDescription] = useState(network?.description ?? "");
   const { busy, error, run } = useAction();
   const valid = name.trim() !== "";
 
-  const create = () => {
+  const save = () => {
     if (!valid || busy) return;
     void run(async () => {
-      onCreated(
-        await api.activityNetworks.create(projectId, {
-          name: name.trim(),
-          description,
-          wbsProjectId: wbsProjectId || null,
-        }),
+      onChanged(
+        network
+          ? await api.activityNetworks.update(network.id, {
+              version: network.version,
+              name: name.trim(),
+              description,
+            })
+          : await api.activityNetworks.create(projectId, {
+              name: name.trim(),
+              description,
+              wbsProjectId: wbsProjectId || null,
+            }),
       );
     });
   };
+  const remove = () => {
+    if (!network) return;
+    if (
+      !window.confirm(
+        `Delete the activity network '${network.name}'? Its work packages and dependencies stay in the WBS. This cannot be undone.`,
+      )
+    )
+      return;
+    void run(async () => {
+      await api.activityNetworks.delete(network.id);
+      onChanged(null);
+    });
+  };
 
+  const scope = wbsProjects.find((w) => w.id === wbsProjectId);
   return (
     <Dialog
-      title="New activity network"
+      title={network ? "Edit activity network" : "New activity network"}
       onClose={onClose}
       footer={
         <>
+          {network && (
+            <button type="button" className="pp-danger" onClick={remove} disabled={busy}>
+              Delete activity network
+            </button>
+          )}
           <span className="pp-spacer" />
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="button" className="pp-primary" onClick={create} disabled={busy || !valid}>
-            Create
+          <button type="button" className="pp-primary" onClick={save} disabled={busy || !valid}>
+            {network ? "Save" : "Create"}
           </button>
         </>
       }
@@ -55,7 +88,7 @@ export function ActivityNetworkDialog({
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          create();
+          save();
         }}
       >
         <Field label="Name">
@@ -67,20 +100,27 @@ export function ActivityNetworkDialog({
             autoFocus
           />
         </Field>
-        <Field label="Work packages from">
-          <select
-            name="networkWbsProjectId"
-            value={wbsProjectId}
-            onChange={(e) => setWbsProjectId(e.target.value)}
-          >
-            <option value="">All WBS of the project</option>
-            {wbsProjects.map((w) => (
-              <option key={w.id} value={w.id}>
-                {w.projectNumber} {w.name}
-              </option>
-            ))}
-          </select>
-        </Field>
+        {network ? (
+          <p className="pp-hint">
+            Work packages from:{" "}
+            {scope ? `${scope.projectNumber} ${scope.name}` : "all WBS of the project"}
+          </p>
+        ) : (
+          <Field label="Work packages from">
+            <select
+              name="networkWbsProjectId"
+              value={wbsProjectId}
+              onChange={(e) => setWbsProjectId(e.target.value)}
+            >
+              <option value="">All WBS of the project</option>
+              {wbsProjects.map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.projectNumber} {w.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
         <Field label="Description">
           <textarea
             name="networkDescription"

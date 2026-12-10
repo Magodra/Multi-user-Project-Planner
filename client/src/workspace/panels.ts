@@ -1,6 +1,6 @@
 import { createContext, useContext } from "react";
 import { useDroppable } from "@dnd-kit/core";
-import type { WBSProject } from "@planning/shared";
+import type { ActivityNetwork, WBSProject } from "@planning/shared";
 
 /** Panel kinds of the Dockview workspace and their parameters. */
 export interface PanelParams {
@@ -31,6 +31,12 @@ export interface WorkspaceActions {
   reloadWBSProjects(): Promise<void>;
   /** Open the WBS dialog: edit `wbs`, or create a new WBS project (null). */
   editWBS(wbs: WBSProject | null): void;
+  /** A WBS project was saved or deleted (`saved` null) outside the dialog: refresh the list, retitle or close its panel. */
+  wbsChanged(before: WBSProject | null, saved: WBSProject | null): void;
+  /** Activity networks of the workspace's project (shared by the top bar and the tree). */
+  activityNetworks: ActivityNetwork[];
+  /** Open the activity network dialog to edit or delete `network`. */
+  editActivityNetwork(network: ActivityNetwork): void;
   /** An activity network was renamed (`name`) or deleted (null): reload the list, retitle or close its panel. */
   activityNetworkChanged(networkId: string, name: string | null): void;
 }
@@ -43,6 +49,9 @@ export const WorkspaceActionsContext = createContext<WorkspaceActions>({
   wbsProjects: [],
   reloadWBSProjects: () => Promise.resolve(),
   editWBS: () => undefined,
+  wbsChanged: () => undefined,
+  activityNetworks: [],
+  editActivityNetwork: () => undefined,
   activityNetworkChanged: () => undefined,
 });
 

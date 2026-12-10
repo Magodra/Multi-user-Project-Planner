@@ -10,6 +10,7 @@ import type {
   WBSDependencyType,
   WBSNode,
   WBSLagUnit,
+  WBSProject,
 } from "@planning/shared";
 import { Field } from "../../components/ui";
 import { childrenOf } from "./wbsGraph";
@@ -31,6 +32,24 @@ const UNITS: { value: WBSLagUnit; text: string }[] = [
 
 export type DependencyPatch = Omit<UpdateWBSDependencyInput, "version">;
 
+/**
+ * Moves of an element in its WBS (null: not possible there): up/down among its
+ * siblings, left one level up (outdent), right under the summary element above (indent).
+ */
+export interface ElementMoves {
+  up: (() => void) | null;
+  down: (() => void) | null;
+  left: (() => void) | null;
+  right: (() => void) | null;
+}
+
+const MOVES: { key: keyof ElementMoves; symbol: string; label: string }[] = [
+  { key: "up", symbol: "↑", label: "Move up (before the sibling above)" },
+  { key: "down", symbol: "↓", label: "Move down (after the sibling below)" },
+  { key: "left", symbol: "←", label: "Move left (outdent: one level up, after its parent)" },
+  { key: "right", symbol: "→", label: "Move right (indent: under the summary element above)" },
+];
+
 export function WBSElementForm({
   element,
   elements,
@@ -44,6 +63,8 @@ export function WBSElementForm({
   onRemoveDependency,
   focusTitle = false,
   onFocused,
+  onAddChild,
+  moves,
 }: {
   element: WBSNode;
   elements: WBSNode[];
@@ -58,6 +79,10 @@ export function WBSElementForm({
   onLink(): void;
   onUpdateDependency(dependency: WBSDependency, patch: DependencyPatch): void;
   onRemoveDependency(dependency: WBSDependency): void;
+  /** Add a sub-element (summary elements only; omitted where the panel cannot add elements). */
+  onAddChild?(isWorkPackage: boolean): void;
+  /** Move buttons (the WBS panel; omitted in activity networks, which have no hierarchy). */
+  moves?: ElementMoves;
   /** A new element: focus the title with its text selected, ready to type over. */
   focusTitle?: boolean;
   onFocused?(): void;
@@ -120,6 +145,25 @@ export function WBSElementForm({
           ×
         </button>
       </header>
+      {moves && (
+        // The same button group as the Gantt toolbar's ↑ ↓ ← →.
+        <div className="pp-row pp-wbs-moves">
+          <span className="pp-button-group" role="group" aria-label="Move">
+            {MOVES.map((m) => (
+              <button
+                key={m.key}
+                type="button"
+                aria-label={m.label}
+                title={m.label}
+                disabled={busy || !moves[m.key]}
+                onClick={() => moves[m.key]?.()}
+              >
+                {m.symbol}
+              </button>
+            ))}
+          </span>
+        </div>
+      )}
       <p className="pp-hint">
         {element.isWorkPackage
           ? "Work package: in every WBS and activity network of the project. Title and description are shared; the code is this WBS's."
@@ -181,6 +225,9 @@ export function WBSElementForm({
         {rows(outgoing, (d) => d.toElementId)}
       </section>
       <div className="pp-row pp-wbs-actions">
+        {onAddChild && !element.isWorkPackage && (
+          <AddButtons busy={busy} onAdd={onAddChild} under={element.title} />
+        )}
         <button
           type="button"
           onClick={onLink}
@@ -188,6 +235,144 @@ export function WBSElementForm({
           title="Then click the element in the graph that depends on this one"
         >
           Link to…
+        </button>
+      </div>
+    </aside>
+  );
+}
+
+/** "+ Work package" and "+ Summary": add a sub-element (of a summary element or the WBS). */
+function AddButtons({
+  busy,
+  onAdd,
+  under,
+}: {
+  busy: boolean;
+  onAdd(isWorkPackage: boolean): void;
+  under: string;
+}) {
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => onAdd(true)}
+        disabled={busy}
+        title={`Add a work package under '${under}' (it is in every WBS)`}
+      >
+        + Work package
+      </button>
+      <button
+        type="button"
+        onClick={() => onAdd(false)}
+        disabled={busy}
+        title={`Add a summary element under '${under}' (this WBS only)`}
+      >
+        + Summary
+      </button>
+    </>
+  );
+}
+
+/**
+ * The WBS project itself, selected in the graph: its name, number and
+ * description, edited here like an element, and buttons to add top-level
+ * elements or delete the WBS.
+ */
+export function WBSProjectForm({
+  wbs,
+  busy,
+  onSave,
+  onDelete,
+  onAdd,
+  onClose,
+}: {
+  wbs: WBSProject;
+  busy: boolean;
+  onSave(input: { name: string; projectNumber: number; description: string }): void;
+  onDelete(): void;
+  onAdd(isWorkPackage: boolean): void;
+  onClose(): void;
+}) {
+  const [name, setName] = useState(wbs.name);
+  const [projectNumber, setProjectNumber] = useState(String(wbs.projectNumber));
+  const [description, setDescription] = useState(wbs.description ?? "");
+  const number = Number.parseInt(projectNumber, 10);
+  const numberError =
+    Number.isInteger(number) && number > 0 && String(number) === projectNumber.trim()
+      ? null
+      : "Use a whole number above 0.";
+  const changed =
+    name !== wbs.name ||
+    projectNumber !== String(wbs.projectNumber) ||
+    description !== (wbs.description ?? "");
+  const canSave = changed && name.trim() !== "" && !numberError && !busy;
+  const save = () => {
+    if (canSave) onSave({ name: name.trim(), projectNumber: number, description });
+  };
+
+  return (
+    <aside className="pp-wbs-form" aria-label="WBS">
+      <header>
+        <h3>
+          <span className="pp-wbs-form-code">{wbs.projectNumber}</span> {wbs.name}
+        </h3>
+        <button type="button" className="pp-icon-button" aria-label="Close" onClick={onClose}>
+          ×
+        </button>
+      </header>
+      <p className="pp-hint">WBS: one way of arranging the project's work packages.</p>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          save();
+        }}
+      >
+        <fieldset className="pp-wbs-fieldset" disabled={busy}>
+          <Field label="Title">
+            <input name="wbsName" value={name} onChange={(e) => setName(e.target.value)} />
+          </Field>
+          <Field label="Project number">
+            <input
+              name="wbsProjectNumber"
+              type="number"
+              min={1}
+              step={1}
+              value={projectNumber}
+              onChange={(e) => setProjectNumber(e.target.value)}
+            />
+          </Field>
+          {numberError && <p className="pp-error">{numberError}</p>}
+          <Field label="Description">
+            <textarea
+              name="wbsDescription"
+              rows={4}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+            />
+          </Field>
+          <div className="pp-row">
+            <button type="submit" className="pp-primary" disabled={!canSave}>
+              Save
+            </button>
+            <button
+              type="button"
+              disabled={!changed || busy}
+              onClick={() => {
+                setName(wbs.name);
+                setProjectNumber(String(wbs.projectNumber));
+                setDescription(wbs.description ?? "");
+              }}
+            >
+              Reset
+            </button>
+          </div>
+        </fieldset>
+      </form>
+      <div className="pp-row pp-wbs-actions">
+        <AddButtons busy={busy} onAdd={onAdd} under={wbs.name} />
+        <span className="pp-spacer" />
+        <button type="button" className="pp-danger" onClick={onDelete} disabled={busy}>
+          Delete WBS…
         </button>
       </div>
     </aside>

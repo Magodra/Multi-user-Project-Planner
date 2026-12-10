@@ -1,4 +1,8 @@
-/** Create a WBS project, or edit/delete an existing one. */
+/**
+ * Create a WBS project, or edit/delete an existing one (Project panel: Edit).
+ * The project number is set when creating; afterwards it is changed in the
+ * WBS panel's form.
+ */
 import { useState } from "react";
 import type { WBSProject } from "@planning/shared";
 import { api } from "../../api/client";
@@ -26,14 +30,21 @@ export function WBSProjectDialog({ wbs, projectId, nextNumber = 1, onClose, onCh
 
   const save = () => {
     if (!valid) {
-      setError("Name and a positive project number are required.");
+      setError("Title and a positive project number are required.");
       return;
     }
     void run(async () => {
-      const input = { name: name.trim(), description, projectNumber: number };
       const saved = wbs
-        ? await api.wbs.updateProject(wbs.id, { ...input, version: wbs.version })
-        : await api.wbs.createProject(projectId, input);
+        ? await api.wbs.updateProject(wbs.id, {
+            name: name.trim(),
+            description,
+            version: wbs.version,
+          })
+        : await api.wbs.createProject(projectId, {
+            name: name.trim(),
+            description,
+            projectNumber: number,
+          });
       onChanged(saved);
     });
   };
@@ -76,7 +87,7 @@ export function WBSProjectDialog({ wbs, projectId, nextNumber = 1, onClose, onCh
           save();
         }}
       >
-        <Field label="Name">
+        <Field label="Title">
           <input
             name="wbsName"
             value={name}
@@ -85,16 +96,18 @@ export function WBSProjectDialog({ wbs, projectId, nextNumber = 1, onClose, onCh
             autoFocus
           />
         </Field>
-        <Field label="Project number">
-          <input
-            name="wbsProjectNumber"
-            type="number"
-            min={1}
-            step={1}
-            value={projectNumber}
-            onChange={(e) => setProjectNumber(e.target.value)}
-          />
-        </Field>
+        {!wbs && (
+          <Field label="Project number">
+            <input
+              name="wbsProjectNumber"
+              type="number"
+              min={1}
+              step={1}
+              value={projectNumber}
+              onChange={(e) => setProjectNumber(e.target.value)}
+            />
+          </Field>
+        )}
         <Field label="Description">
           <textarea
             name="wbsDescription"

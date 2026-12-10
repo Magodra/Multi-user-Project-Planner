@@ -1179,7 +1179,7 @@ test("build a WBS in the graph, edit elements in the form and link a task", asyn
 
   await page.locator(".pp-topbar summary", { hasText: "WBS" }).click();
   await page.getByRole("button", { name: "+ New WBS…", exact: true }).click();
-  await page.getByRole("dialog").getByLabel("Name", { exact: true }).fill("Crane");
+  await page.getByRole("dialog").getByLabel("Title", { exact: true }).fill("Crane");
   await page.getByRole("button", { name: "Create", exact: true }).click();
 
   const form = page.getByRole("complementary", { name: "WBS element" });
@@ -1229,8 +1229,8 @@ test("build a WBS in the graph, edit elements in the form and link a task", asyn
   await form.getByRole("button", { name: "Save", exact: true }).click();
   await expect(codeLabel("5.1")).toBeVisible();
 
-  // Structure changes are made from the node's menu: move Build above Design.
-  await expect(form.getByRole("button", { name: "Move up" })).toHaveCount(0);
+  // Structure changes are made from the node's menu (or the form's move buttons): move Build above Design.
+  await expect(form.getByRole("button", { name: /^Move up/ })).toBeEnabled();
   const nodeMenu = async (text: string, item: string, scope: Page | Locator = page) => {
     await scope
       .locator(".grv-node", { hasText: text })
@@ -1380,9 +1380,9 @@ test("build a WBS in the graph, edit elements in the form and link a task", asyn
   // Crane's summary element, and a work package added there appears in Crane too.
   await page.locator(".pp-topbar summary", { hasText: "WBS" }).click();
   await page.getByRole("button", { name: "+ New WBS…", exact: true }).click();
-  await page.getByRole("dialog").getByLabel("Name", { exact: true }).fill("Teams");
+  await page.getByRole("dialog").getByLabel("Title", { exact: true }).fill("Teams");
   await page.getByRole("button", { name: "Create", exact: true }).click();
-  const teamsPanel = page.getByRole("tabpanel", { name: "Teams", exact: true });
+  const teamsPanel = page.getByRole("tabpanel", { name: /^Teams/ });
   for (const title of ["Design review", "Frame", "Paint"])
     await expect(teamsPanel.locator(".grv-node", { hasText: title })).toBeVisible();
   await expect(teamsPanel.locator(".grv-node", { hasText: "Build" })).toHaveCount(0);
@@ -1414,7 +1414,84 @@ test("build a WBS in the graph, edit elements in the form and link a task", asyn
   // Onto a work package: right after it, under the same parent.
   await dragOnto("Design review", "Paint");
   await expect(wbsForm.locator("h3")).toHaveText(/^5\.\d+ Design review$/);
+  // A node dragged aside (not onto another) only moves on screen; Reset layout puts it back.
+  await wbsPanel.getByRole("button", { name: "Fit", exact: true }).click();
+  const paint = wbsPanel.locator(".grv-node", { hasText: "Paint" });
+  const before = (await paint.boundingBox())!;
+  await page.mouse.move(before.x + 8, before.y + before.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(before.x + 8, before.y + before.height / 2 + 60, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(async () => (await paint.boundingBox())!.y).toBeGreaterThan(before.y + 20);
+  await wbsPanel.getByRole("button", { name: "Reset layout", exact: true }).click();
+  await expect
+    .poll(async () => Math.round((await paint.boundingBox())!.y))
+    .toBe(Math.round(before.y));
   // Each WBS keeps its own hierarchy: Teams still has Inspect at the top level.
   await page.getByRole("tab", { name: "Teams", exact: true }).click();
   await expect(teamsForm.locator("h3")).toHaveText("4 Inspect");
+
+  // The WBS itself is edited in the same side form as its elements; the tab follows its name.
+  await teamsPanel.locator(".grv-node", { hasText: "Teams" }).click();
+  const rootForm = teamsPanel.getByRole("complementary", { name: "WBS", exact: true });
+  await rootForm.getByLabel("Title", { exact: true }).fill("Teams by org");
+  await rootForm.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("tab", { name: "Teams by org", exact: true })).toBeVisible();
+  await expect(rootForm.locator("h3")).toContainText("Teams by org");
+  // A summary element's form adds sub-elements; a work package's does not.
+  await page.getByRole("tab", { name: "Crane", exact: true }).click();
+  await wbsPanel.locator(".grv-node", { hasText: "Inspect" }).click();
+  await expect(wbsForm.locator("h3")).toContainText("Inspect");
+  await expect(wbsForm.getByRole("button", { name: "+ Summary", exact: true })).toHaveCount(0);
+  await wbsPanel.getByRole("button", { name: "Fit", exact: true }).click();
+  await wbsPanel.locator(".grv-node", { hasText: "Build" }).click();
+  await wbsForm.getByRole("button", { name: "+ Summary", exact: true }).click();
+  await expect(wbsForm.locator("h3")).toHaveText(/^5\.\d+ New summary element$/);
+  // The form's move buttons: ← one level up (after its parent), → back under the summary above.
+  const moveButton = (name: RegExp) =>
+    wbsForm.getByRole("group", { name: "Move" }).getByRole("button", { name });
+  await expect(moveButton(/^Move down/)).toBeDisabled(); // the last sub-element of Build
+  await moveButton(/^Move left/).click();
+  await expect(wbsForm.locator("h3")).toHaveText(/^\d+ New summary element$/);
+  await expect(moveButton(/^Move left/)).toBeDisabled(); // at the top level
+  await moveButton(/^Move right/).click();
+  await expect(wbsForm.locator("h3")).toHaveText(/^5\.\d+ New summary element$/);
+  await moveButton(/^Move up/).click();
+  await expect(moveButton(/^Move down/)).toBeEnabled();
+
+  // The Project panel's tree lists the WBSes and the activity network, which opens from there.
+  await page.getByRole("tab", { name: "Crane network" }).click();
+  await page.getByRole("button", { name: "Close Crane network", exact: true }).click();
+  await expect(page.getByRole("tab", { name: "Crane network" })).toHaveCount(0);
+  await page.getByRole("tab", { name: "Project", exact: true }).click();
+  const tree = page.getByRole("tree", { name: "Project structure" });
+  await expect(tree.getByRole("button", { name: "Teams by org", exact: true })).toBeVisible();
+  await expect(tree.getByText("Activity network · Crane")).toBeVisible();
+  await tree.getByRole("button", { name: "Crane network", exact: true }).click();
+  await expect(page.getByRole("tab", { name: "Crane network" })).toBeVisible();
+
+  // Edit from the tree: an activity network's name and description; the open panel follows.
+  await page.getByRole("tab", { name: "Project", exact: true }).click();
+  await tree.getByRole("button", { name: "Edit activity network Crane network" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Name", { exact: true }).fill("Crane flow");
+  await dialog.getByLabel("Description", { exact: true }).fill("Order of the crane work");
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(tree.getByRole("button", { name: "Crane flow", exact: true })).toBeVisible();
+  await expect(tree.getByText("Order of the crane work")).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Crane flow" })).toBeVisible();
+  // A WBS is edited here without its project number (set in the WBS panel); descriptions show.
+  await tree.getByRole("button", { name: "Edit WBS Crane" }).click();
+  await expect(dialog.getByLabel("Project number")).toHaveCount(0);
+  await dialog.getByLabel("Description", { exact: true }).fill("Product view");
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(tree.getByText("Product view")).toBeVisible();
+  // Deleting the network closes its panel.
+  await tree.getByRole("button", { name: "Edit activity network Crane flow" }).click();
+  page.once("dialog", (d) => void d.accept());
+  await dialog.getByRole("button", { name: "Delete activity network", exact: true }).click();
+  await expect(tree.getByRole("button", { name: "Crane flow", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("tab", { name: "Crane flow" })).toHaveCount(0);
 });

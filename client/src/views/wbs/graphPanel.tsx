@@ -183,3 +183,33 @@ export function NodeMenu({
 }
 
 export const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+/**
+ * "Reset layout": puts nodes the user dragged aside back where the layout
+ * places them, and fits the graph in the panel. Display state only.
+ */
+export function ResetLayoutButton({
+  graphRef,
+  disabled,
+}: {
+  graphRef: RefObject<GraphView | null>;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      title="Put moved nodes back in their place and fit the graph in the panel"
+      onClick={() => {
+        const view = graphRef.current;
+        if (!view) return;
+        void view
+          .resetLayout()
+          .catch(() => false)
+          .then(() => view.fit());
+      }}
+    >
+      Reset layout
+    </button>
+  );
+}

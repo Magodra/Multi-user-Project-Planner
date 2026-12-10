@@ -63,7 +63,9 @@ The top bar opens panels. Each kind of panel has its own icon, shown on the top-
 
 ## The Project panel
 
-The structure tree starts at the current project. Under each project you see its plans, then its timelines, then its subprojects. Expand a subproject to see its plans.
+The structure tree starts at the current project. Under each project you see its plans, then (for the current project) its WBSes and activity networks, then its timelines, then its subprojects. Click a WBS or an activity network to open it; an activity network shows which WBS's codes it uses. Projects, plans, WBSes and activity networks show their description under their name.
+
+**Edit** on a row changes it in a dialog: a plan's name, type and description; a WBS's title and description (its project number is changed in the WBS panel, by clicking the WBS itself); an activity network's name and description, or **Delete activity network**, which keeps the work packages and dependencies. Expand a subproject to see its plans.
 
 - Click a plan or timeline to open it, also when it belongs to a subproject. A subproject's panels are titled with the subproject's name.
 - Click a subproject's name to switch to that project's own workspace.
@@ -94,7 +96,9 @@ A project can have several WBSes, each arranging the same work in its own way: o
 - A new element gets the next free code and is selected at once: its title is ready to type over in the form; press Enter to save it. **+ Work package** and **+ Summary** above the graph add one at the top level.
 - **Click an element** to edit it in the form beside the graph (below it in a narrow panel): title, code and description, then **Save**. The full code (such as `2.3.1`) is built from the codes above it and follows when a code changes. Codes must be unique among elements with the same parent.
 - **Link a task** to a work package by dragging it from a plan's Task List onto the work package in the graph.
-- Click the WBS itself (the top box) to edit its name, number and description with **Edit WBS…**.
+- **Click the WBS itself** (the top box) to edit its title, number and description in the same form, then **Save**. There you also find **+ Work package** and **+ Summary** (top level) and **Delete WBS…**, which deletes the WBS with its summary elements; the work packages stay in the other WBSes.
+- A summary element's form has **+ Work package** and **+ Summary** too: they add a sub-element to it.
+- The arrow buttons at the top of an element's form move it: **↑** / **↓** one place among its siblings, **←** one level up (right after its parent), **→** under the summary element above it. A button is greyed out where the move is not possible.
 
 ### Dependencies between WBS elements
 
@@ -103,6 +107,7 @@ A dependency says that one element (the successor) follows another (the predeces
 - **Link** above the graph links the selected elements with Finish-to-Start dependencies, in the order you selected them: Ctrl+click selects several. With one element selected, **Link** (or **Link to…** in its menu or form) waits for you to click the element that follows it; Esc cancels.
 - The form lists the element's **incoming** (predecessors) and **outgoing** (successors) dependencies. Change a dependency's type, lag and lag unit there; × removes it. Click the other element's name to go to it.
 - **Click a dependency** (its arrow or label) to select it; Ctrl+click selects more. The form beside the graph shows its predecessor and successor, its type and lag to change, and **Delete dependency**. The Delete key deletes the selected dependencies too.
+- **Reset layout** above the graph (also in activity networks) puts elements you dragged aside back in their place and fits the graph in the panel.
 - **Dependencies** above the graph shows or hides them in the WBS. They are drawn as dashed arrows labelled with their type and lag, such as `FS+2d`.
 - Refused: a dependency between an element and its own summary or sub-elements, the same dependency twice, and dependencies that would make a loop. Moving an element into the branch of an element it is linked to is refused too: remove the dependency first.
 

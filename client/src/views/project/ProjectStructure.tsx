@@ -1,7 +1,7 @@
 /**
  * The current project as a tree: under each project first its plans, then its
  * subprojects. Subprojects expand on demand; the expanded set is saved in the
- * user's workspace for this project. Timelines are listed after the plans. Plans of subprojects open in this
+ * user's workspace for this project. The project's WBSes and activity networks, then its timelines, are listed after the plans. Plans of subprojects open in this
  * workspace too. Inactive subprojects are hidden with their subtrees, as on
  * the projects page.
  */
@@ -19,8 +19,16 @@ import { useWorkspaceActions } from "../../workspace/panels";
 
 export function ProjectStructure() {
   const { project, plans } = useProject();
-  const { openPanel, expandedProjectIds, setProjectExpanded, planChanged, wbsProjects, editWBS } =
-    useWorkspaceActions();
+  const {
+    openPanel,
+    expandedProjectIds,
+    setProjectExpanded,
+    planChanged,
+    wbsProjects,
+    editWBS,
+    activityNetworks,
+    editActivityNetwork,
+  } = useWorkspaceActions();
   const { reloadPlans } = useProject();
   const [editing, setEditing] = useState<{ plan: Plan; projectId: string } | null>(null);
   const { data: projects, error } = useLive(
@@ -117,6 +125,7 @@ export function ProjectStructure() {
             </Badge>
           )}
         </div>
+        <Description text={p ? p.description : project.description} depth={depth} />
         {open && (
           <ul role="group" className="pp-tree-group">
             {nodePlans === undefined && <li className="pp-hint">Loading…</li>}
@@ -154,6 +163,7 @@ export function ProjectStructure() {
                       Edit
                     </button>
                   </div>
+                  <Description text={plan.description} depth={depth + 1} />
                 </li>
               ))}
             {isRoot &&
@@ -182,8 +192,45 @@ export function ProjectStructure() {
                       Edit
                     </button>
                   </div>
+                  <Description text={wbs.description} depth={depth + 1} />
                 </li>
               ))}
+            {isRoot &&
+              activityNetworks.map((network) => {
+                const scope = wbsProjects.find((w) => w.id === network.wbsProjectId);
+                return (
+                  <li key={network.id} role="treeitem" aria-selected={false}>
+                    <div
+                      className="pp-tree-row pp-tree-network"
+                      style={{ paddingLeft: `${(depth + 1) * 1.2}rem` }}
+                    >
+                      <span className="pp-tree-toggle" aria-hidden />
+                      <ContentIcon kind="activityNetwork" />
+                      <button
+                        type="button"
+                        className="pp-link"
+                        onClick={() =>
+                          openPanel("activityNetwork", { networkId: network.id }, network.name)
+                        }
+                      >
+                        {network.name}
+                      </button>
+                      <span className="pp-hint">
+                        Activity network{scope ? ` · ${scope.name}` : " · all WBS"}
+                      </span>
+                      <button
+                        type="button"
+                        className="pp-link pp-tree-edit"
+                        aria-label={`Edit activity network ${network.name}`}
+                        onClick={() => editActivityNetwork(network)}
+                      >
+                        Edit
+                      </button>
+                    </div>
+                    <Description text={network.description} depth={depth + 1} />
+                  </li>
+                );
+              })}
             {(timelinesOf.get(id) ?? []).map((timeline) => (
               <li key={timeline.id} role="treeitem" aria-selected={false}>
                 <div
@@ -212,6 +259,7 @@ export function ProjectStructure() {
             {Array.isArray(nodePlans) &&
               nodePlans.length === 0 &&
               (timelinesOf.get(id) ?? []).length === 0 &&
+              !(isRoot && (wbsProjects.length > 0 || activityNetworks.length > 0)) &&
               children.length === 0 && (
                 <li className="pp-hint" style={{ paddingLeft: `${(depth + 1) * 1.2 + 1.8}rem` }}>
                   No plans or subprojects.
@@ -279,4 +327,14 @@ function PlanIssuesBadge({ issues }: { issues: DependencyIssueSummary[] }) {
 function treeIdsOpen(rootId: string, expanded: string[], projects: ProjectSummary[]): string[] {
   const visible = new Set(projects.map((p) => p.id));
   return [rootId, ...expanded.filter((id) => id !== rootId && visible.has(id))];
+}
+
+/** A tree entry's description, under its row (indented past the toggle and icon). */
+function Description({ text, depth }: { text: string | undefined; depth: number }) {
+  if (!text?.trim()) return null;
+  return (
+    <p className="pp-tree-desc" style={{ paddingLeft: `${depth * 1.2 + 2.6}rem` }}>
+      {text}
+    </p>
+  );
 }

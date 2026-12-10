@@ -74,6 +74,7 @@ import type {
   CreateWBSElementInput,
   UpdateWBSElementInput,
   CreateActivityNetworkInput,
+  UpdateActivityNetworkInput,
   CreateWBSDependencyInput,
   UpdateWBSDependencyInput,
   UUID,
@@ -341,7 +342,7 @@ export const api = {
     get: (id: UUID) => get<ActivityNetwork>(`/api/activity-networks/${enc(id)}`),
     create: (projectId: UUID, input: CreateActivityNetworkInput) =>
       post<ActivityNetwork>(`/api/projects/${enc(projectId)}/activity-networks`, input),
-    update: (id: UUID, input: Partial<CreateActivityNetworkInput>) =>
+    update: (id: UUID, input: UpdateActivityNetworkInput) =>
       put<ActivityNetwork>(`/api/activity-networks/${enc(id)}`, input),
     delete: (id: UUID) => del(`/api/activity-networks/${enc(id)}`),
   },

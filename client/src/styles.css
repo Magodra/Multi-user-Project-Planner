@@ -760,6 +760,22 @@ body:has(.pp-workspace) {
   padding: 0.2rem 0;
   border-bottom: 1px dashed var(--pp-border);
 }
+/* A description under its row: the row's dashed line moves below it. */
+.pp-tree-row:has(+ .pp-tree-desc) {
+  border-bottom: none;
+}
+.pp-tree-desc {
+  margin: 0;
+  padding: 0 0 0.3rem;
+  border-bottom: 1px dashed var(--pp-border);
+  color: var(--pp-muted);
+  font-size: 0.85rem;
+  white-space: pre-line;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
 .pp-tree-row button {
   padding: 0.1rem 0.4rem;
   font-size: 0.8rem;

@@ -17,6 +17,7 @@ import { ErrorText } from "../../components/ui";
 import { useLive } from "../../workspace/ProjectContext";
 import { useWorkspaceActions } from "../../workspace/panels";
 import {
+  ResetLayoutButton,
   GRAPH_CONTROLS,
   GRAPH_TEMPLATES,
   NodeMenu,
@@ -195,6 +196,7 @@ export function ActivityNetworkPanel({ networkId }: { networkId: UUID }) {
           >
             Link
           </button>
+          <ResetLayoutButton graphRef={graphRef} disabled={!data} />
           <span className="pp-hint">
             {network
               ? `Work packages of ${scopeName}; ${shownDependencies} dependenc${shownDependencies === 1 ? "y" : "ies"}.`
