@@ -270,6 +270,23 @@ export interface Timeline extends Versioned {
 export interface WorkspaceViewState {
   /** Projects expanded in the Project panel's structure tree. */
   expandedProjectIds: UUID[];
+  /** The Project panel's metric widgets, in order. Missing until changed: the defaults are shown. */
+  metricWidgets?: MetricWidget[];
+}
+
+export const METRIC_WIDGET_KINDS = ["statistics", "wbsSize", "taskSize", "productSize"] as const;
+export type MetricWidgetKind = (typeof METRIC_WIDGET_KINDS)[number];
+
+/** The period a graph shows, up to today. */
+export const METRIC_RANGES = ["month", "quarter", "year", "all"] as const;
+export type MetricRange = (typeof METRIC_RANGES)[number];
+
+/** One widget; each kind is shown at most once. */
+export interface MetricWidget {
+  kind: MetricWidgetKind;
+  /** Two columns wide. */
+  wide: boolean;
+  range: MetricRange;
 }
 
 export interface Workspace extends Versioned {

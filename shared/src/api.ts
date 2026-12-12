@@ -104,6 +104,24 @@ export interface DependencyIssueSummary extends DependencyIssue {
   toName: string;
 }
 
+/** How many there were at the end of a day (UTC). Only days on which the number changed. */
+export interface MetricPoint {
+  /** "YYYY-MM-DD" */
+  date: string;
+  count: number;
+}
+
+/** Numbers of one project (without its subprojects), for the Project panel's metric widgets. */
+export interface ProjectMetrics {
+  /** Tasks, activities and milestones in the project's own plans. */
+  tasks: number;
+  workPackages: number;
+  products: number;
+  taskHistory: MetricPoint[];
+  workPackageHistory: MetricPoint[];
+  productHistory: MetricPoint[];
+}
+
 /** Dependency problems of one plan (only plans the user can read). */
 export interface PlanDependencyIssues {
   planId: string;

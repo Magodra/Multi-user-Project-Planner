@@ -14,6 +14,7 @@ import type {
   CreateWBSDependencyInput,
   CreateWBSElementInput,
   CreateWBSProjectInput,
+  RequestOrigin,
   UUID,
   UpdateWBSDependencyInput,
   UpdateWBSElementInput,
@@ -47,7 +48,7 @@ import { timeOrderedId } from "./support.js";
 export class WBSService {
   constructor(
     private storage: StorageAdapter,
-    // Not used yet: WBS changes are not written to the AuditLog (see CLAUDE.md §14).
+    // Only creating and deleting elements is written to the AuditLog yet (see CLAUDE.md §14).
     private auditService: AuditService,
     private events?: EventBus,
   ) {}
@@ -199,6 +200,7 @@ export class WBSService {
     wbsProjectId: UUID,
     input: CreateWBSElementInput,
     userId: UUID,
+    origin: RequestOrigin = "UI",
   ): Promise<WBSNode> {
     const node = await this.storage.transaction(async (tx) => {
       const wbs = await mustWBS(tx, wbsProjectId);
@@ -244,6 +246,17 @@ export class WBSService {
             newPlacement(other, element.id, null, code, nextSortOrder(others, null), userId),
           );
         }
+      await this.auditService.record(
+        tx,
+        { user: { id: userId }, origin },
+        {
+          projectId: wbs.projectId,
+          entityType: "wbsElement",
+          entityId: element.id,
+          action: "create_wbs_element",
+          details: { title: element.title, isWorkPackage },
+        },
+      );
       return toNode(element, placement);
     });
     this.emit(node.projectId, "wbsElement", node.id, "create");
@@ -345,12 +358,32 @@ export class WBSService {
    * summary elements below it; the work packages below it stay and become
    * standalone at the top level of its WBS.
    */
-  async deleteElement(id: UUID, userId: UUID): Promise<WBSDeleteCascadeInfo> {
+  async deleteElement(
+    id: UUID,
+    userId: UUID,
+    origin: RequestOrigin = "UI",
+  ): Promise<WBSDeleteCascadeInfo> {
     const element = await this.storage.get("wbsElement", id);
     if (!element) throw new ValidationError("Element not found", "not_found");
     const cascade = emptyCascade();
     await this.storage.transaction(async (tx) => {
       const removed = new Set<UUID>();
+      await this.auditService.record(
+        tx,
+        { user: { id: userId }, origin },
+        {
+          projectId: element.projectId,
+          entityType: "wbsElement",
+          entityId: id,
+          action: "delete_wbs_element",
+          // The creation time lets metrics count the element over time (domain/metrics.ts).
+          details: {
+            title: element.title,
+            isWorkPackage: element.isWorkPackage,
+            createdAt: element.createdAt,
+          },
+        },
+      );
       if (element.isWorkPackage) {
         for (const p of await tx.query("wbsPlacement", { elementId: id }))
           await tx.delete("wbsPlacement", p.id, p.version);

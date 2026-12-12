@@ -367,7 +367,7 @@ export function createMcpServer(services: Services, ctx: ServiceContext): McpSer
     (args) =>
       run(() => {
         const input = createWBSElementInput.parse(args);
-        return services.wbs.createElement(input.wbsProjectId, input, ctx.user.id);
+        return services.wbs.createElement(input.wbsProjectId, input, ctx.user.id, ctx.origin);
       }),
   );
 

@@ -2,7 +2,7 @@ import type { AuditLogEntry, TaskHistory, TaskHistoryRequest } from "@planning/s
 import { ForbiddenError } from "../domain/errors.js";
 import type { StorageAdapter } from "../storage/StorageAdapter.js";
 import type { AccessService } from "./AccessService.js";
-import { type ServiceContext, mustGet, newMeta, timeOrderedId } from "./support.js";
+import { type Actor, type ServiceContext, mustGet, newMeta, timeOrderedId } from "./support.js";
 
 export interface AuditRecord {
   projectId: string | null;
@@ -19,7 +19,7 @@ export class AuditService {
     private readonly access: AccessService,
   ) {}
 
-  async record(tx: StorageAdapter, ctx: ServiceContext, record: AuditRecord): Promise<void> {
+  async record(tx: StorageAdapter, ctx: Actor, record: AuditRecord): Promise<void> {
     const entry: AuditLogEntry = {
       ...newMeta(ctx),
       // Time-ordered: entries written in the same millisecond keep their order.

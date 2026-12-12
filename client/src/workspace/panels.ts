@@ -1,6 +1,13 @@
 import { createContext, useContext } from "react";
 import { useDroppable } from "@dnd-kit/core";
-import type { ActivityNetwork, ProductView, ProductViewFilter, WBSProject } from "@planning/shared";
+import {
+  type ActivityNetwork,
+  METRIC_WIDGET_KINDS,
+  type MetricWidget,
+  type ProductView,
+  type ProductViewFilter,
+  type WBSProject,
+} from "@planning/shared";
 
 /** Panel kinds of the Dockview workspace and their parameters. */
 export interface PanelParams {
@@ -26,6 +33,9 @@ export interface WorkspaceActions {
   /** Projects expanded in the Project panel's tree (saved with the workspace). */
   expandedProjectIds: string[];
   setProjectExpanded(projectId: string, expanded: boolean): void;
+  /** The Project panel's metric widgets, in order (saved with the workspace). */
+  metricWidgets: MetricWidget[];
+  setMetricWidgets(widgets: MetricWidget[]): void;
   /** A plan was renamed (`newName`) or deleted (null): retitle or close its panels. */
   planChanged(planId: string, oldName: string, newName: string | null): void;
   /** WBS projects of the workspace's project (shared by the top bar, tree and WBS panels). */
@@ -50,10 +60,19 @@ export interface WorkspaceActions {
   editProductView(view: ProductView | null, filter?: ProductViewFilter): void;
 }
 
+/** Shown until the user changes the widgets. */
+export const DEFAULT_METRIC_WIDGETS: MetricWidget[] = METRIC_WIDGET_KINDS.map((kind) => ({
+  kind,
+  wide: false,
+  range: "all",
+}));
+
 export const WorkspaceActionsContext = createContext<WorkspaceActions>({
   openPanel: () => undefined,
   expandedProjectIds: [],
   setProjectExpanded: () => undefined,
+  metricWidgets: DEFAULT_METRIC_WIDGETS,
+  setMetricWidgets: () => undefined,
   planChanged: () => undefined,
   wbsProjects: [],
   reloadWBSProjects: () => Promise.resolve(),

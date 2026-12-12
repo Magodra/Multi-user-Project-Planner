@@ -40,6 +40,7 @@ import type {
   PlanLink,
   PlanView,
   Project,
+  ProjectMetrics,
   ProjectSummary,
   ProposeTaskChangeInput,
   ReferenceTarget,
@@ -192,6 +193,7 @@ export const api = {
     removeRole: (id: string, assignmentId: string) =>
       del(`/api/projects/${enc(id)}/members/${enc(assignmentId)}`),
     definitions: (id: string) => get<BaselineDefinition[]>(`/api/projects/${enc(id)}/definitions`),
+    metrics: (id: string) => get<ProjectMetrics>(`/api/projects/${enc(id)}/metrics`),
   },
   plans: {
     list: (projectId: string) => get<Plan[]>(`/api/projects/${enc(projectId)}/plans`),

@@ -179,7 +179,7 @@ Rules that make `file://` work:
   index.html, vite.config.ts, public/client-config.js
   /src
     /views         gantt/ (GanttAdapter = all DHTMLX code), timeline/ (layout.ts = conversion to ar-timeline-view), calendar/, reports/,
-                   approvals/ (inbox, baselines & change requests), project/ (plans and subprojects, members),
+                   approvals/ (inbox, baselines & change requests), project/ (plans and subprojects, members, metrics/ = metric widgets),
                    wbs/ (WBS and activity network panels), products/ (Products panel, product and view dialogs, links section)
     /components    shared UI components and status badges
     /workspace     Dockview workspace, panel registry, project data + live updates
@@ -226,7 +226,7 @@ Unit and integration tests live next to the code as `*.test.ts`.
 | **ChangeRequest** | Proposed change/acceptance that requires approval. |
 | **Approval** | One party's approval/rejection of a ChangeRequest. |
 | **Timeline** | User-defined timeline that items are dragged into. |
-| **Workspace/View** | The user's layout of open panels (plans, timelines, calendars), per user and project, plus `viewState` (UI state outside the panel layout, e.g. which projects are expanded in the Project panel's structure tree). |
+| **Workspace/View** | The user's layout of open panels (plans, timelines, calendars), per user and project, plus `viewState` (UI state outside the panel layout, e.g. which projects are expanded in the Project panel's structure tree, and its `metricWidgets`). |
 | **ReportDefinition** | Saved report setup that can be run repeatedly. |
 | **User / Role / Party** | Users, roles per project/plan, and parties (organisations/teams) that approve. A user has an optional `phone` and `picture` (see §2), `preferences` (own UI settings kept across sign-ins, e.g. the projects page's expanded projects) and, while a set-password link is open, `passwordSetup` (hash + expiry; see §2). |
 | **AuditLog** | Immutable log of all changes and approvals. |
@@ -274,7 +274,7 @@ There is one item entity, the **Task**. Its kind follows from its data:
   - its tasks are used in other plans;
   - change requests involving it are open;
   - it has locked baselines, because accepted history is never removed.
-- Otherwise the plan's own data goes with it: tasks and their dependencies, its references to other plans' tasks (with their links), unlocked baselines, its resolved change requests with their approvals, and plan-specific role assignments. Timelines and report definitions drop the plan; the AuditLog keeps a `delete` entry. Open panels of the plan are closed.
+- Otherwise the plan's own data goes with it: tasks and their dependencies, its references to other plans' tasks (with their links), unlocked baselines, its resolved change requests with their approvals, and plan-specific role assignments. Timelines and report definitions drop the plan; the AuditLog keeps a `delete` entry listing the deleted tasks' ids. Open panels of the plan are closed.
 
 ### Internal vs. external items
 
@@ -381,6 +381,9 @@ Each project starts with three definitions (Estimated, Current, Agreed); see `de
 
 - **Workspace with any number of panels**: users can open any number of plans, timelines and calendars side by side. The layout is saved as a Workspace.
 - **Top bar and icons**: the workspace's top bar has the page tabs on the left, the user on the right and, centred between them (on a row of their own below 1700px), menus (Plans, Timelines, WBS, Activity networks, Products; each lists its items and ends with "+ New …") and buttons (Calendar, Approvals, Reports, Project, Members) in `workspace/TopMenu.tsx`. Menus close when an item is chosen, on a click outside and on Esc, so an open menu never covers the panels. Every kind of content has an inline-SVG icon (`components/icons.tsx`, `ContentIcon`) used on the top bar, on Dockview tabs (`IconTab`, written like `DockviewDefaultTab` but naming each close button "Close <title>") and in the structure tree. "+ New plan…" opens `NewPlanDialog` and then the plan's Gantt.
+- **Metrics** (Project panel, below the structure tree; `views/project/metrics/`): widgets `statistics` (tasks, work packages, products), `wbsSize`, `taskSize` and `productSize` (number of work packages / tasks / products over time, `SizeChart`, our own SVG step line). `MetricsArea` has its own `DndContext`: a widget is dragged by its title onto another and takes its place (arrow keys on the title do the same), can be two columns wide, has a period (graphs) and can be removed and added again ("+ Widget").
+  - The layout is `Workspace.viewState.metricWidgets` (per user and project): missing = all widgets, empty = none. Each kind is shown at most once.
+  - The numbers come from `MetricsService.projectMetrics` (`GET /api/projects/:id/metrics`, `project.read`), for the project itself without subprojects; external tasks count in the owner's project only. Nothing is stored for the graphs: the history is computed from the items' `createdAt` and the AuditLog's create and delete entries (`/server/domain/metrics.ts`), so those entries' `details` must keep `taskIds` (plan deletion) and `isWorkPackage` and `createdAt` (`delete_wbs_element`). Work packages deleted before deletions were logged are unknown, and not counted.
 - **Members panel**: roles in the project, opened from the top bar. Project administrators get "+ Member" (`MemberDialog`: a role for an existing user), "+ User" (invite, local mode) and Remove. Role pickers default to EDITOR.
 - **Project structure** (Project panel): a tree starting at the current project; under each project its plans first, then its subprojects (inactive ones hidden with their subtrees). Under the current project, after its plans: its WBSes and activity networks (with their scope), each with Edit, from `WorkspaceActions` (`wbsProjects`, `activityNetworks`, the same lists as the top bar), then Products and its product views (with their filter; Edit opens `ProductViewDialog`; `productViews`, `editProductView`), then its timelines. Edit opens `WBSProjectDialog` (title and description only; the project number is set on creation and in the WBS panel's form) or `ActivityNetworkDialog` in edit mode (`editActivityNetwork`: name, description, Delete; the scope is fixed after creation). Projects, plans, WBSes and activity networks show their description under the row (`Description`, `.pp-tree-desc`, up to three lines). Subprojects expand on demand and the expanded set is saved in the workspace's `viewState`. A subproject's plans open in the current workspace (its Gantt panel is titled with the subproject's name); the workspace subscribes to live changes of all its subprojects. Timelines belong to a project but can show tasks from any project.
 - **Gantt**: hierarchy (WBS) with task IDs and a Predecessors column, dependency arrows, drag to move/resize, move up/down among siblings, indent/outdent (→ / ←), a today line, and a timeline scale (hours, days, weeks, months, quarters, years) with zoom −/+, Ctrl + wheel, Fit and Today. The scale logic is library-neutral in `views/gantt/scale.ts`.
@@ -612,7 +615,7 @@ A project can define **Work Breakdown Structures** to organize work hierarchical
 - Linking a Task to a Work Package requires `plan.edit` on the Task's Plan.
 - Activity Network changes are **not versioned** through baselines and do not create approval workflows. Changes to Activity Networks are purely UI-state.
 - WBS dependencies follow the rules above (no loops). No auto-scheduling.
-- **Gap**: the WBS and activity network services do not check access rights or write the AuditLog yet (routes pass only the user id).
+- **Gap**: the WBS and activity network services do not check access rights yet, and write only the creation and deletion of elements to the AuditLog (routes pass only the user id).
 
 ### Design rationale
 
@@ -625,7 +628,7 @@ A project can define **Work Breakdown Structures** to organize work hierarchical
 
 From the original design, still open:
 
-- Access checks and AuditLog entries in the WBS and activity network services (see the gap above).
+- Access checks and the remaining AuditLog entries in the WBS and activity network services (see the gap above).
 - WBS content in ReportDefinitions (WBS structure in reports and exports).
 - The number of linked tasks per work package in the WBS panel.
 - `ActivityNetwork.viewState` (zoom, pan) exists in the schema and API but the client does not save or restore it.
@@ -653,8 +656,8 @@ New column on `plan_item`:
 
 ### Audit Log
 
-- Written now: linking and unlinking a task (`link_task_to_work_package`, `unlink_task_from_work_package`, in `ItemService`).
-- Planned (see the gap above): `create_wbs_project`, `update_wbs_project`, `delete_wbs_project`, `create_wbs_element`, `update_wbs_element`, `delete_wbs_element` (with the cascade: placements, task links and dependencies removed, work packages lifted), WBS dependency changes, and activity network create/update/delete.
+- Written now: linking and unlinking a task (`link_task_to_work_package`, `unlink_task_from_work_package`, in `ItemService`); creating and deleting elements (`create_wbs_element`, `delete_wbs_element`, in `WBSService`; used by the metrics, see §7).
+- Planned (see the gap above): `create_wbs_project`, `update_wbs_project`, `delete_wbs_project`, `update_wbs_element`, the cascade of a deletion (placements, task links and dependencies removed, work packages lifted), WBS dependency changes, and activity network create/update/delete.
 
 ### MCP Support
 

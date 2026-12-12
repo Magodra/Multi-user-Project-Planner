@@ -16,6 +16,7 @@ import { ancestorIds, withoutInactiveSubtrees } from "../../pages/projectTree";
 import { describeDependencyIssue } from "../gantt/dependencyText";
 import { filterText } from "../products/productText";
 import { PlanDialog } from "./PlanDialog";
+import { MetricsArea } from "./metrics/MetricsArea";
 import { useLive, useProject } from "../../workspace/ProjectContext";
 import { useWorkspaceActions } from "../../workspace/panels";
 
@@ -386,6 +387,8 @@ export function ProjectStructure() {
           }}
         />
       )}
+      <h2>Metrics</h2>
+      <MetricsArea />
     </>
   );
 }

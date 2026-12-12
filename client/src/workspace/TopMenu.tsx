@@ -1,7 +1,8 @@
 /**
  * Top-bar items of the workspace: a button with its content icon, and a
  * drop-down menu (<details>) that closes when an item is chosen, on a click
- * outside it and on Escape, so an open menu never covers the panels.
+ * outside it and on Escape, so an open menu never covers the panels. Panels
+ * use the menu too, without an icon.
  */
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { type ContentKind, ContentIcon } from "../components/icons";
@@ -28,7 +29,7 @@ export function TopMenu({
   label,
   children,
 }: {
-  icon: ContentKind;
+  icon?: ContentKind;
   label: string;
   children: ReactNode;
 }) {
@@ -55,7 +56,7 @@ export function TopMenu({
   return (
     <details ref={ref} className="pp-menu" onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>
-        <ContentIcon kind={icon} />
+        {icon && <ContentIcon kind={icon} />}
         {label}
       </summary>
       <div

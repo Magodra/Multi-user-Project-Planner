@@ -28,6 +28,7 @@ import {
 } from "@dnd-kit/core";
 import {
   type ActivityNetwork,
+  type MetricWidget,
   type ProductView,
   type ProductViewFilter,
   type WBSProject,
@@ -64,6 +65,7 @@ import {
 import { useLive, useProject } from "./ProjectContext";
 import { TopButton, TopMenu } from "./TopMenu";
 import {
+  DEFAULT_METRIC_WIDGETS,
   type PanelKind,
   type PanelParams,
   type PlanDropData,
@@ -282,7 +284,18 @@ export function ProjectWorkspace() {
   const setProjectExpanded = useCallback(
     (projectId: string, expanded: boolean) => {
       const ids = viewStateRef.current.expandedProjectIds.filter((id) => id !== projectId);
-      viewStateRef.current = { expandedProjectIds: expanded ? [...ids, projectId] : ids };
+      viewStateRef.current = {
+        ...viewStateRef.current,
+        expandedProjectIds: expanded ? [...ids, projectId] : ids,
+      };
+      setViewState(viewStateRef.current);
+      saveLayout();
+    },
+    [saveLayout],
+  );
+  const setMetricWidgets = useCallback(
+    (metricWidgets: MetricWidget[]) => {
+      viewStateRef.current = { ...viewStateRef.current, metricWidgets };
       setViewState(viewStateRef.current);
       saveLayout();
     },
@@ -317,6 +330,8 @@ export function ProjectWorkspace() {
       openPanel,
       expandedProjectIds: viewState.expandedProjectIds,
       setProjectExpanded,
+      metricWidgets: viewState.metricWidgets ?? DEFAULT_METRIC_WIDGETS,
+      setMetricWidgets,
       planChanged,
       wbsProjects,
       reloadWBSProjects,
@@ -338,6 +353,7 @@ export function ProjectWorkspace() {
       openPanel,
       viewState,
       setProjectExpanded,
+      setMetricWidgets,
       planChanged,
       wbsProjects,
       reloadWBSProjects,

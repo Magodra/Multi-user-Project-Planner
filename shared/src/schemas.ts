@@ -3,7 +3,7 @@
  * with these, so the contract is defined once.
  */
 import { z } from "zod";
-import { GRANULARITIES, ROLES } from "./types.js";
+import { GRANULARITIES, METRIC_RANGES, METRIC_WIDGET_KINDS, ROLES } from "./types.js";
 import { DEFAULT_PRODUCT_SOURCE, PRODUCT_DIRECTIONS, PRODUCT_TYPES } from "./product.types.js";
 
 const id = z.string().min(1);
@@ -298,8 +298,18 @@ export const updateTimelineInput = z.object({
   entries: z.array(timelineEntrySchema).optional(),
 });
 
+export const metricWidgetSchema = z.object({
+  kind: z.enum(METRIC_WIDGET_KINDS),
+  wide: z.boolean(),
+  range: z.enum(METRIC_RANGES),
+});
+
 export const workspaceViewStateSchema = z.object({
   expandedProjectIds: z.array(id),
+  metricWidgets: z
+    .array(metricWidgetSchema)
+    .refine((w) => new Set(w.map((x) => x.kind)).size === w.length, "Each widget is shown once")
+    .optional(),
 });
 
 export const userPreferencesSchema = z.object({

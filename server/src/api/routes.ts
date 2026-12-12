@@ -179,6 +179,11 @@ export function apiRoutes(s: Services, publicUrl?: string): Router {
       void res.json(await s.audit.list(ctxOf(req), p(req, "id"), q(req, "entityId"))),
   );
 
+  r.get(
+    "/projects/:id/metrics",
+    async (req, res) => void res.json(await s.metrics.projectMetrics(ctxOf(req), p(req, "id"))),
+  );
+
   // Plans
   r.get(
     "/projects/:id/dependency-issues",

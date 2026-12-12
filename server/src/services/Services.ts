@@ -6,6 +6,7 @@ import { ChangeRequestService } from "./ChangeRequestService.js";
 import { EventBus } from "./events.js";
 import { ItemService } from "./ItemService.js";
 import { LinkService } from "./LinkService.js";
+import { MetricsService } from "./MetricsService.js";
 import { PlanService } from "./PlanService.js";
 import { ProjectService } from "./ProjectService.js";
 import { ReportService } from "./reports/ReportService.js";
@@ -35,6 +36,7 @@ export class Services {
   readonly wbs: WBSService;
   readonly activityNetwork: ActivityNetworkService;
   readonly products: ProductService;
+  readonly metrics: MetricsService;
 
   constructor(
     readonly storage: StorageAdapter,
@@ -61,5 +63,6 @@ export class Services {
     this.wbs = new WBSService(storage, this.audit, this.events);
     this.activityNetwork = new ActivityNetworkService(storage, this.events);
     this.products = new ProductService(storage, this.access, this.audit, this.events, this.wbs);
+    this.metrics = new MetricsService(storage, this.access, this.audit);
   }
 }

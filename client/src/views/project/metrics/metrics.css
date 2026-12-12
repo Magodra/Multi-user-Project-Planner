@@ -1,0 +1,164 @@
+/* Metric widgets in the Project panel. */
+.pp-metrics {
+  container-type: inline-size;
+  /* Room for the open + Widget menu when there are no widgets. */
+  min-height: 12rem;
+}
+h2:has(+ .pp-metrics) {
+  margin: 1.2rem 0 0.4rem;
+}
+.pp-widgets {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(19rem, 100%), 1fr));
+  gap: 0.8rem;
+}
+.pp-widget {
+  position: relative;
+  min-width: 0;
+  border: 1px solid var(--pp-border);
+  border-radius: var(--pp-radius);
+  background: var(--pp-surface);
+  padding: 0.5rem 0.7rem;
+}
+/* Two columns, when there are two. */
+@container (min-width: 40rem) {
+  .pp-widget-wide {
+    grid-column: span 2;
+  }
+}
+.pp-widget > header {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.pp-widget h3 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+.pp-widget .pp-widget-handle {
+  width: 100%;
+  padding: 0.2rem 0;
+  border: 0;
+  background: none;
+  font-weight: 600;
+  text-align: left;
+  cursor: grab;
+  touch-action: none;
+}
+.pp-widget-handle span {
+  color: var(--pp-muted);
+}
+.pp-widget select {
+  padding: 0.1rem 0.3rem;
+  font-size: 0.85rem;
+}
+.pp-widget .pp-widget-button {
+  padding: 0.1rem 0.4rem;
+  border-color: transparent;
+  background: none;
+  color: var(--pp-muted);
+}
+.pp-widget .pp-widget-button:hover {
+  border-color: var(--pp-border);
+}
+.pp-widget .pp-widget-button[aria-pressed="true"] {
+  background: var(--pp-toggle-on);
+  color: var(--pp-primary);
+}
+.pp-widget-dragging {
+  z-index: 10;
+  opacity: 0.85;
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.2);
+}
+.pp-widget-dragging .pp-widget-handle {
+  cursor: grabbing;
+}
+/* Where the dragged widget will go. */
+.pp-widget-drop-before::before,
+.pp-widget-drop-after::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  width: 4px;
+  border-radius: 2px;
+  background: var(--pp-primary);
+}
+.pp-widget-drop-before::before {
+  left: calc(-0.4rem - 3px);
+}
+.pp-widget-drop-after::before {
+  right: calc(-0.4rem - 3px);
+}
+
+.pp-stats {
+  margin: 0.6rem 0 0.2rem;
+}
+/* One number per line, with the numbers in a column. */
+.pp-stats > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  max-width: 16rem;
+  padding: 0.3rem 0;
+}
+.pp-stats dt {
+  color: var(--pp-muted);
+}
+.pp-stats dd {
+  margin: 0;
+  font-size: 1.6rem;
+  font-weight: 600;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.pp-size-chart {
+  position: relative;
+}
+.pp-size-chart svg {
+  display: block;
+}
+.pp-chart-grid {
+  stroke: #e6e9ee;
+}
+.pp-chart-cross {
+  stroke: var(--pp-muted);
+}
+.pp-chart-text {
+  fill: var(--pp-muted);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+.pp-chart-line {
+  fill: none;
+  stroke: var(--pp-primary);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.pp-chart-area {
+  fill: var(--pp-primary);
+  opacity: 0.1;
+}
+.pp-chart-dot {
+  fill: var(--pp-primary);
+  stroke: var(--pp-surface);
+  stroke-width: 2;
+}
+.pp-chart-tip {
+  position: absolute;
+  top: 0.6rem;
+  pointer-events: none;
+  white-space: nowrap;
+  background: var(--pp-surface);
+  border: 1px solid var(--pp-border);
+  border-radius: var(--pp-radius);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.12);
+  padding: 0.2rem 0.5rem;
+  font-size: 0.85rem;
+  color: var(--pp-muted);
+}
+.pp-chart-tip b {
+  color: var(--pp-text);
+}

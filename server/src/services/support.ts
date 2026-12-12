@@ -9,8 +9,14 @@ export interface ServiceContext {
   origin: RequestOrigin;
 }
 
+/** The part of a ServiceContext needed for metadata and the AuditLog. */
+export interface Actor {
+  user: Pick<User, "id">;
+  origin: RequestOrigin;
+}
+
 /** Metadata for a new entity (version 0 = create). */
-export function newMeta(ctx: ServiceContext): Versioned {
+export function newMeta(ctx: Actor): Versioned {
   const now = nowIso();
   return {
     id: randomUUID(),

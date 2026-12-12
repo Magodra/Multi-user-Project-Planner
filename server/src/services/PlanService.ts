@@ -247,7 +247,8 @@ export class PlanService {
         entityType: "plan",
         entityId: planId,
         action: "delete",
-        details: { name: plan.name, tasks: tasks.length },
+        // The task ids let metrics count these tasks over time (domain/metrics.ts).
+        details: { name: plan.name, tasks: tasks.length, taskIds: tasks.map((t) => t.id) },
       });
     });
     this.events.emit({

@@ -79,6 +79,15 @@ The structure tree starts at the current project. Under each project you see its
   - change requests involving the plan are open;
   - the plan has locked baselines.
 
+### Metrics
+
+Below the tree, **Metrics** shows numbers of the current project (its subprojects are not included) in widgets:
+
+- **Project statistics**: the number of tasks (including milestones and activities), work packages and products.
+- **WBS size**, **Task size** and **Product size**: graphs of the number of WBS work packages, tasks and products over time. Point at a graph to read the number on a day, and choose the period at the top of the widget.
+
+Arrange the widgets as you like: drag a widget by its title onto another to take its place, **↔** makes it wider or narrower, and **×** removes it. **+ Widget** adds a removed widget again. The layout is your own and is saved for each project.
+
 ## Work breakdown structure (WBS)
 
 Open a WBS from **WBS** in the top bar, or create one with **+ New WBS…**. The WBS panel draws the structure from the top down: the WBS itself on top, then its elements, each with its full code in the upper left corner.

@@ -1769,3 +1769,89 @@ test("add members and invite users from the Members panel", async ({ page }, inf
   await expect(dialog).toHaveCount(0);
   await expect(rows.filter({ hasText: `kim-${stamp}` })).toHaveCount(2);
 });
+
+test("metrics: add, remove, widen and drag widgets in the Project panel", async ({
+  page,
+}, info) => {
+  await signIn(page);
+  const projectName = `Metrics ${info.project.name} ${Date.now()}`;
+  await addProject(page, projectName);
+  await page.getByRole("link", { name: projectName }).click();
+  const metrics = page.getByRole("region", { name: "Metrics", exact: true });
+  const widget = (name: string) => metrics.getByRole("region", { name, exact: true });
+  const stat = (label: string) =>
+    widget("Project statistics").locator(".pp-stats > div", { hasText: label }).locator("dd");
+  const order = () =>
+    metrics.locator(".pp-widget").evaluateAll((els) => els.map((e) => e.ariaLabel));
+  await expect.poll(order).toEqual(["Project statistics", "WBS size", "Task size", "Product size"]);
+  await expect(stat("Tasks")).toHaveText("0");
+  await expect(widget("Task size")).toContainText("No tasks yet.");
+
+  // Changes made elsewhere show up at once.
+  const login = await page.request.post(`${API}/api/auth/login`, {
+    data: { username: "admin", password: PASSWORD },
+  });
+  const headers = { Authorization: `Bearer ${((await login.json()) as { token: string }).token}` };
+  const post = async (path: string, data: object) => {
+    const res = await page.request.post(`${API}/api${path}`, { headers, data });
+    expect(res.ok(), await res.text()).toBe(true);
+    return (await res.json()) as { id: string };
+  };
+  const projectId = /projects\/([^/?]+)/.exec(page.url())![1]!;
+  const plan = await post(`/projects/${projectId}/plans`, { name: "Plan", planType: "internal" });
+  for (const name of ["Dig", "Pour"])
+    await post("/items", {
+      planId: plan.id,
+      name,
+      start: "2026-01-05T00:00:00.000Z",
+      duration: 2,
+      granularity: "days",
+      ownership: "INTERNAL",
+    });
+  await post(`/projects/${projectId}/products`, { title: "Report", productType: "DOCUMENT" });
+  await expect(stat("Tasks")).toHaveText("2");
+  await expect(stat("Products")).toHaveText("1");
+  await expect(stat("Work packages")).toHaveText("0");
+  const graph = widget("Task size").getByRole("group", { name: /^2 tasks today/ });
+  await graph.hover();
+  await expect(widget("Task size").getByRole("status")).toContainText(/\d tasks?/);
+
+  await expect(
+    widget("Product size").getByRole("group", { name: /^1 product today/ }),
+  ).toBeVisible();
+
+  // Widen a widget and change its period, then drag it to the first place and
+  // move it one place on with the keyboard.
+  await metrics.getByRole("button", { name: "Wide Task size", exact: true }).click();
+  await metrics.getByLabel("Period of Task size").selectOption({ label: "Last 30 days" });
+  const handle = (name: string) => metrics.getByRole("button", { name, exact: true });
+  await dragWithMouse(page, handle("Task size"), widget("Project statistics"));
+  await expect.poll(order).toEqual(["Task size", "Project statistics", "WBS size", "Product size"]);
+  const saved = page.waitForResponse(
+    (r) =>
+      r.url().includes("/workspaces") &&
+      /"statistics".*"taskSize".*"wbsSize"/.test(r.request().postData() ?? "") &&
+      r.ok(),
+  );
+  await handle("Task size").press("ArrowRight");
+  await expect.poll(order).toEqual(["Project statistics", "Task size", "WBS size", "Product size"]);
+  await saved;
+
+  // The layout is the same after signing in again.
+  await page.reload();
+  await signIn(page);
+  await page.getByRole("link", { name: projectName }).click();
+  await expect.poll(order).toEqual(["Project statistics", "Task size", "WBS size", "Product size"]);
+  await expect(
+    metrics.getByRole("button", { name: "Wide Task size", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(metrics.getByLabel("Period of Task size")).toHaveValue("month");
+
+  // A removed widget can be added again.
+  await metrics.getByRole("button", { name: "Remove Project statistics", exact: true }).click();
+  await expect.poll(order).toEqual(["Task size", "WBS size", "Product size"]);
+  await metrics.locator("summary", { hasText: "+ Widget" }).click();
+  await metrics.getByRole("button", { name: "Project statistics", exact: true }).click();
+  await expect.poll(order).toEqual(["Task size", "WBS size", "Product size", "Project statistics"]);
+  await expect(metrics.locator("summary")).toHaveCount(0);
+});
