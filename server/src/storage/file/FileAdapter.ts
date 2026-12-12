@@ -59,6 +59,9 @@ const LAYOUT: Record<EntityType, Layout> = {
   activityNetworkLink: { scope: "project", mode: "collection", file: "wbs/networkLinks.json" },
   wbsDependency: { scope: "project", mode: "collection", file: "wbs/dependencies.json" },
   wbsPlacement: { scope: "project", mode: "collection", file: "wbs/placements.json" },
+  product: { scope: "project", mode: "dir", dir: "products/items" },
+  productLink: { scope: "project", mode: "collection", file: "products/links.json" },
+  productView: { scope: "project", mode: "dir", dir: "products/views" },
 };
 
 type Collection = Record<string, Versioned>;

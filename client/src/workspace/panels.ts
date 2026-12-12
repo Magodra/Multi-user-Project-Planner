@@ -1,6 +1,6 @@
 import { createContext, useContext } from "react";
 import { useDroppable } from "@dnd-kit/core";
-import type { ActivityNetwork, WBSProject } from "@planning/shared";
+import type { ActivityNetwork, ProductView, ProductViewFilter, WBSProject } from "@planning/shared";
 
 /** Panel kinds of the Dockview workspace and their parameters. */
 export interface PanelParams {
@@ -15,6 +15,8 @@ export interface PanelParams {
   members: Record<string, never>;
   wbs: { wbsProjectId: string };
   activityNetwork: { networkId: string };
+  /** The project's products: all (viewId null) or those of a saved product view. */
+  products: { viewId: string | null };
 }
 
 export type PanelKind = keyof PanelParams;
@@ -39,6 +41,13 @@ export interface WorkspaceActions {
   editActivityNetwork(network: ActivityNetwork): void;
   /** An activity network was renamed (`name`) or deleted (null): reload the list, retitle or close its panel. */
   activityNetworkChanged(networkId: string, name: string | null): void;
+  /** Saved product views of the workspace's project (top bar, tree, product panels). */
+  productViews: ProductView[];
+  /**
+   * Open the product view dialog: edit `view`, or create one (null), starting
+   * from `filter` (e.g. the filter set in a Products panel).
+   */
+  editProductView(view: ProductView | null, filter?: ProductViewFilter): void;
 }
 
 export const WorkspaceActionsContext = createContext<WorkspaceActions>({
@@ -53,6 +62,8 @@ export const WorkspaceActionsContext = createContext<WorkspaceActions>({
   activityNetworks: [],
   editActivityNetwork: () => undefined,
   activityNetworkChanged: () => undefined,
+  productViews: [],
+  editProductView: () => undefined,
 });
 
 export function useWorkspaceActions(): WorkspaceActions {

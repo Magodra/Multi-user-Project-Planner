@@ -316,7 +316,7 @@ Invitations and set-password links are sent by email. Configure an SMTP server i
 - Characters with a special meaning in a URL must be percent-encoded in the user name and password, e.g. `@` as `%40`.
 - Keep the password in an environment variable (`${SMTP_PASSWORD}`).
 
-**Without `mail`**, nothing is sent and each email, with its link, is written to the server log. The server says so at startup. When an administrator invites someone and the link cannot be emailed, the Users page shows the link so it can be passed on another way. This applies only to users who have not set a password yet. A new link for an existing account is only ever sent by email.
+**Without `mail`**, nothing is sent and each email, with its link, is written to the server log. The server says so at startup. When an administrator invites someone and the link cannot be emailed, the Users page shows the link so it can be passed on another way. This applies only to users who have not set a password yet. For an existing account the link is never shown on the page: it is only in the email, or in the server log when no mail server is configured. Anyone who can read the log can use such a link, so configure `mail` on a server in real use.
 
 **Links in the emails** point to the client:
 
@@ -380,20 +380,23 @@ With LDAP and SSO, users are created on their first sign-in. `roleMapping` gives
 
 ### The Users page
 
-System administrators and project administrators open **Users** from the Projects page.
+System administrators and project administrators open the page with the **Users** tab, next to **Projects** at the top of the Projects page.
 
-- **Invite a user** (local sign-in only): enter a username, display name and email, and optionally a project, plan and role. The user gets an email with a set-password link ([Email](#email)).
+- **+ User** (local sign-in only) invites a user: enter a username and email, and optionally a display name, phone number, picture, and a first project with a plan and role. Choose **Invite**. The user gets an email with a set-password link ([Email](#email)).
   - Project administrators can invite only into projects they administer.
   - System administrators can also invite without a project, and can make the new user a system administrator.
-  - Project administrators can also invite from the workspace's **Members** panel, under **Invite a new user into this project**.
-- **All users** lists everyone with their projects and roles. Use **Search**, or **Only users without projects** to find users who are in no project yet, such as new sign-ups.
+  - Project administrators can also invite from the workspace's **Members** panel, with **+ User**. **+ Member** there adds a user who already has an account.
+  - The dialog warns when the username or email belongs to an existing user. A taken username is refused; with the same email you can choose **Invite anyway**.
+- The page lists everyone with their projects and roles. Use **Search**, or **Only users without projects** to find users who are in no project yet, such as new sign-ups.
   - Add a user to a project, or remove a role, in projects you administer.
   - **INVITED** marks a user who has not set a password yet.
 - **System administrators** can also:
-  - **Edit** a user's display name, email and system-administrator flag. The last system administrator cannot lose the flag.
-  - Click **Send password link** (**Send invitation again** for an invited user) to email a local user a new link, for example after a forgotten password or an expired invitation. Older links stop working.
+  - **Edit** a user's picture, display name, email, phone number and system-administrator flag. The last system administrator cannot lose the flag.
+  - Click **Send password link** (**Send invitation again** for an invited user) to email a local user a link to reset the password, for example after a forgotten password, or a new link after an expired invitation. Older links stop working, and the current password works until the user has chosen a new one. For a user who already has a password this needs an email address; without a mail server the email is written to the server log ([Email](#email)).
 
-With LDAP and single sign-on, users appear here after their first sign-in. The page is then used to add them to projects; there are no invitations or passwords.
+Users edit their own picture, name, email and phone number by clicking their name at the top of a page.
+
+With LDAP and single sign-on, users appear here after their first sign-in, and their name and email are updated from the directory at each sign-in. The page is then used to add them to projects; there are no invitations or passwords.
 
 Every invitation, sign-up, link sent or used, and change to a user is written to the audit log.
 

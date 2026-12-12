@@ -3,7 +3,8 @@ import { Link, useParams } from "react-router-dom";
 import type { Project, ProjectSummary } from "@planning/shared";
 import { api } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
-import { Badge, Empty, ErrorText, Field, useAction } from "../components/ui";
+import { Page } from "../components/PageHeader";
+import { Badge, Empty, ErrorText, useAction } from "../components/ui";
 import { ProjectProvider } from "../workspace/ProjectContext";
 import { ProjectWorkspace } from "../workspace/ProjectWorkspace";
 import { ProjectDialog } from "./ProjectDialog";
@@ -11,7 +12,6 @@ import {
   type ProjectNode,
   ancestorIds,
   buildProjectTree,
-  parentOptions,
   withoutInactiveSubtrees,
 } from "./projectTree";
 
@@ -116,14 +116,12 @@ function useExpandedProjects(onError: (err: unknown) => void) {
 }
 
 export function ProjectsPage() {
-  const { user, signOut } = useAuth();
+  const { user } = useAuth();
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
-  const [name, setName] = useState("");
-  const [projectType, setProjectType] = useState("");
-  const [parentProjectId, setParentProjectId] = useState<string | null>(null);
   const [showInactive, setShowInactive] = useState(false);
-  const [editing, setEditing] = useState<ProjectSummary | null>(null);
-  const { busy, error, run } = useAction();
+  /** The open dialog: a project to edit, or null to create one. */
+  const [dialog, setDialog] = useState<{ project: ProjectSummary | null } | null>(null);
+  const { error, run } = useAction();
   const [saveError, setSaveError] = useState<string | null>(null);
   const onSaveError = useCallback(
     (err: unknown) => setSaveError(err instanceof Error ? err.message : String(err)),
@@ -139,114 +137,54 @@ export function ProjectsPage() {
   const inactiveCount = all.length - all.filter((p) => p.active).length;
 
   return (
-    <main className="pp-page">
-      <header className="pp-page-header">
-        <h1>Projects</h1>
-        <span className="pp-spacer" />
-        {(user?.isSystemAdmin || all.some((p) => p.canEdit)) && <Link to="/users">Users</Link>}
-        <span>{user?.displayName}</span>
-        <button type="button" onClick={() => void signOut()}>
-          Sign out
-        </button>
-      </header>
+    <Page current="projects" showUsers={user?.isSystemAdmin || all.some((p) => p.canEdit)}>
       <ErrorText error={error ?? saveError} />
-      {inactiveCount > 0 && (
-        <label className="pp-check">
-          <input
-            type="checkbox"
-            id="show-inactive-projects"
-            name="showInactive"
-            checked={showInactive}
-            onChange={(e) => setShowInactive(e.target.checked)}
-          />
-          Show inactive projects ({inactiveCount})
-        </label>
-      )}
+      <div className="pp-toolbar">
+        <button type="button" className="pp-primary" onClick={() => setDialog({ project: null })}>
+          + Project
+        </button>
+        {inactiveCount > 0 && (
+          <label className="pp-check">
+            <input
+              type="checkbox"
+              id="show-inactive-projects"
+              name="showInactive"
+              checked={showInactive}
+              onChange={(e) => setShowInactive(e.target.checked)}
+            />
+            Show inactive projects ({inactiveCount})
+          </label>
+        )}
+      </div>
       {projects?.length === 0 && (
         <Empty>
           {user?.isSystemAdmin
             ? "No projects yet."
-            : "No projects yet. Create one below, or ask an administrator to add you to a project."}
+            : "No projects yet. Create one with + Project, or ask an administrator to add you to a project."}
         </Empty>
       )}
       <ProjectTree
         nodes={buildProjectTree(shown)}
         expanded={expanded}
         onToggle={toggle}
-        onEdit={setEditing}
+        onEdit={(project) => setDialog({ project })}
       />
-      <form
-        className="pp-row"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void run(async () => {
-            const created = await api.projects.create({
-              name,
-              projectType,
-              parentProjectId,
-              description: "",
-            });
-            setName("");
-            setProjectType("");
-            const list = await api.projects.list();
-            setProjects(list);
-            reveal(list, created.id);
-          });
-        }}
-      >
-        <Field label="Name">
-          <input
-            id="new-project-name"
-            name="projectName"
-            placeholder="New project name"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-          />
-        </Field>
-        <Field label="Project type">
-          <input
-            id="new-project-type"
-            name="projectType"
-            value={projectType}
-            onChange={(e) => setProjectType(e.target.value)}
-          />
-        </Field>
-        <Field label="Parent project">
-          <select
-            id="new-project-parent"
-            name="parentProjectId"
-            aria-label="Parent project"
-            value={parentProjectId ?? ""}
-            onChange={(e) => setParentProjectId(e.target.value || null)}
-          >
-            <option value="">(none — top level)</option>
-            {parentOptions(all).map((o) => (
-              <option key={o.id} value={o.id}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <button type="submit" className="pp-primary" disabled={!name || busy}>
-          Create project
-        </button>
-      </form>
-      {editing && (
+      {dialog && (
         <ProjectDialog
-          project={editing}
+          project={dialog.project}
           projects={all}
-          onClose={() => setEditing(null)}
-          onSaved={() => {
-            setEditing(null);
+          onClose={() => setDialog(null)}
+          onSaved={(saved) => {
+            setDialog(null);
             void run(async () => {
               const list = await api.projects.list();
               setProjects(list);
-              reveal(list, editing.id);
+              reveal(list, saved.id);
             });
           }}
         />
       )}
-    </main>
+    </Page>
   );
 }
 

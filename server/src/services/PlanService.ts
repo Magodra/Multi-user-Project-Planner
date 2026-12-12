@@ -27,6 +27,7 @@ import type { AuditService } from "./AuditService.js";
 import type { EventBus } from "./events.js";
 import { findTrackBaseline, getDefinition } from "./lookups.js";
 import { childCount } from "./workflow.js";
+import { removeProductLinks } from "./ProductService.js";
 import { type ServiceContext, mustGet, newMeta, touch } from "./support.js";
 
 export class PlanService {
@@ -223,6 +224,7 @@ export class PlanService {
         await tx.delete("changeRequest", cr.id, cr.version);
       }
       for (const b of baselines) await tx.delete("baseline", b.id, b.version);
+      await removeProductLinks(tx, { taskIds });
       for (const t of tasks) await tx.delete("task", t.id, t.version);
       for (const a of await tx.query("roleAssignment", { projectId, planId }))
         await tx.delete("roleAssignment", a.id, a.version);

@@ -26,9 +26,10 @@ import {
   type DragMoveEvent,
   type DragStartEvent,
 } from "@dnd-kit/core";
-import { Link } from "react-router-dom";
 import {
   type ActivityNetwork,
+  type ProductView,
+  type ProductViewFilter,
   type WBSProject,
   type WorkspaceViewState,
   addCalendarUnits,
@@ -37,6 +38,7 @@ import {
 } from "@planning/shared";
 import { api } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
+import { PageHeader } from "../components/PageHeader";
 import { type ContentKind, ContentIcon } from "../components/icons";
 import { ErrorText } from "../components/ui";
 import { ApprovalInbox } from "../views/approvals/ApprovalInbox";
@@ -48,6 +50,8 @@ import { MembersView } from "../views/project/MembersView";
 import { NewPlanDialog } from "../views/project/NewPlanDialog";
 import { ProjectView } from "../views/project/ProjectView";
 import { ReportsView } from "../views/reports/ReportsView";
+import { ProductViewDialog } from "../views/products/ProductViewDialog";
+import { ProductsView } from "../views/products/ProductsView";
 import { ActivityNetworkDialog } from "../views/wbs/ActivityNetworkDialog";
 import { ActivityNetworkPanel } from "../views/wbs/ActivityNetworkPanel";
 import { WBSProjectDialog } from "../views/wbs/WBSProjectDialog";
@@ -86,6 +90,7 @@ const components: Record<PanelKind, FunctionComponent<IDockviewPanelProps>> = {
   activityNetwork: (p: Props<"activityNetwork">) => (
     <ActivityNetworkPanel networkId={p.params.networkId} />
   ),
+  products: (p: Props<"products">) => <ProductsView viewId={p.params.viewId ?? null} />,
 };
 
 /** The icon shown on each panel kind's tab (none for baselines). */
@@ -102,13 +107,21 @@ const TAB_ICONS: Partial<Record<PanelKind, ContentKind>> = {
   activityNetwork: "activityNetwork",
 };
 
+/** A Products panel's tab icon: the product view icon for a saved view. */
+const tabIconOf = (component: PanelKind, params: unknown): ContentKind | undefined =>
+  component === "products"
+    ? (params as PanelParams["products"] | undefined)?.viewId
+      ? "productView"
+      : "products"
+    : TAB_ICONS[component];
+
 /**
  * A tab like Dockview's default one (title, close button, middle-click closes)
  * with the content's icon in front. Written out rather than wrapping
  * DockviewDefaultTab, whose close buttons are all named "Close tab": here each
  * is named after its panel, as in Dockview's plain tabs.
  */
-function IconTab({ api }: IDockviewPanelHeaderProps) {
+function IconTab({ api, params }: IDockviewPanelHeaderProps) {
   const [title, setTitle] = useState(api.title ?? "");
   useEffect(() => {
     setTitle(api.title ?? "");
@@ -116,7 +129,7 @@ function IconTab({ api }: IDockviewPanelHeaderProps) {
     return () => sub.dispose();
   }, [api]);
   const middleDown = useRef(false);
-  const kind = TAB_ICONS[api.component as PanelKind];
+  const kind = tabIconOf(api.component as PanelKind, params);
   return (
     <div
       className="dv-default-tab pp-tab"
@@ -169,8 +182,21 @@ const pointerOf = (e: DragMoveEvent | DragEndEvent) => {
 };
 
 export function ProjectWorkspace() {
-  const { project, plans, reloadPlans } = useProject();
-  const { user, signOut } = useAuth();
+  const { project, plans, reloadPlans, reloadUsers } = useProject();
+  const { user } = useAuth();
+  // The Users tab, as on the projects page: for administrators of any project.
+  const [administersProject, setAdministersProject] = useState(false);
+  useEffect(() => {
+    let current = true;
+    api.projects.list().then(
+      (all) => current && setAdministersProject(all.some((p) => p.canEdit)),
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
+  }, []);
+  const managesUsers = user?.isSystemAdmin || administersProject;
   const dockRef = useRef<DockviewApi | null>(null);
   const workspaceRef = useRef<{ id: string; version: number } | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -204,6 +230,16 @@ export function ProjectWorkspace() {
     () => [...(networks ?? [])].sort((a, b) => a.name.localeCompare(b.name)),
     [networks],
   );
+  const { data: views, reload: reloadProductViews } = useLive(
+    () => api.products.views(project.id),
+    (c) => c.entityType === "productView",
+    [project.id],
+  );
+  const productViews = useMemo(() => views ?? [], [views]);
+  /** The product view dialog: undefined = closed; view null = new view (from `filter`). */
+  const [viewDialog, setViewDialog] = useState<
+    { view: ProductView | null; filter?: ProductViewFilter } | undefined
+  >(undefined);
   const [creatingPlan, setCreatingPlan] = useState(false);
   /** The activity network dialog: undefined = closed, null = new network. */
   const [networkDialog, setNetworkDialog] = useState<ActivityNetwork | null | undefined>(undefined);
@@ -294,6 +330,9 @@ export function ProjectWorkspace() {
         if (name === null) panel?.api.close();
         else panel?.api.setTitle(name);
       },
+      productViews,
+      editProductView: (view: ProductView | null, filter?: ProductViewFilter) =>
+        setViewDialog({ view, ...(filter ? { filter } : {}) }),
     }),
     [
       openPanel,
@@ -305,6 +344,7 @@ export function ProjectWorkspace() {
       wbsSaved,
       activityNetworks,
       reloadNetworks,
+      productViews,
     ],
   );
 
@@ -417,91 +457,109 @@ export function ProjectWorkspace() {
   return (
     <WorkspaceActionsContext.Provider value={actions}>
       <div className="pp-workspace">
-        <nav className="pp-topbar">
-          <Link to="/" className="pp-brand">
-            Planner
-          </Link>
-          <span className="pp-project-name">{project.name}</span>
-          <TopMenu icon="plan" label="Plans">
-            {plans.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => openPanel("gantt", { planId: p.id }, p.name)}
-              >
-                {p.name}
+        <PageHeader
+          current="project"
+          showUsers={managesUsers}
+          projectName={project.name}
+          onProfileSaved={() => void reloadUsers()}
+        >
+          <nav className="pp-topbar-menu" aria-label="Panels">
+            <TopMenu icon="plan" label="Plans">
+              {plans.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => openPanel("gantt", { planId: p.id }, p.name)}
+                >
+                  {p.name}
+                </button>
+              ))}
+              <button type="button" onClick={() => setCreatingPlan(true)}>
+                + New plan…
               </button>
-            ))}
-            <button type="button" onClick={() => setCreatingPlan(true)}>
-              + New plan…
-            </button>
-          </TopMenu>
-          <TopMenu icon="timeline" label="Timelines">
-            {timelines?.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => openPanel("timeline", { timelineId: t.id }, t.name)}
-              >
-                {t.name}
+            </TopMenu>
+            <TopMenu icon="timeline" label="Timelines">
+              {timelines?.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => openPanel("timeline", { timelineId: t.id }, t.name)}
+                >
+                  {t.name}
+                </button>
+              ))}
+              <button type="button" onClick={() => void createTimeline()}>
+                + New timeline
               </button>
-            ))}
-            <button type="button" onClick={() => void createTimeline()}>
-              + New timeline
-            </button>
-          </TopMenu>
-          <TopMenu icon="wbs" label="WBS">
-            {wbsProjects.map((w) => (
-              <button
-                key={w.id}
-                type="button"
-                onClick={() => openPanel("wbs", { wbsProjectId: w.id }, w.name)}
-              >
-                {w.projectNumber} {w.name}
+            </TopMenu>
+            <TopMenu icon="wbs" label="WBS">
+              {wbsProjects.map((w) => (
+                <button
+                  key={w.id}
+                  type="button"
+                  onClick={() => openPanel("wbs", { wbsProjectId: w.id }, w.name)}
+                >
+                  {w.projectNumber} {w.name}
+                </button>
+              ))}
+              <button type="button" onClick={() => setWbsDialog(null)}>
+                + New WBS…
               </button>
-            ))}
-            <button type="button" onClick={() => setWbsDialog(null)}>
-              + New WBS…
-            </button>
-          </TopMenu>
-          <TopMenu icon="activityNetwork" label="Activity networks">
-            {activityNetworks.map((n) => (
-              <button
-                key={n.id}
-                type="button"
-                onClick={() => openPanel("activityNetwork", { networkId: n.id }, n.name)}
-              >
-                {n.name}
+            </TopMenu>
+            <TopMenu icon="activityNetwork" label="Activity networks">
+              {activityNetworks.map((n) => (
+                <button
+                  key={n.id}
+                  type="button"
+                  onClick={() => openPanel("activityNetwork", { networkId: n.id }, n.name)}
+                >
+                  {n.name}
+                </button>
+              ))}
+              <button type="button" onClick={() => setNetworkDialog(null)}>
+                + New activity network…
               </button>
-            ))}
-            <button type="button" onClick={() => setNetworkDialog(null)}>
-              + New activity network…
-            </button>
-          </TopMenu>
-          <TopButton
-            icon="calendar"
-            onClick={() => openPanel("calendar", { planIds: [] }, "Calendar")}
-          >
-            Calendar
-          </TopButton>
-          <TopButton icon="approvals" onClick={() => openPanel("approvals", {}, "Approvals")}>
-            Approvals{pending?.length ? <span className="pp-count">{pending.length}</span> : null}
-          </TopButton>
-          <TopButton icon="report" onClick={() => openPanel("reports", {}, "Reports")}>
-            Reports
-          </TopButton>
-          <TopButton icon="project" onClick={() => openPanel("project", {}, "Project")}>
-            Project
-          </TopButton>
-          <TopButton icon="members" onClick={() => openPanel("members", {}, "Members")}>
-            Members
-          </TopButton>
-          <span className="pp-spacer" />
-          <span className="pp-user">{user?.displayName}</span>
-          <button type="button" onClick={() => void signOut()}>
-            Sign out
-          </button>
-        </nav>
+            </TopMenu>
+            <TopMenu icon="products" label="Products">
+              <button
+                type="button"
+                onClick={() => openPanel("products", { viewId: null }, "Products")}
+              >
+                All products
+              </button>
+              {productViews.map((v) => (
+                <button
+                  key={v.id}
+                  type="button"
+                  onClick={() => openPanel("products", { viewId: v.id }, v.name)}
+                >
+                  {v.name}
+                </button>
+              ))}
+              <button type="button" onClick={() => setViewDialog({ view: null })}>
+                + New product view…
+              </button>
+            </TopMenu>
+            <TopButton
+              icon="calendar"
+              onClick={() => openPanel("calendar", { planIds: [] }, "Calendar")}
+            >
+              Calendar
+            </TopButton>
+            <TopButton icon="approvals" onClick={() => openPanel("approvals", {}, "Approvals")}>
+              Approvals{pending?.length ? <span className="pp-count">{pending.length}</span> : null}
+            </TopButton>
+            <TopButton icon="report" onClick={() => openPanel("reports", {}, "Reports")}>
+              Reports
+            </TopButton>
+            <TopButton icon="project" onClick={() => openPanel("project", {}, "Project")}>
+              Project
+            </TopButton>
+            <TopButton icon="members" onClick={() => openPanel("members", {}, "Members")}>
+              Members
+            </TopButton>
+          </nav>
+        </PageHeader>
         <ErrorText error={error} />
         <DndContext
           sensors={sensors}
@@ -549,6 +607,25 @@ export function ProjectWorkspace() {
               void reloadNetworks();
               openPanel("activityNetwork", { networkId: saved.id }, saved.name);
             }
+          }}
+        />
+      )}
+      {viewDialog !== undefined && (
+        <ProductViewDialog
+          projectId={project.id}
+          view={viewDialog.view}
+          {...(viewDialog.filter ? { initialFilter: viewDialog.filter } : {})}
+          onClose={() => setViewDialog(undefined)}
+          onChanged={(saved) => {
+            const before = viewDialog.view;
+            setViewDialog(undefined);
+            void reloadProductViews();
+            const panel = before
+              ? dockRef.current?.getPanel(`products:${JSON.stringify({ viewId: before.id })}`)
+              : undefined;
+            if (before && saved === null) panel?.api.close();
+            else if (before && saved) panel?.api.setTitle(saved.name);
+            else if (saved) openPanel("products", { viewId: saved.id }, saved.name);
           }}
         />
       )}

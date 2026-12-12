@@ -28,6 +28,9 @@ import type {
   ActivityNetworkLink,
   WBSDependency,
   WBSPlacement,
+  Product,
+  ProductLink,
+  ProductView,
 } from "@planning/shared";
 import { ValidationError } from "../domain/errors.js";
 
@@ -57,6 +60,9 @@ export interface EntityMap {
   activityNetworkLink: ActivityNetworkLink;
   wbsDependency: WBSDependency;
   wbsPlacement: WBSPlacement;
+  product: Product;
+  productLink: ProductLink;
+  productView: ProductView;
 }
 
 export type EntityType = keyof EntityMap;
@@ -94,6 +100,9 @@ export const QUERYABLE_FIELDS: { [K in EntityType]: readonly (keyof EntityMap[K]
   activityNetworkLink: ["activityNetworkId", "fromWorkPackageId", "toWorkPackageId"],
   wbsDependency: ["projectId", "wbsProjectId", "fromElementId", "toElementId"],
   wbsPlacement: ["projectId", "wbsProjectId", "elementId", "parentId"],
+  product: ["projectId"],
+  productLink: ["projectId", "productId", "wbsElementId", "taskId"],
+  productView: ["projectId"],
 };
 
 export const ENTITY_TYPES = Object.keys(QUERYABLE_FIELDS) as EntityType[];

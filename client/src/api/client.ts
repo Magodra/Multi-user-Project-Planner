@@ -77,6 +77,16 @@ import type {
   UpdateActivityNetworkInput,
   CreateWBSDependencyInput,
   UpdateWBSDependencyInput,
+  Product,
+  ProductLink,
+  ProductOverview,
+  ProductView,
+  CreateProductInput,
+  UpdateProductInput,
+  CreateProductLinkInput,
+  UpdateProductLinkInput,
+  CreateProductViewInput,
+  UpdateProductViewInput,
   UUID,
 } from "@planning/shared";
 import { apiUrl, configError } from "../config";
@@ -345,5 +355,30 @@ export const api = {
     update: (id: UUID, input: UpdateActivityNetworkInput) =>
       put<ActivityNetwork>(`/api/activity-networks/${enc(id)}`, input),
     delete: (id: UUID) => del(`/api/activity-networks/${enc(id)}`),
+  },
+  products: {
+    list: (projectId: UUID) => get<Product[]>(`/api/projects/${enc(projectId)}/products`),
+    /** Each product with a line per configuration identifier, its producers, users and dates. */
+    overview: (projectId: UUID) =>
+      get<ProductOverview[]>(`/api/projects/${enc(projectId)}/product-overview`),
+    create: (projectId: UUID, input: CreateProductInput) =>
+      post<Product>(`/api/projects/${enc(projectId)}/products`, input),
+    update: (id: UUID, input: UpdateProductInput) =>
+      put<Product>(`/api/products/${enc(id)}`, input),
+    delete: (id: UUID) => del(`/api/products/${enc(id)}`),
+    linksOfTask: (taskId: UUID) => get<ProductLink[]>(`/api/items/${enc(taskId)}/products`),
+    linksOfElement: (elementId: UUID) =>
+      get<ProductLink[]>(`/api/wbs-elements/${enc(elementId)}/products`),
+    addLink: (productId: UUID, input: CreateProductLinkInput) =>
+      post<ProductLink>(`/api/products/${enc(productId)}/links`, input),
+    updateLink: (id: UUID, input: UpdateProductLinkInput) =>
+      put<ProductLink>(`/api/product-links/${enc(id)}`, input),
+    removeLink: (id: UUID) => del(`/api/product-links/${enc(id)}`),
+    views: (projectId: UUID) => get<ProductView[]>(`/api/projects/${enc(projectId)}/product-views`),
+    createView: (projectId: UUID, input: CreateProductViewInput) =>
+      post<ProductView>(`/api/projects/${enc(projectId)}/product-views`, input),
+    updateView: (id: UUID, input: UpdateProductViewInput) =>
+      put<ProductView>(`/api/product-views/${enc(id)}`, input),
+    deleteView: (id: UUID) => del(`/api/product-views/${enc(id)}`),
   },
 };

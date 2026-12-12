@@ -119,6 +119,17 @@ export function describeAuditEntry(
             ? "Dependency changed"
             : "Dependency added",
       );
+    case "productLink": {
+      const product = `'${String(details.productTitle ?? "product")}'${details.configuration ? ` ${String(details.configuration)}` : ""}`;
+      const role = details.direction === "OUTPUT" ? "output" : "input";
+      return plain(
+        action === "delete"
+          ? `Product ${role} removed: ${product}`
+          : action === "update"
+            ? `Product ${role} changed: ${product}`
+            : `Product ${role} added: ${product}`,
+      );
+    }
     default:
       return plain(`${capitalize(entry.entityType)}: ${action}`);
   }

@@ -28,12 +28,14 @@ With local passwords:
 
 - **Invited** by an administrator: you get an email with a link. Open it, choose a password and you are signed in. The email also tells you your username.
 - **Create an account**: if the sign-in page offers it, enter a username, display name and email. You get an email with a link to set your password. A new account is in no project yet: create one, or ask an administrator to add you.
-- **Forgotten password or expired link**: ask a system administrator to send you a new link. A link works once, for a limited time (72 hours unless your administrator changed it).
+- **Forgotten password or expired link**: ask a system administrator to send you a new link by email. Open it and choose a new password. A link works once, for a limited time (72 hours unless your administrator changed it).
+
+**Your profile:** click your name at the top of the Projects page, the Users page or a project to change your picture, display name, email and phone number. Everyone who can sign in can see them. With LDAP or single sign-on, your name and email are updated from there each time you sign in.
 
 The Projects page lists your projects as a tree:
 
 - **Expand and collapse** a project with ▸ / ▾ to show or hide its subprojects. The tree remembers what you expanded, also after you sign in again. Projects start collapsed.
-- **Create a project** with the form below the tree. Choose a parent project to create a subproject.
+- **Create a project** with **+ Project** at the top. It becomes a top-level project unless you choose a parent project.
 - **Edit** a project to change its name, type, description, parent or active flag.
 - **Inactive projects** are hidden, together with their subprojects, unless **Show inactive projects** is checked. Deactivating a project changes nothing else: its data stays and it can still be used.
 
@@ -51,23 +53,25 @@ The top bar opens panels. Each kind of panel has its own icon, shown on the top-
 | Timelines         | An existing timeline, or **+ New timeline**                                |
 | WBS               | A work breakdown structure, or **+ New WBS…**                              |
 | Activity networks | An activity network of work packages, or **+ New activity network…**       |
+| Products          | **All products**, a saved product view, or **+ New product view…**         |
 | Calendar          | A calendar of the plans' tasks                                             |
 | Approvals         | Your approval inbox; the number shows how many requests wait for you       |
 | Reports           | Saved report definitions                                                   |
-| Project           | The project structure: plans, WBS, timelines and subprojects               |
-| Members           | Who has which role in the project; assigning roles and inviting users      |
+| Project           | The project structure: plans, WBS, products, timelines and subprojects     |
+| Members           | Who has which role in the project; adding members and inviting users       |
 
 **+ New plan…** creates the plan in the current project and opens its Gantt chart. The person who creates a plan becomes its owner.
 
-**Planner** in the top bar goes back to the Projects page.
+The tabs at the left of the top bar show the open project. **Projects** goes back to the Projects page, and **Users** (for administrators) to the Users page.
 
 ## The Project panel
 
-The structure tree starts at the current project. Under each project you see its plans, then (for the current project) its WBSes and activity networks, then its timelines, then its subprojects. Click a WBS or an activity network to open it; an activity network shows which WBS's codes it uses. Projects, plans, WBSes and activity networks show their description under their name.
+The structure tree starts at the current project. Under each project you see its plans, then (for the current project) its WBSes, activity networks, **Products** and product views, then its timelines, then its subprojects. Click a WBS, an activity network, Products or a product view to open it; an activity network shows which WBS's codes it uses, a product view its filter. Projects, plans, WBSes, activity networks and product views show their description under their name.
 
-**Edit** on a row changes it in a dialog: a plan's name, type and description; a WBS's title and description (its project number is changed in the WBS panel, by clicking the WBS itself); an activity network's name and description, or **Delete activity network**, which keeps the work packages and dependencies. Expand a subproject to see its plans.
+**Edit** on a row changes it in a dialog: a plan's name, type and description; a WBS's title and description (its project number is changed in the WBS panel, by clicking the WBS itself); an activity network's name and description, or **Delete activity network**, which keeps the work packages and dependencies; a product view's name, description and filter, or **Delete product view**, which keeps the products. Expand a subproject to see its plans.
 
 - Click a plan or timeline to open it, also when it belongs to a subproject. A subproject's panels are titled with the subproject's name.
+- **+ Project** at the top creates a subproject of the current project; choose another parent in the dialog to place it elsewhere. The button is shown to the project's administrators.
 - Click a subproject's name to switch to that project's own workspace.
 - **⚠ n** next to a plan or project means it has dependency problems (see [Dependencies](#dependencies)). Hover it to see the list.
 - **Edit** next to a plan changes its name, type and description, or deletes it. Deleting is permanent and asks for confirmation. It is refused while:
@@ -98,6 +102,7 @@ A project can have several WBSes, each arranging the same work in its own way: o
 - **Link a task** to a work package by dragging it from a plan's Task List onto the work package in the graph.
 - **Click the WBS itself** (the top box) to edit its title, number and description in the same form, then **Save**. There you also find **+ Work package** and **+ Summary** (top level) and **Delete WBS…**, which deletes the WBS with its summary elements; the work packages stay in the other WBSes.
 - A summary element's form has **+ Work package** and **+ Summary** too: they add a sub-element to it.
+- **Input products** and **Output products** in an element's form list the products it uses and produces (see [Products](#products)). Pick a product and, optionally, one of its configuration identifiers, then **Add input** or **Add output**; change the configuration in the list, or × to remove it.
 - The arrow buttons at the top of an element's form move it: **↑** / **↓** one place among its siblings, **←** one level up (right after its parent), **→** under the summary element above it. A button is greyed out where the move is not possible.
 
 ### Dependencies between WBS elements
@@ -119,9 +124,40 @@ An **activity network** (top bar: **Activity networks**) shows the project's wor
 - **Click an element** to edit it, and its dependencies, in the same form as in the WBS.
 - It stays up to date: elements and dependencies added or removed in the WBS, also by other users, appear at once.
 
+## Products
+
+**Products** are what the project's work uses and produces: documents, products, parts, software and drawings. A product has a title, a type, a description and a **source**: where it comes from. The source is "Project" unless you give another one, such as "GFI" for government-furnished items or a supplier's name.
+
+A product has any number of **configuration identifiers**: its revisions, versions or baselines, such as "Rev A", "1.2.0" or "PDR baseline". Each identifier is used once per product.
+
+Everyone in the project sees its products. Anyone who edits the project's plans (for the whole project or one plan) can add, change and delete products and product views, and link them to WBS elements; linking a task needs the right to edit the task's plan.
+
+- Open **Products → All products** in the top bar, or **Products** in the Project panel. **+ Product** adds one; click a product's title or **Edit** to change it, add or remove configuration identifiers, or delete it. A removed configuration identifier is no longer used by the tasks and WBS elements linked to it: they keep the product without an identifier.
+- **WBS elements and tasks use products as inputs and produce them as outputs**, optionally of one configuration identifier. Set this in the WBS panel's element form, or in the task dialog's **Products** section (own tasks). A task can use the products of its own project.
+- Under each product, one line per configuration identifier shows:
+  - **Configuration**: the identifier with its description.
+  - **Created**: the end date of the task that produces it (the last day of the task; a milestone's date).
+  - **⚠ n tasks** when several tasks produce the same configuration identifier: usually a mistake. The creation date then spans the first to the last of their end dates.
+  - **Output of** and **Input to**: the tasks (plan, task ID and name) and WBS elements (code and title) producing and using it. Click one to open its plan or WBS; hover it for the task's end date or the element's code in each WBS.
+
+  Links without a configuration identifier are listed on a last line, **No configuration**. **Configurations** in the toolbar hides these lines, to see only the products, and shows them again.
+
+- Filter by **Types** and **Sources** (nothing checked: all), or search titles, descriptions, identifiers and their descriptions.
+
+### Product views
+
+A **product view** is a saved filter with a name, such as "GFI documents": only documents from the source GFI. Product views are listed under **Products** in the top bar and in the Project panel, with their own icon.
+
+- Create one with **Products → + New product view…**, or set the filter in the Products panel and click **Save as view…**.
+- In a product view's panel, change the filter and click **Save filter** to keep it (**Reset filter** goes back), or **Edit view…** to rename the view, change its description or delete it.
+
 ## The Members panel
 
-**Members** in the top bar lists who has which role in the project. Project administrators can give users a role for the whole project or for one plan (**User**, **Plan**, **Role**, then **Assign**), remove a role, and, with local passwords, invite a new user into the project.
+**Members** in the top bar lists who has which role in the project. Project administrators can:
+
+- **+ Member**: give a user who already has an account a role for the whole project or for one plan.
+- **+ User** (with local passwords): invite a new user into the project by email. You get a warning if the username or email belongs to an existing user.
+- **Remove** a role.
 
 ## Gantt chart
 
@@ -270,4 +306,4 @@ What you can do depends on your role in the project or plan:
 
 A role can be given for the whole project or for one plan. Your administrator can also give roles through your directory groups.
 
-Project administrators add people on the **Users** page (link on the Projects page) or in the **Members** panel. With local passwords they can also invite new users there by email. See [Server administration](admin-guide.md#the-users-page).
+Project administrators add people on the **Users** page (the tab next to **Projects**) or in the **Members** panel. With local passwords they can also invite new users there by email. See [Server administration](admin-guide.md#the-users-page).

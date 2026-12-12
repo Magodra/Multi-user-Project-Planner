@@ -157,4 +157,15 @@ export const TABLES: Record<EntityType, TableSpec> = {
       s("toElementId", "to_element_id"),
     ],
   },
+  product: { table: "product", columns: [projectId] },
+  productLink: {
+    table: "product_link",
+    columns: [
+      projectId,
+      s("productId", "product_id"),
+      s("wbsElementId", "wbs_element_id"),
+      s("taskId", "task_id"),
+    ],
+  },
+  productView: { table: "product_view", columns: [projectId] },
 };

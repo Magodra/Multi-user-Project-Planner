@@ -13,6 +13,7 @@ import type {
   WBSProject,
 } from "@planning/shared";
 import { Field } from "../../components/ui";
+import { ProductLinksSection } from "../products/ProductLinksSection";
 import { childrenOf } from "./wbsGraph";
 
 const CODE_PATTERN = /^[A-Za-z0-9._-]+$/;
@@ -224,6 +225,12 @@ export function WBSElementForm({
         <h4>Outgoing dependencies (successors)</h4>
         {rows(outgoing, (d) => d.toElementId)}
       </section>
+      <ProductLinksSection
+        key={element.id}
+        projectId={element.projectId}
+        target={{ wbsElementId: element.id }}
+        disabled={busy}
+      />
       <div className="pp-row pp-wbs-actions">
         {onAddChild && !element.isWorkPackage && (
           <AddButtons busy={busy} onAdd={onAddChild} under={element.title} />

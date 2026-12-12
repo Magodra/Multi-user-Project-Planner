@@ -180,4 +180,6 @@ export interface WBSDeleteCascadeInfo {
   removedLinks: number;
   /** Work packages below a deleted summary element, now standalone at the top level of its WBS. */
   liftedWorkPackages?: number;
+  /** Uses of products by the deleted elements (product links), removed with them. */
+  removedProductLinks?: number;
 }

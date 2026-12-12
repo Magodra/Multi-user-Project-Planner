@@ -301,6 +301,10 @@ export interface User extends Versioned {
   username: string;
   displayName: string;
   email: string;
+  /** Free text. Missing on users stored before it existed. */
+  phone?: string;
+  /** Profile picture as a small data URL (see `userPictureSchema`); null or missing = none. */
+  picture?: string | null;
   authSource: "local" | "sso" | "ldap";
   /** scrypt hash; only for local users. Never sent to clients. */
   passwordHash: string | null;

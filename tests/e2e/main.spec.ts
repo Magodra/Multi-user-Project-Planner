@@ -79,13 +79,23 @@ async function dragWithMouse(page: Page, from: Locator, to: Locator) {
   await page.mouse.up();
 }
 
+/** Create a project on the Projects page. */
+async function addProject(page: Page, name: string, parent?: string) {
+  await page.getByRole("button", { name: "+ Project", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Name", { exact: true }).fill(name);
+  if (parent)
+    await dialog.getByLabel("Parent project", { exact: true }).selectOption({ label: parent });
+  await dialog.getByRole("button", { name: "Create project", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+}
+
 test("plan, accept and approve through the UI", async ({ page }, info) => {
   const projectName = `E2E ${info.project.name} ${Date.now()}`;
   await signIn(page);
 
   // Project + plan
-  await page.getByPlaceholder("New project name").fill(projectName);
-  await page.getByRole("button", { name: "Create project", exact: true }).click();
+  await addProject(page, projectName);
   await page.getByRole("link", { name: projectName }).click();
   await expect(page.locator(".pp-project-name")).toHaveText(projectName);
   await addPlan(page, "Contract plan");
@@ -118,8 +128,7 @@ test("plan, accept and approve through the UI", async ({ page }, info) => {
 test("drag a plan task into a timeline", async ({ page }, info) => {
   await signIn(page);
   const projectName = `Timeline ${info.project.name} ${Date.now()}`;
-  await page.getByPlaceholder("New project name").fill(projectName);
-  await page.getByRole("button", { name: "Create project", exact: true }).click();
+  await addProject(page, projectName);
   await page.getByRole("link", { name: projectName }).click();
   await addPlan(page, "Delivery");
   await page.getByRole("button", { name: "Delivery", exact: true }).click();
@@ -201,8 +210,7 @@ test("edit a project's details, parent and active state", async ({ page }, info)
   const parent = `Program ${stamp}`;
   const child = `Child ${stamp}`;
   for (const name of [parent, child]) {
-    await page.getByPlaceholder("New project name").fill(name);
-    await page.getByRole("button", { name: "Create project", exact: true }).click();
+    await addProject(page, name);
     await expect(page.getByRole("link", { name })).toBeVisible();
   }
 
@@ -254,8 +262,7 @@ test("edit a project's details, parent and active state", async ({ page }, info)
 test("order tasks, link them with predecessors and scale the timeline", async ({ page }, info) => {
   await signIn(page);
   const projectName = `Gantt ${info.project.name} ${Date.now()}`;
-  await page.getByPlaceholder("New project name").fill(projectName);
-  await page.getByRole("button", { name: "Create project", exact: true }).click();
+  await addProject(page, projectName);
   await page.getByRole("link", { name: projectName }).click();
   await addPlan(page, "Schedule");
   await page.getByRole("button", { name: "Schedule", exact: true }).click();
@@ -298,12 +305,9 @@ test("browse plans and subprojects in the project structure", async ({ page }, i
   const stamp = `${info.project.name} ${Date.now()}`;
   const parent = `Parent ${stamp}`;
   const child = `Child ${stamp}`;
-  await page.getByPlaceholder("New project name").fill(parent);
-  await page.getByRole("button", { name: "Create project", exact: true }).click();
+  await addProject(page, parent);
   await expect(page.getByRole("link", { name: parent })).toBeVisible();
-  await page.getByPlaceholder("New project name").fill(child);
-  await page.getByLabel("Parent project", { exact: true }).selectOption({ label: parent });
-  await page.getByRole("button", { name: "Create project", exact: true }).click();
+  await addProject(page, child, parent);
 
   // A plan in the subproject.
   await page.getByRole("link", { name: child }).click();
@@ -311,7 +315,7 @@ test("browse plans and subprojects in the project structure", async ({ page }, i
   await expect(page.getByRole("button", { name: "Child plan", exact: true })).toBeVisible();
 
   // In the parent: plans first, then subprojects, expanded on demand.
-  await page.getByRole("link", { name: "Planner" }).click();
+  await page.getByRole("link", { name: "Projects", exact: true }).click();
   await page.getByRole("link", { name: parent }).click();
   await addPlan(page, "Parent plan");
   const tree = page.getByRole("tree", { name: "Project structure" });
@@ -347,6 +351,19 @@ test("browse plans and subprojects in the project structure", async ({ page }, i
 
   // The subproject's name still leads to its own workspace.
   await page.getByRole("tab", { name: "Project" }).click();
+  await expect(tree.getByRole("link", { name: child })).toBeVisible();
+
+  // "+ Project" creates a subproject of the current project and shows it in the tree.
+  const second = `Second ${stamp}`;
+  await page.getByRole("button", { name: "+ Project", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(
+    dialog.getByLabel("Parent project", { exact: true }).locator("option:checked"),
+  ).toHaveText(parent);
+  await dialog.getByLabel("Name", { exact: true }).fill(second);
+  await page.keyboard.press("Enter");
+  await expect(tree.getByRole("link", { name: second })).toBeVisible();
+
   await tree.getByRole("link", { name: child }).click();
   await expect(page.locator(".pp-project-name")).toHaveText(child);
 });
@@ -354,8 +371,7 @@ test("browse plans and subprojects in the project structure", async ({ page }, i
 test("the Gantt follows its panel's size after moving to a new group", async ({ page }, info) => {
   await signIn(page);
   const projectName = `Resize ${info.project.name} ${Date.now()}`;
-  await page.getByPlaceholder("New project name").fill(projectName);
-  await page.getByRole("button", { name: "Create project", exact: true }).click();
+  await addProject(page, projectName);
   await page.getByRole("link", { name: projectName }).click();
   await addPlan(page, "Wide plan");
   await page.getByRole("button", { name: "Wide plan", exact: true }).click();
@@ -386,8 +402,7 @@ test("the Gantt follows its panel's size after moving to a new group", async ({ 
 test("the task list marks external tasks", async ({ page }, info) => {
   await signIn(page);
   const projectName = `External ${info.project.name} ${Date.now()}`;
-  await page.getByPlaceholder("New project name").fill(projectName);
-  await page.getByRole("button", { name: "Create project", exact: true }).click();
+  await addProject(page, projectName);
   await page.getByRole("link", { name: projectName }).click();
   await addPlan(page, "Supplier");
   await page.getByRole("button", { name: "Supplier", exact: true }).click();
@@ -410,8 +425,7 @@ test("the task list marks external tasks", async ({ page }, info) => {
 test("drag tasks from the task list onto another plan to monitor them", async ({ page }, info) => {
   await signIn(page);
   const projectName = `Monitor ${info.project.name} ${Date.now()}`;
-  await page.getByPlaceholder("New project name").fill(projectName);
-  await page.getByRole("button", { name: "Create project", exact: true }).click();
+  await addProject(page, projectName);
   await page.getByRole("link", { name: projectName }).click();
   for (const plan of ["Supplier", "Customer"]) {
     await addPlan(page, plan);
@@ -493,8 +507,7 @@ test("place an external task among local tasks and propose a change under AGREEM
 }, info) => {
   await signIn(page);
   const projectName = `Agreement ${info.project.name} ${Date.now()}`;
-  await page.getByPlaceholder("New project name").fill(projectName);
-  await page.getByRole("button", { name: "Create project", exact: true }).click();
+  await addProject(page, projectName);
   await page.getByRole("link", { name: projectName }).click();
   for (const plan of ["Supplier", "Customer"]) {
     await addPlan(page, plan);
@@ -536,10 +549,12 @@ test("place an external task among local tasks and propose a change under AGREEM
   // The proposal is drawn as a dashed outline at the proposed dates.
   const outline = page.locator(".pp-proposal-bar:visible");
   await expect(outline).toHaveCount(1);
-  const bar = (await page
-    .locator(".gantt_task_line:visible", { hasText: "Shared delivery" })
-    .boundingBox())!;
-  expect((await outline.boundingBox())!.width).toBeGreaterThan(bar.width * 1.3);
+  // Measured again if the chart is being redrawn (its bars are gone for a moment).
+  const bar = page.locator(".gantt_task_line:visible", { hasText: "Shared delivery" });
+  await expect(async () => {
+    const [proposed, current] = [await outline.boundingBox(), await bar.boundingBox()];
+    expect(proposed?.width).toBeGreaterThan((current?.width ?? Infinity) * 1.3);
+  }).toPass({ timeout: 5000 });
 
   // The owner approves; the task changes everywhere.
   await page
@@ -562,17 +577,14 @@ test("use tasks in subproject plans, choose the reference type and upgrade it", 
   const stamp = `${info.project.name} ${Date.now()}`;
   const parent = `Main ${stamp}`;
   const child = `Sub ${stamp}`;
-  await page.getByPlaceholder("New project name").fill(parent);
-  await page.getByRole("button", { name: "Create project", exact: true }).click();
+  await addProject(page, parent);
   await expect(page.getByRole("link", { name: parent })).toBeVisible();
-  await page.getByPlaceholder("New project name").fill(child);
-  await page.getByLabel("Parent project", { exact: true }).selectOption({ label: parent });
-  await page.getByRole("button", { name: "Create project", exact: true }).click();
+  await addProject(page, child, parent);
   await page.getByRole("link", { name: child }).click();
   await addPlan(page, "Sub plan");
   await expect(page.getByRole("button", { name: "Sub plan", exact: true })).toBeVisible();
 
-  await page.getByRole("link", { name: "Planner" }).click();
+  await page.getByRole("link", { name: "Projects", exact: true }).click();
   await page.getByRole("link", { name: parent }).click();
   for (const plan of ["Owner", "Other"]) {
     await addPlan(page, plan);
@@ -628,8 +640,7 @@ test("use tasks in subproject plans, choose the reference type and upgrade it", 
 test("delete the selected task from the plan view", async ({ page }, info) => {
   await signIn(page);
   const projectName = `Delete ${info.project.name} ${Date.now()}`;
-  await page.getByPlaceholder("New project name").fill(projectName);
-  await page.getByRole("button", { name: "Create project", exact: true }).click();
+  await addProject(page, projectName);
   await page.getByRole("link", { name: projectName }).click();
   await addPlan(page, "Cleanup");
   await page.getByRole("button", { name: "Cleanup", exact: true }).click();
@@ -665,8 +676,7 @@ test("delete the selected task from the plan view", async ({ page }, info) => {
 test("a timeline shows pending proposals as outlines and PEND badges", async ({ page }, info) => {
   await signIn(page);
   const projectName = `Proposals ${info.project.name} ${Date.now()}`;
-  await page.getByPlaceholder("New project name").fill(projectName);
-  await page.getByRole("button", { name: "Create project", exact: true }).click();
+  await addProject(page, projectName);
   await page.getByRole("link", { name: projectName }).click();
   for (const plan of ["Supplier", "Customer"]) {
     await addPlan(page, plan);
@@ -759,8 +769,7 @@ test("a timeline shows pending proposals as outlines and PEND badges", async ({ 
 test("the task owner approves a proposed change from the task dialog", async ({ page }, info) => {
   await signIn(page);
   const projectName = `Approve ${info.project.name} ${Date.now()}`;
-  await page.getByPlaceholder("New project name").fill(projectName);
-  await page.getByRole("button", { name: "Create project", exact: true }).click();
+  await addProject(page, projectName);
   await page.getByRole("link", { name: projectName }).click();
   for (const plan of ["Supplier", "Customer"]) {
     await addPlan(page, plan);
@@ -849,18 +858,15 @@ test("link a local task to an external task from another project by its local ID
   const stamp = `${info.project.name} ${Date.now()}`;
   const parent = `Program ${stamp}`;
   const child = `Site ${stamp}`;
-  await page.getByPlaceholder("New project name").fill(parent);
-  await page.getByRole("button", { name: "Create project", exact: true }).click();
+  await addProject(page, parent);
   await expect(page.getByRole("link", { name: parent })).toBeVisible();
-  await page.getByPlaceholder("New project name").fill(child);
-  await page.getByLabel("Parent project", { exact: true }).selectOption({ label: parent });
-  await page.getByRole("button", { name: "Create project", exact: true }).click();
+  await addProject(page, child, parent);
   await page.getByRole("link", { name: child }).click();
   await addPlan(page, "Site plan");
   await expect(page.getByRole("button", { name: "Site plan", exact: true })).toBeVisible();
 
   // The parent's plan owns an external task and shares it with the subproject's plan.
-  await page.getByRole("link", { name: "Planner" }).click();
+  await page.getByRole("link", { name: "Projects", exact: true }).click();
   await page.getByRole("link", { name: parent }).click();
   await addPlan(page, "Supply");
   await page.getByRole("button", { name: "Supply", exact: true }).click();
@@ -893,8 +899,7 @@ test("link a local task to an external task from another project by its local ID
 test("edit and delete plans from the project structure", async ({ page }, info) => {
   await signIn(page);
   const projectName = `Plans ${info.project.name} ${Date.now()}`;
-  await page.getByPlaceholder("New project name").fill(projectName);
-  await page.getByRole("button", { name: "Create project", exact: true }).click();
+  await addProject(page, projectName);
   await page.getByRole("link", { name: projectName }).click();
   for (const plan of ["Draft", "Scratch"]) {
     await addPlan(page, plan);
@@ -928,8 +933,7 @@ test("edit and delete plans from the project structure", async ({ page }, info) 
 test("an external activity follows its subtasks in the plans using it", async ({ page }, info) => {
   await signIn(page);
   const projectName = `Activity ${info.project.name} ${Date.now()}`;
-  await page.getByPlaceholder("New project name").fill(projectName);
-  await page.getByRole("button", { name: "Create project", exact: true }).click();
+  await addProject(page, projectName);
   await page.getByRole("link", { name: projectName }).click();
   for (const plan of ["Supplier", "Customer"]) {
     await addPlan(page, plan);
@@ -977,8 +981,7 @@ test("an external activity follows its subtasks in the plans using it", async ({
 test("marks a dependency whose successor starts too early", async ({ page }, info) => {
   await signIn(page);
   const projectName = `Check ${info.project.name} ${Date.now()}`;
-  await page.getByPlaceholder("New project name").fill(projectName);
-  await page.getByRole("button", { name: "Create project", exact: true }).click();
+  await addProject(page, projectName);
   await page.getByRole("link", { name: projectName }).click();
   await addPlan(page, "Build");
   await page.getByRole("button", { name: "Build", exact: true }).click();
@@ -1029,8 +1032,7 @@ test("WBS: create project, elements, and link tasks", async ({ page }) => {
   await signIn(page);
 
   // Create project + plan
-  await page.getByPlaceholder("New project name").fill(projectName);
-  await page.getByRole("button", { name: "Create project", exact: true }).click();
+  await addProject(page, projectName);
   await page.getByRole("link", { name: projectName }).click();
   await expect(page.locator(".pp-project-name")).toHaveText(projectName);
 
@@ -1102,8 +1104,7 @@ test("WBS: drag task to work package", async ({ page }) => {
   await signIn(page);
 
   // Setup: Create project and plan
-  await page.getByPlaceholder("New project name").fill(projectName);
-  await page.getByRole("button", { name: "Create project", exact: true }).click();
+  await addProject(page, projectName);
   await page.getByRole("link", { name: projectName }).click();
 
   // Create plan
@@ -1135,8 +1136,7 @@ test("WBS: activity network visualization", async ({ page }) => {
   await signIn(page);
 
   // Setup: Create project
-  await page.getByPlaceholder("New project name").fill(projectName);
-  await page.getByRole("button", { name: "Create project", exact: true }).click();
+  await addProject(page, projectName);
   await page.getByRole("link", { name: projectName }).click();
 
   // Create plan with tasks
@@ -1167,8 +1167,7 @@ test("build a WBS in the graph, edit elements in the form and link a task", asyn
 }, info) => {
   await signIn(page);
   const projectName = `WBS ${info.project.name} ${Date.now()}`;
-  await page.getByPlaceholder("New project name").fill(projectName);
-  await page.getByRole("button", { name: "Create project", exact: true }).click();
+  await addProject(page, projectName);
   await page.getByRole("link", { name: projectName }).click();
   await addPlan(page, "Delivery");
   await page.getByRole("button", { name: "Delivery", exact: true }).click();
@@ -1494,4 +1493,279 @@ test("build a WBS in the graph, edit elements in the form and link a task", asyn
   await dialog.getByRole("button", { name: "Delete activity network", exact: true }).click();
   await expect(tree.getByRole("button", { name: "Crane flow", exact: true })).toHaveCount(0);
   await expect(page.getByRole("tab", { name: "Crane flow" })).toHaveCount(0);
+});
+
+test("products: configurations produced by tasks, WBS inputs and product views", async ({
+  page,
+}, info) => {
+  await signIn(page);
+  const projectName = `Products ${info.project.name} ${Date.now()}`;
+  await addProject(page, projectName);
+  await page.getByRole("link", { name: projectName }).click();
+  await addPlan(page, "Delivery");
+  await page.getByRole("button", { name: "Delivery", exact: true }).click();
+  for (const [name, duration] of [
+    ["Write spec", "3"],
+    ["Revise spec", "10"],
+  ] as const) {
+    await page.getByRole("button", { name: "+ Task", exact: true }).click();
+    const taskDialog = page.getByRole("dialog");
+    await taskDialog.getByLabel("Name", { exact: true }).fill(name);
+    await taskDialog.getByLabel("Duration", { exact: true }).fill(duration);
+    await taskDialog.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.locator(".gantt_row", { hasText: name })).toBeVisible();
+  }
+
+  // Products: Products → All products, then two products with configuration identifiers.
+  await page.locator(".pp-topbar summary", { hasText: "Products" }).click();
+  await page.getByRole("button", { name: "All products", exact: true }).click();
+  const panel = page.locator(".pp-products");
+  const dialog = page.getByRole("dialog");
+  const addProduct = async (title: string, type: string, source: string, config: string) => {
+    await panel.getByRole("button", { name: "+ Product", exact: true }).click();
+    await dialog.getByLabel("Title", { exact: true }).fill(title);
+    await dialog.getByLabel("Type", { exact: true }).selectOption({ label: type });
+    await dialog.getByLabel("Source", { exact: true }).fill(source);
+    await dialog.getByRole("button", { name: "+ Configuration", exact: true }).click();
+    await dialog.getByLabel("Configuration identifier 1").fill(config);
+    await dialog.getByLabel("Configuration description 1").fill(`${config} of ${title}`);
+    await dialog.getByRole("button", { name: "Create", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+  };
+  await addProduct("Interface spec", "Document", "GFI", "Issue 1");
+  await addProduct("Frame", "Part", "Project", "Rev A");
+  const product = (title: string) => panel.getByRole("rowgroup", { name: title });
+  await expect(product("Interface spec")).toContainText("GFI");
+  await expect(product("Frame")).toContainText("Rev A");
+  await expect(product("Frame")).toContainText("Rev A of Frame");
+  // The Configurations toggle hides the configuration lines and shows them again.
+  const configurationsToggle = panel.getByRole("button", { name: "Configurations", exact: true });
+  await configurationsToggle.click();
+  await expect(configurationsToggle).toHaveAttribute("aria-pressed", "false");
+  await expect(product("Frame")).not.toContainText("Rev A");
+  await configurationsToggle.click();
+  await expect(product("Frame")).toContainText("Rev A of Frame");
+
+  // Both tasks produce Issue 1: it gets a warning and a creation span from their end dates.
+  await page.getByRole("tab", { name: "Delivery", exact: true }).click();
+  for (const name of ["Write spec", "Revise spec"]) {
+    await page.locator(".gantt_row", { hasText: name }).dblclick();
+    const outputs = dialog.getByRole("region", { name: "Output products" });
+    await outputs
+      .getByLabel("New output product")
+      .selectOption({ label: "Interface spec (Document)" });
+    await outputs.getByLabel("New output configuration").selectOption({ label: "Issue 1" });
+    await outputs.getByRole("button", { name: "Add output", exact: true }).click();
+    await expect(outputs.locator(".pp-product-link-name")).toHaveText("Interface spec");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+  }
+  await page.getByRole("tab", { name: "Products", exact: true }).click();
+  const issue1 = product("Interface spec").locator(".pp-config-row").first();
+  await expect(issue1).toContainText("Issue 1");
+  await expect(issue1).toContainText("⚠ 2 tasks");
+  await expect(issue1).toContainText(/\d{4}-\d{2}-\d{2} – \d{4}-\d{2}-\d{2}/);
+  await expect(issue1).toContainText("Delivery #1 Write spec");
+  await expect(issue1).toContainText("Delivery #2 Revise spec");
+
+  // A WBS work package uses Frame Rev A as an input, set in the WBS property panel.
+  await page.locator(".pp-topbar summary", { hasText: "WBS" }).click();
+  await page.getByRole("button", { name: "+ New WBS…", exact: true }).click();
+  await dialog.getByLabel("Title", { exact: true }).fill("Crane");
+  await dialog.getByRole("button", { name: "Create", exact: true }).click();
+  await page
+    .locator(".pp-wbs-main .pp-toolbar")
+    .getByRole("button", { name: "+ Work package", exact: true })
+    .click();
+  const form = page.getByRole("complementary", { name: "WBS element" });
+  await form.getByLabel("Title", { exact: true }).fill("Review");
+  await form.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(form.locator("h3")).toContainText("Review");
+  const inputs = form.getByRole("region", { name: "Input products" });
+  await inputs.getByLabel("New input product").selectOption({ label: "Frame (Part)" });
+  await inputs.getByLabel("New input configuration").selectOption({ label: "Rev A" });
+  await inputs.getByRole("button", { name: "Add input", exact: true }).click();
+  await expect(inputs.locator(".pp-product-link-name")).toHaveText("Frame");
+  await page.getByRole("tab", { name: "Products", exact: true }).click();
+  await expect(product("Frame").locator(".pp-config-row")).toContainText("1 Review");
+
+  // Filter by source and save the filter as a product view; it opens in its own tab.
+  await panel.getByRole("group", { name: "Sources" }).getByLabel("GFI").check();
+  await expect(product("Frame")).toHaveCount(0);
+  await expect(product("Interface spec")).toBeVisible();
+  await panel.getByRole("button", { name: "Save as view…", exact: true }).click();
+  await dialog.getByLabel("Name", { exact: true }).fill("GFI documents");
+  await dialog.getByRole("group", { name: "Types" }).getByLabel("Document").check();
+  await dialog.getByRole("button", { name: "Create", exact: true }).click();
+  await expect(page.getByRole("tab", { name: "GFI documents" })).toBeVisible();
+  await expect(page.locator(".pp-products:visible").getByTestId("product-filter-text")).toHaveText(
+    "GFI documents: Document · GFI",
+  );
+
+  // The view is in the Project panel with its own icon; it is renamed and deleted from there.
+  await page.getByRole("tab", { name: "Project", exact: true }).click();
+  const tree = page.getByRole("tree", { name: "Project structure" });
+  const viewRow = tree.locator(".pp-tree-product-view");
+  await expect(viewRow.locator(".pp-icon-productView")).toBeVisible();
+  await expect(viewRow).toContainText("Product view · Document · GFI");
+  await tree.getByRole("button", { name: "Edit product view GFI documents" }).click();
+  await dialog.getByLabel("Name", { exact: true }).fill("GFI docs");
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(tree.getByRole("button", { name: "GFI docs", exact: true })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "GFI docs" })).toBeVisible();
+  await tree.getByRole("button", { name: "Edit product view GFI docs" }).click();
+  page.once("dialog", (d) => void d.accept());
+  await dialog.getByRole("button", { name: "Delete product view", exact: true }).click();
+  await expect(tree.getByRole("button", { name: "GFI docs", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("tab", { name: "GFI docs" })).toHaveCount(0);
+});
+
+test("edit your own profile from the name at the top of the pages", async ({ page }, info) => {
+  await signIn(page);
+  const profile = page.getByRole("button", { name: "E2E Admin", exact: true });
+  const dialog = page.getByRole("dialog");
+  await profile.click();
+  await expect(dialog.getByRole("heading", { name: "Edit user admin" })).toBeVisible();
+  await dialog.getByLabel("Phone number", { exact: true }).fill("+47 123 45 678");
+  const png = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 600;
+    canvas.height = 400;
+    const g = canvas.getContext("2d")!;
+    g.fillStyle = "#2f6fde";
+    g.fillRect(0, 0, 600, 400);
+    return canvas.toDataURL("image/png").split(",")[1]!;
+  });
+  // A file that is not an image is refused with an explanation.
+  const file = dialog.locator('input[type="file"]');
+  await file.setInputFiles({
+    name: "a.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("no image"),
+  });
+  await expect(dialog.getByRole("alert")).toContainText("could not be read as an image");
+  await file.setInputFiles({
+    name: "me.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(png, "base64"),
+  });
+  await expect(dialog.locator(".pp-avatar img")).toBeVisible();
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(profile.locator("img")).toBeVisible();
+
+  // The Users page shows both, and has the same button.
+  await page.getByRole("link", { name: "Users", exact: true }).click();
+  const card = page.locator('.pp-user[data-username="admin"]');
+  await expect(card).toContainText("+47 123 45 678");
+  await expect(card.locator(".pp-avatar img")).toBeVisible();
+  await expect(profile.locator("img")).toBeVisible();
+
+  // So does the workspace's top bar; the picture is removed there again.
+  const tabs = page.getByRole("navigation", { name: "Pages" });
+  // The tabs and the user are in the same place on every page.
+  const placeOf = async () => [
+    await tabs.getByText("Projects", { exact: true }).boundingBox(),
+    await tabs.getByText("Users", { exact: true }).boundingBox(),
+    await page.getByRole("button", { name: "Sign out", exact: true }).boundingBox(),
+  ];
+  const place = await placeOf();
+  await expect(tabs.locator("[aria-current=page]")).toHaveText("Users");
+  await tabs.getByRole("link", { name: "Projects", exact: true }).click();
+  await expect(tabs.locator("[aria-current=page]")).toHaveText("Projects");
+  expect(await placeOf()).toEqual(place);
+  const projectName = `Profile ${info.project.name} ${Date.now()}`;
+  await addProject(page, projectName);
+  await page.getByRole("link", { name: projectName }).click();
+  await expect(tabs.locator("[aria-current=page]")).toHaveText(projectName);
+  await expect(tabs.getByRole("link")).toHaveText(["Projects", "Users"]);
+  expect(await placeOf()).toEqual(place);
+  await page.locator(".pp-topbar").getByRole("button", { name: "E2E Admin", exact: true }).click();
+  await expect(dialog.getByLabel("Phone number", { exact: true })).toHaveValue("+47 123 45 678");
+  await dialog.getByRole("button", { name: "Remove picture", exact: true }).click();
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(profile.locator("img")).toHaveCount(0);
+  await expect(profile).toContainText("EA");
+});
+
+test("invite a user into a first project from the Users page", async ({ page }, info) => {
+  await signIn(page);
+  const stamp = `${info.project.name}-${Date.now()}`;
+  const projectName = `Invite ${stamp}`;
+  await addProject(page, projectName);
+  await page.getByRole("link", { name: "Users", exact: true }).click();
+  await page.getByRole("button", { name: "+ User", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("heading", { name: "New user" })).toBeVisible();
+  const invite = dialog.getByRole("button", { name: "Invite", exact: true });
+  await expect(invite).toBeDisabled();
+  await dialog.getByLabel("Username", { exact: true }).fill(`dana-${stamp}`);
+  await dialog.getByLabel("Display name", { exact: true }).fill(`Dana ${stamp}`);
+  await dialog.getByLabel("Email", { exact: true }).fill(`dana-${stamp}@example.com`);
+  await dialog.getByLabel("Phone number", { exact: true }).fill("555 0100");
+  await dialog.getByLabel("First project", { exact: true }).selectOption({ label: projectName });
+  await expect(dialog.getByLabel("Role", { exact: true })).toHaveValue("EDITOR");
+  await invite.click();
+  await expect(dialog).toHaveCount(0);
+
+  const card = page.locator(`.pp-user[data-username="dana-${stamp}"]`);
+  await expect(card).toContainText("555 0100");
+  await expect(card.getByText("INVITED")).toBeVisible();
+  const role = card.getByRole("row", { name: projectName });
+  await expect(role).toContainText("EDITOR");
+
+  // Without a mail server the page shows the link to pass on.
+  await expect(page.getByLabel("Set-password link")).toHaveValue(/#\/set-password\?token=/);
+});
+
+test("add members and invite users from the Members panel", async ({ page }, info) => {
+  await signIn(page);
+  const stamp = `${info.project.name}-${Date.now()}`;
+  const projectName = `Members ${stamp}`;
+  await addProject(page, projectName);
+  await page.getByRole("link", { name: projectName }).click();
+  await page.locator(".pp-topbar").getByRole("button", { name: "Members", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  const rows = page.locator(".pp-table:visible tr");
+  await expect(rows).toHaveCount(1); // the creator
+
+  // Invite a new user into this project.
+  await page.getByRole("button", { name: "+ User", exact: true }).click();
+  const username = dialog.getByLabel("Username", { exact: true });
+  const email = dialog.getByLabel("Email", { exact: true });
+  await expect(dialog.getByLabel("First project", { exact: true }).locator("option")).toHaveText([
+    projectName,
+  ]);
+  await username.fill(`kim-${stamp}`);
+  await email.fill(`kim-${stamp}@example.com`);
+  await dialog.getByRole("button", { name: "Invite", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(rows.filter({ hasText: `kim-${stamp}` })).toContainText("EDITOR");
+
+  // The same username is refused, the same email gives a warning.
+  await page.getByRole("button", { name: "+ User", exact: true }).click();
+  await username.fill(`KIM-${stamp}`);
+  await email.fill("someone.else@example.com");
+  await expect(dialog.getByRole("alert")).toContainText("already taken by");
+  await expect(dialog.getByRole("button", { name: "Invite", exact: true })).toBeDisabled();
+  await username.fill(`kim2-${stamp}`);
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
+  await email.fill(`Kim-${stamp}@example.com`);
+  await expect(dialog.getByRole("alert")).toContainText("already has this email address");
+  await expect(dialog.getByRole("alert")).toContainText("use + Member");
+  await expect(dialog.getByRole("button", { name: "Invite anyway", exact: true })).toBeEnabled();
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+
+  // Give the existing user another role; the one they have is not offered again.
+  await page.getByRole("button", { name: "+ Member", exact: true }).click();
+  await dialog
+    .getByLabel("User", { exact: true })
+    .selectOption({ label: `kim-${stamp} (kim-${stamp})` });
+  await expect(dialog.getByRole("status")).toContainText("already has this role");
+  await expect(dialog.getByRole("button", { name: "Add", exact: true })).toBeDisabled();
+  await dialog.getByLabel("Role", { exact: true }).selectOption("APPROVER");
+  await dialog.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(rows.filter({ hasText: `kim-${stamp}` })).toHaveCount(2);
 });

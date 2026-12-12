@@ -4,6 +4,7 @@
  */
 import { z } from "zod";
 import { GRANULARITIES, ROLES } from "./types.js";
+import { DEFAULT_PRODUCT_SOURCE, PRODUCT_DIRECTIONS, PRODUCT_TYPES } from "./product.types.js";
 
 const id = z.string().min(1);
 const isoDateTime = z.iso.datetime({ offset: true });
@@ -38,6 +39,19 @@ export const createUserInput = setupInput.extend({
   partyIds: z.array(id).default([]),
 });
 
+/**
+ * A profile picture: a JPEG, PNG or WebP data URL (no SVG, which can hold
+ * scripts). Kept small, because user lists carry the pictures; the client
+ * scales images down before sending them.
+ */
+export const userPictureSchema = z
+  .string()
+  .max(150_000, "The picture is too large")
+  .regex(
+    /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/,
+    "The picture must be a JPEG, PNG or WebP image",
+  );
+
 const newUserFields = {
   username: z.string().trim().min(1).max(100),
   displayName: z.string().trim().min(1).max(200),
@@ -50,6 +64,8 @@ export const signUpInput = z.object(newUserFields);
 /** An administrator creates a local user, who gets an email with a set-password link. */
 export const inviteUserInput = z.object({
   ...newUserFields,
+  phone: z.string().trim().max(50).optional(),
+  picture: userPictureSchema.nullable().optional(),
   isSystemAdmin: z.boolean().default(false),
   /** Add the user to this project right away; required unless the caller is a system administrator. */
   projectId: id.nullable().default(null),
@@ -68,6 +84,9 @@ export const updateUserInput = z.object({
   version: z.number().int(),
   displayName: z.string().trim().min(1).max(200).optional(),
   email: z.union([z.email(), z.literal("")]).optional(),
+  phone: z.string().trim().max(50).optional(),
+  /** null removes the picture. */
+  picture: userPictureSchema.nullable().optional(),
   isSystemAdmin: z.boolean().optional(),
 });
 
@@ -414,6 +433,75 @@ export const setTaskWBSLinkInput = z.object({
   wbsWorkPackageId: id.nullable().default(null),
 });
 
+// Product schemas
+
+const productTypeSchema = z.enum(PRODUCT_TYPES);
+const productDirectionSchema = z.enum(PRODUCT_DIRECTIONS);
+
+/** A configuration identifier: `id` for an existing one, none for a new one. */
+const productConfigurationInput = z.object({
+  id: id.optional(),
+  identifier: z.string().trim().min(1).max(200),
+  description: z.string().optional(),
+});
+
+export const createProductInput = z.object({
+  title: z.string().trim().min(1).max(500),
+  description: z.string().default(""),
+  productType: productTypeSchema,
+  source: z.string().trim().max(200).default(DEFAULT_PRODUCT_SOURCE),
+  configurations: z.array(productConfigurationInput).default([]),
+});
+
+/**
+ * Change a product. `configurations`, when given, is the full new list: ones
+ * left out are removed (links to them become links to the product in general).
+ */
+export const updateProductInput = z.object({
+  version: z.number().int(),
+  title: z.string().trim().min(1).max(500).optional(),
+  description: z.string().optional(),
+  productType: productTypeSchema.optional(),
+  source: z.string().trim().max(200).optional(),
+  configurations: z.array(productConfigurationInput).optional(),
+});
+
+/** Use (INPUT) or produce (OUTPUT) a product in a WBS element or a task: give one of the two. */
+export const createProductLinkInput = z
+  .object({
+    direction: productDirectionSchema,
+    configurationId: id.nullable().default(null),
+    wbsElementId: id.nullable().default(null),
+    taskId: id.nullable().default(null),
+  })
+  .refine((v) => (v.wbsElementId === null) !== (v.taskId === null), {
+    message: "Give either wbsElementId or taskId",
+  });
+
+export const updateProductLinkInput = z.object({
+  version: z.number().int(),
+  direction: productDirectionSchema.optional(),
+  configurationId: id.nullable().optional(),
+});
+
+const productViewFilterSchema = z.object({
+  productTypes: z.array(productTypeSchema).default([]),
+  sources: z.array(z.string().trim().min(1)).default([]),
+});
+
+export const createProductViewInput = z.object({
+  name: z.string().trim().min(1).max(200),
+  description: z.string().default(""),
+  filter: productViewFilterSchema.default({ productTypes: [], sources: [] }),
+});
+
+export const updateProductViewInput = z.object({
+  version: z.number().int(),
+  name: z.string().trim().min(1).max(200).optional(),
+  description: z.string().optional(),
+  filter: productViewFilterSchema.optional(),
+});
+
 export type LoginInput = z.infer<typeof loginInput>;
 export type SetupInput = z.infer<typeof setupInput>;
 export type CreateUserInput = z.infer<typeof createUserInput>;
@@ -458,3 +546,10 @@ export type CreateWBSDependencyInput = z.input<typeof createWBSDependencyInput>;
 export type UpdateWBSDependencyInput = z.infer<typeof updateWBSDependencyInput>;
 export type LinkWBSElementsInput = z.infer<typeof linkWBSElementsInput>;
 export type SetTaskWBSLinkInput = z.infer<typeof setTaskWBSLinkInput>;
+// Product types
+export type CreateProductInput = z.input<typeof createProductInput>;
+export type UpdateProductInput = z.input<typeof updateProductInput>;
+export type CreateProductLinkInput = z.input<typeof createProductLinkInput>;
+export type UpdateProductLinkInput = z.infer<typeof updateProductLinkInput>;
+export type CreateProductViewInput = z.input<typeof createProductViewInput>;
+export type UpdateProductViewInput = z.input<typeof updateProductViewInput>;

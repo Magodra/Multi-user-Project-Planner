@@ -31,11 +31,11 @@ On the first start there are no users yet. The login page asks you to create the
 
 Sessions are kept in the server's memory and the client keeps no token on disk. Reloading the page or restarting the server asks you to sign in again.
 
-To add more users, open **Users** on the Projects page and invite them. The development setup has no mail server, so each invitation email, with its set-password link, is written to the server's console. The Users page also shows the link. To send real emails, see [Email](admin-guide.md#email).
+To add more users, open **Users** on the Projects page and choose **+ User**. The development setup has no mail server, so each invitation email, with its set-password link, is written to the server's console. The Users page also shows the link. The email from **Send password link** is written to the console too. To send real emails, see [Email](admin-guide.md#email).
 
 ## Plan a first project
 
-1. **Create a project.** On the Projects page, enter a name (and optionally a project type) and choose **Create project**. To make it a subproject, choose a parent project first.
+1. **Create a project.** On the Projects page, choose **+ Project**, enter a name (and optionally a type and description) and choose **Create project**. To make it a subproject, choose a parent project in the dialog, or use **+ Project** in the parent's Project panel.
 2. **Open it.** Click the project's name. The project workspace opens with the **Project** panel.
 3. **Add a plan.** In the top bar, open **Plans** and choose **+ New plan…**. Enter a name and type (for example "Delivery", type "contract") and choose **Create**. The plan's Gantt chart opens.
 4. **Add tasks.** Choose **+ Task** in the Gantt toolbar. Give the task a name, start, duration and unit (hours, days, weeks, months or years). A duration of 0 makes it a milestone.

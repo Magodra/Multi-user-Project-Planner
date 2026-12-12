@@ -46,7 +46,8 @@ export interface PasswordLinkResult {
   /**
    * The link itself, only when it could not be emailed (no mail server
    * configured, no address, or sending failed) and the user has no password
-   * yet, so the administrator can pass it on.
+   * yet, so the administrator can pass it on. Null with `mailSent: false`:
+   * the user has a password, and the mail is only in the server log.
    */
   setupUrl: string | null;
   /** Why the email was not sent. */

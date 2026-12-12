@@ -155,13 +155,9 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Dependencies: the edges (dashed in the WBS graph), the toolbar toggle and the form's lists. */
+/* Dependencies: the edges (dashed in the WBS graph) and the form's lists. */
 .pp-wbs-graph .grv-edge.pp-wbs-dependency {
   --grv-edge-stroke: #c2410c;
-}
-.pp-wbs-main .pp-toolbar button[aria-pressed="true"] {
-  background: #eef3fc;
-  border-color: var(--pp-primary);
 }
 .pp-wbs-menu .pp-wbs-menu-separated {
   border-top: 1px solid var(--pp-border);

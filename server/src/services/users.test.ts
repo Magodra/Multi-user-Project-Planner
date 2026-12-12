@@ -1,6 +1,6 @@
 /** User administration: invitations, sign-up and set-password links, on both backends. */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { Project, User } from "@planning/shared";
+import { updateUserInput, type Project, type User } from "@planning/shared";
 import {
   ConflictError,
   ForbiddenError,
@@ -8,7 +8,7 @@ import {
   ValidationError,
 } from "../domain/errors.js";
 import { LocalAuthProvider } from "../auth/LocalAuthProvider.js";
-import { MemoryMailer } from "../mail/Mailer.js";
+import { LogMailer, MemoryMailer } from "../mail/Mailer.js";
 import type { StorageAdapter } from "../storage/StorageAdapter.js";
 import { serviceBackends } from "../testing/backends.js";
 import { Services, type ServiceOptions } from "./Services.js";
@@ -88,6 +88,7 @@ describe.each(serviceBackends)("user administration on $name", (backend) => {
     expect(result).toMatchObject({ mailSent: true, setupUrl: null, mailError: null });
     expect(result.user).toMatchObject({ username: "dana", invitationPending: true });
     expect(result.user).not.toHaveProperty("passwordSetup");
+    expect(result.user).not.toHaveProperty("phone");
     expect(result.assignment).toMatchObject({ projectId: project.id, role: "EDITOR", version: 1 });
     const roles = await services.access.roles(
       (await services.users.get(result.user.id))!,
@@ -170,14 +171,21 @@ describe.each(serviceBackends)("user administration on $name", (backend) => {
       services.users.invite(admin, { ...input, projectId: project.id, planId: plan.id }, APP),
     ).rejects.toThrow(ValidationError);
     // System admins may invite without a project; usernames stay unique.
-    await services.users.invite(admin, { ...input, projectId: null }, APP);
+    const profile = { phone: "+47 123 45 678", picture: "data:image/png;base64,iVBORw0KGgo=" };
+    const invited = await services.users.invite(
+      admin,
+      { ...input, ...profile, projectId: null },
+      APP,
+    );
+    expect(invited.user).toMatchObject(profile);
     await expect(
       services.users.invite(admin, { ...input, username: "DANA", projectId: null }, APP),
     ).rejects.toThrow(ConflictError);
   });
 
   it("hands the link back when it cannot be emailed, only to set a first password", async () => {
-    services = make({ mailer: undefined }); // log only: no mail server configured
+    const log: string[] = [];
+    services = make({ mailer: new LogMailer((line) => log.push(line)) }); // no mail server
     const result = await services.users.invite(
       admin,
       { ...invitee, isSystemAdmin: false, projectId: null, planId: null, role: "VIEWER" },
@@ -189,11 +197,20 @@ describe.each(serviceBackends)("user administration on $name", (backend) => {
       token: tokenOf(result.setupUrl!),
       password: "dana-password",
     });
-    // Once the user has a password, a new link is only sent by email.
-    await expect(services.users.sendPasswordLink(admin, user.id, APP)).rejects.toThrow(
-      "no mail server is configured",
+    // Once the user has a password, a new link is only in the mail: here, in the server log.
+    expect(await services.users.sendPasswordLink(admin, user.id, APP)).toEqual({
+      mailSent: false,
+      setupUrl: null,
+      mailError: "no mail server is configured",
+    });
+    expect(log.at(-1)).toContain("Subject: Reset your Project Planner password");
+    await services.users.setPassword({ token: tokenOf(log.at(-1)!), password: "dana-new-pass" });
+    expect((await login("dana", "dana-new-pass")).username).toBe("dana");
+    // Without an address there is no mail to write, and no link is made.
+    await expect(services.users.sendPasswordLink(admin, projectAdmin.user.id, APP)).rejects.toThrow(
+      "no email address",
     );
-    expect((await storage.get("user", user.id))!.passwordSetup).toBeNull();
+    expect((await storage.get("user", projectAdmin.user.id))!.passwordSetup ?? null).toBeNull();
   });
 
   it("sends a new password link that replaces the old one (system admins)", async () => {
@@ -214,9 +231,19 @@ describe.each(serviceBackends)("user administration on $name", (backend) => {
       services.users.setPassword({ token: first, password: "long-enough" }),
     ).rejects.toThrow(UnauthorizedError);
     await services.users.setPassword({ token: second, password: "long-enough" });
-    // A user with a password gets a "set a new password" mail.
+    // A user with a password gets a reset mail: the old password works until a new one is chosen.
     await services.users.sendPasswordLink(admin, user.id, APP);
-    expect(mailer.sent[2]!.subject).toBe("Set your Project Planner password");
+    expect(mailer.sent[2]).toMatchObject({
+      to: "dana@example.com",
+      subject: "Reset your Project Planner password",
+    });
+    await expect(login("dana", "long-enough")).resolves.toMatchObject({ username: "dana" });
+    await services.users.setPassword({
+      token: tokenOf(mailer.sent[2]!.text),
+      password: "brand-new-one",
+    });
+    await expect(login("dana", "brand-new-one")).resolves.toMatchObject({ username: "dana" });
+    await expect(login("dana", "long-enough")).rejects.toThrow(UnauthorizedError);
   });
 
   it("lets people sign up when enabled; admins are told and connect them to projects", async () => {
@@ -282,6 +309,50 @@ describe.each(serviceBackends)("user administration on $name", (backend) => {
     ).rejects.toThrow(ConflictError);
     // Now there are two: one can step down.
     await services.users.update(admin, me.id, { version: me.version, isSystemAdmin: false });
+  });
+
+  it("lets users edit their own profile, but not others or their admin flag", async () => {
+    const picture = "data:image/png;base64,iVBORw0KGgo=";
+    const own = (await services.users.get(projectAdmin.user.id))!;
+    const saved = await services.users.update(projectAdmin, own.id, {
+      version: own.version,
+      displayName: "Renamed",
+      phone: "+47 123 45 678",
+      picture,
+    });
+    expect(saved).toMatchObject({ displayName: "Renamed", phone: "+47 123 45 678", picture });
+    expect(await services.users.get(own.id)).toMatchObject({ phone: "+47 123 45 678", picture });
+    await expect(
+      services.users.update(projectAdmin, own.id, { version: saved.version, isSystemAdmin: true }),
+    ).rejects.toThrow(ForbiddenError);
+    const other = (await services.users.get(admin.user.id))!;
+    await expect(
+      services.users.update(projectAdmin, other.id, { version: other.version, phone: "1" }),
+    ).rejects.toThrow(ForbiddenError);
+
+    const removed = await services.users.update(projectAdmin, own.id, {
+      version: saved.version,
+      picture: null,
+    });
+    expect(removed.picture).toBeNull();
+    // The audit log says that the picture changed, without the image itself.
+    const entries = (await storage.query("auditLog", { entityId: own.id })).filter(
+      (e) => e.action === "update",
+    );
+    expect(entries.map((e) => (e.details as { picture?: string }).picture)).toEqual([
+      "changed",
+      "removed",
+    ]);
+  });
+
+  it("accepts only small JPEG, PNG and WebP data URLs as pictures", () => {
+    const ok = (picture: string | null) =>
+      updateUserInput.safeParse({ version: 1, picture }).success;
+    expect(ok("data:image/jpeg;base64,/9j/4AAQ")).toBe(true);
+    expect(ok(null)).toBe(true);
+    expect(ok("data:image/svg+xml;base64,PHN2Zz4=")).toBe(false);
+    expect(ok("https://example.com/me.png")).toBe(false);
+    expect(ok(`data:image/png;base64,${"A".repeat(150_000)}`)).toBe(false);
   });
 
   it("lists memberships only in projects the caller can read", async () => {

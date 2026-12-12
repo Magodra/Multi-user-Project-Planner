@@ -26,6 +26,12 @@ import {
   createWBSDependencyInput,
   updateWBSDependencyInput,
   linkWBSElementsInput,
+  createProductInput,
+  updateProductInput,
+  createProductLinkInput,
+  updateProductLinkInput,
+  PRODUCT_TYPES,
+  productMatches,
 } from "@planning/shared";
 import { AppError } from "../domain/errors.js";
 import type { Services } from "../services/Services.js";
@@ -63,6 +69,14 @@ export const MCP_TOOL_NAMES = [
   "link_wbs_elements",
   "update_wbs_dependency",
   "delete_wbs_dependency",
+  "list_products",
+  "get_product",
+  "create_product",
+  "update_product",
+  "delete_product",
+  "link_product",
+  "update_product_link",
+  "unlink_product",
 ] as const;
 
 function ok(value: unknown): CallToolResult {
@@ -481,6 +495,122 @@ export function createMcpServer(services: Services, ctx: ServiceContext): McpSer
       }),
   );
 
+  // --- products ---------------------------------------------------------------
+
+  server.registerTool(
+    "list_products",
+    {
+      title: "List products",
+      description:
+        "Products of a project (documents, products, parts, software, drawings), each with its configuration identifiers. With details=true, each configuration identifier also lists the tasks and WBS elements producing (OUTPUT) and using (INPUT) it, and its creation date: the end of the producing task, a span (with multipleOutputTasks) when several tasks produce it. Optional filters: productType, source.",
+      inputSchema: {
+        projectId: id,
+        productType: z.enum(PRODUCT_TYPES).optional(),
+        source: z.string().optional(),
+        details: z.boolean().optional(),
+      },
+    },
+    ({ projectId, productType, source, details }) =>
+      run(async () => {
+        const filter = {
+          productTypes: productType ? [productType] : [],
+          sources: source ? [source] : [],
+        };
+        if (details)
+          return (await services.products.overview(ctx, projectId)).filter((o) =>
+            productMatches(o.product, filter),
+          );
+        return (await services.products.list(ctx, projectId)).filter((p) =>
+          productMatches(p, filter),
+        );
+      }),
+  );
+
+  server.registerTool(
+    "get_product",
+    {
+      title: "Get product",
+      description: "One product with its configuration identifiers.",
+      inputSchema: { productId: id },
+    },
+    ({ productId }) => run(() => services.products.get(ctx, productId)),
+  );
+
+  server.registerTool(
+    "create_product",
+    {
+      title: "Create product",
+      description:
+        'Create a product in a project: title, type (DOCUMENT, PRODUCT, PART, SOFTWARE, DRAWING), description, source (default "Project", e.g. "GFI") and configuration identifiers (e.g. revisions "Rev A", versions "1.0").',
+      inputSchema: { projectId: id, ...createProductInput.shape },
+    },
+    ({ projectId, ...rest }) =>
+      run(() => services.products.create(ctx, projectId, createProductInput.parse(rest))),
+  );
+
+  server.registerTool(
+    "update_product",
+    {
+      title: "Update product",
+      description:
+        "Change a product's title, type, description, source or configuration identifiers. Requires the current version. `configurations` is the full new list: keep an identifier's id to keep it; one left out is removed and its links then refer to the product in general.",
+      inputSchema: { productId: id, ...updateProductInput.shape },
+    },
+    ({ productId, ...rest }) =>
+      run(() => services.products.update(ctx, productId, updateProductInput.parse(rest))),
+  );
+
+  server.registerTool(
+    "delete_product",
+    {
+      title: "Delete product",
+      description: "Delete a product, with its links to WBS elements and tasks.",
+      inputSchema: { productId: id },
+    },
+    ({ productId }) =>
+      run(async () => {
+        await services.products.delete(ctx, productId);
+        return { deleted: productId };
+      }),
+  );
+
+  server.registerTool(
+    "link_product",
+    {
+      title: "Link product",
+      description:
+        "Make a product an INPUT or OUTPUT of a WBS element (wbsElementId) or a task (taskId; give one of the two), optionally of one configuration identifier (configurationId).",
+      inputSchema: { productId: id, ...createProductLinkInput.shape },
+    },
+    ({ productId, ...rest }) =>
+      run(() => services.products.addLink(ctx, productId, createProductLinkInput.parse(rest))),
+  );
+
+  server.registerTool(
+    "update_product_link",
+    {
+      title: "Update product link",
+      description: "Change a product link's direction or configuration identifier.",
+      inputSchema: { linkId: id, ...updateProductLinkInput.shape },
+    },
+    ({ linkId, ...rest }) =>
+      run(() => services.products.updateLink(ctx, linkId, updateProductLinkInput.parse(rest))),
+  );
+
+  server.registerTool(
+    "unlink_product",
+    {
+      title: "Unlink product",
+      description: "Remove a product link (a WBS element's or task's input or output).",
+      inputSchema: { linkId: id },
+    },
+    ({ linkId }) =>
+      run(async () => {
+        await services.products.removeLink(ctx, linkId);
+        return { deleted: linkId };
+      }),
+  );
+
   // --- resources -------------------------------------------------------------
 
   server.registerResource(
@@ -539,6 +669,19 @@ export function createMcpServer(services: Services, ctx: ServiceContext): McpSer
       return json(uri, {
         project: await services.wbs.getWBSProject(wbsProjectId),
         elements: await services.wbs.getElementTree(wbsProjectId),
+      });
+    },
+  );
+
+  server.registerResource(
+    "products",
+    new ResourceTemplate("planning://project/{projectId}/products", { list: undefined }),
+    { title: "Products", mimeType: "application/json" },
+    async (uri, vars) => {
+      const projectId = param(vars.projectId);
+      return json(uri, {
+        products: await services.products.overview(ctx, projectId),
+        views: await services.products.listViews(ctx, projectId),
       });
     },
   );

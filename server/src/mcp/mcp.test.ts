@@ -107,6 +107,55 @@ describe.each(serviceBackends)("MCP server on $name", (backend) => {
     expect(forbidden.text).toContain("FORBIDDEN");
   });
 
+  it("creates, lists, changes, links and deletes products", async () => {
+    const created = await call("create_product", {
+      projectId: f.project.id,
+      title: "Interface spec",
+      productType: "DOCUMENT",
+      source: "GFI",
+      configurations: [{ identifier: "Issue 1" }],
+    });
+    expect(created.isError).toBe(false);
+    const product = created.json() as {
+      id: string;
+      version: number;
+      configurations: { id: string }[];
+    };
+    const task = await f.task("Write spec");
+    const linked = await call("link_product", {
+      productId: product.id,
+      direction: "OUTPUT",
+      configurationId: product.configurations[0]!.id,
+      taskId: task.id,
+    });
+    expect(linked.isError).toBe(false);
+
+    const gfi = (
+      await call("list_products", {
+        projectId: f.project.id,
+        source: "gfi",
+        details: true,
+      })
+    ).json() as { product: { id: string }; configurations: { createdFrom: string }[] }[];
+    expect(gfi.map((o) => o.product.id)).toEqual([product.id]);
+    expect(gfi[0]!.configurations[0]!.createdFrom).toBe("2026-01-09T23:59:59.999Z");
+    expect(
+      (await call("list_products", { projectId: f.project.id, productType: "PART" })).json(),
+    ).toEqual([]);
+
+    const updated = await call("update_product", {
+      productId: product.id,
+      version: product.version,
+      title: "Interface specification",
+    });
+    expect((updated.json() as { title: string }).title).toBe("Interface specification");
+    const audit = await f.services.audit.list(f.alice, f.project.id, product.id);
+    expect(audit.every((e) => e.origin === "MCP")).toBe(true);
+
+    expect((await call("delete_product", { productId: product.id })).isError).toBe(false);
+    expect((await call("get_product", { productId: product.id })).text).toContain("NOT_FOUND");
+  });
+
   it("reads resources by URI", async () => {
     const result = await client.readResource({
       uri: `planning://project/${f.project.id}/plan/${f.planA.id}`,

@@ -1,24 +1,26 @@
 /**
  * The current project as a tree: under each project first its plans, then its
  * subprojects. Subprojects expand on demand; the expanded set is saved in the
- * user's workspace for this project. The project's WBSes and activity networks, then its timelines, are listed after the plans. Plans of subprojects open in this
+ * user's workspace for this project. The project's WBSes, activity networks, products and product views, then its timelines, are listed after the plans. Plans of subprojects open in this
  * workspace too. Inactive subprojects are hidden with their subtrees, as on
  * the projects page.
  */
 import { type ReactNode, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import type { DependencyIssueSummary, Plan, ProjectSummary } from "@planning/shared";
+import type { DependencyIssueSummary, Plan, Project, ProjectSummary } from "@planning/shared";
 import { api } from "../../api/client";
 import { ContentIcon } from "../../components/icons";
 import { Badge, ErrorText } from "../../components/ui";
-import { withoutInactiveSubtrees } from "../../pages/projectTree";
+import { ProjectDialog } from "../../pages/ProjectDialog";
+import { ancestorIds, withoutInactiveSubtrees } from "../../pages/projectTree";
 import { describeDependencyIssue } from "../gantt/dependencyText";
+import { filterText } from "../products/productText";
 import { PlanDialog } from "./PlanDialog";
 import { useLive, useProject } from "../../workspace/ProjectContext";
 import { useWorkspaceActions } from "../../workspace/panels";
 
 export function ProjectStructure() {
-  const { project, plans } = useProject();
+  const { project, plans, reloadPlans, watchProject } = useProject();
   const {
     openPanel,
     expandedProjectIds,
@@ -28,10 +30,16 @@ export function ProjectStructure() {
     editWBS,
     activityNetworks,
     editActivityNetwork,
+    productViews,
+    editProductView,
   } = useWorkspaceActions();
-  const { reloadPlans } = useProject();
   const [editing, setEditing] = useState<{ plan: Plan; projectId: string } | null>(null);
-  const { data: projects, error } = useLive(
+  const [creating, setCreating] = useState(false);
+  const {
+    data: projects,
+    error,
+    reload: reloadProjects,
+  } = useLive(
     () => api.projects.list(),
     (c) => c.entityType === "project",
     [],
@@ -231,6 +239,54 @@ export function ProjectStructure() {
                   </li>
                 );
               })}
+            {isRoot && (
+              <li role="treeitem" aria-selected={false}>
+                <div
+                  className="pp-tree-row pp-tree-products"
+                  style={{ paddingLeft: `${(depth + 1) * 1.2}rem` }}
+                >
+                  <span className="pp-tree-toggle" aria-hidden />
+                  <ContentIcon kind="products" />
+                  <button
+                    type="button"
+                    className="pp-link"
+                    onClick={() => openPanel("products", { viewId: null }, "Products")}
+                  >
+                    Products
+                  </button>
+                  <span className="pp-hint">all products</span>
+                </div>
+              </li>
+            )}
+            {isRoot &&
+              productViews.map((view) => (
+                <li key={view.id} role="treeitem" aria-selected={false}>
+                  <div
+                    className="pp-tree-row pp-tree-product-view"
+                    style={{ paddingLeft: `${(depth + 1) * 1.2}rem` }}
+                  >
+                    <span className="pp-tree-toggle" aria-hidden />
+                    <ContentIcon kind="productView" />
+                    <button
+                      type="button"
+                      className="pp-link"
+                      onClick={() => openPanel("products", { viewId: view.id }, view.name)}
+                    >
+                      {view.name}
+                    </button>
+                    <span className="pp-hint">Product view · {filterText(view.filter)}</span>
+                    <button
+                      type="button"
+                      className="pp-link pp-tree-edit"
+                      aria-label={`Edit product view ${view.name}`}
+                      onClick={() => editProductView(view)}
+                    >
+                      Edit
+                    </button>
+                  </div>
+                  <Description text={view.description} depth={depth + 1} />
+                </li>
+              ))}
             {(timelinesOf.get(id) ?? []).map((timeline) => (
               <li key={timeline.id} role="treeitem" aria-selected={false}>
                 <div
@@ -259,7 +315,7 @@ export function ProjectStructure() {
             {Array.isArray(nodePlans) &&
               nodePlans.length === 0 &&
               (timelinesOf.get(id) ?? []).length === 0 &&
-              !(isRoot && (wbsProjects.length > 0 || activityNetworks.length > 0)) &&
+              !isRoot &&
               children.length === 0 && (
                 <li className="pp-hint" style={{ paddingLeft: `${(depth + 1) * 1.2 + 1.8}rem` }}>
                   No plans or subprojects.
@@ -272,12 +328,47 @@ export function ProjectStructure() {
     );
   };
 
+  // A subproject needs administrator rights on its parent.
+  const canCreate = projects?.some((p) => p.id === project.id && p.canEdit) ?? false;
+
+  /** Show a new project in the tree: expand from the current project down to it. */
+  const created = (saved: Project) => {
+    setCreating(false);
+    watchProject(saved.id);
+    const above = ancestorIds([...(projects ?? []), { ...saved, canEdit: true }], saved.id);
+    for (const id of above.slice(0, above.indexOf(project.id) + 1))
+      if (!expanded.has(id)) setProjectExpanded(id, true);
+    void reloadProjects();
+  };
+
   return (
     <>
+      <h2>Plans and subprojects</h2>
+      {canCreate && (
+        <div className="pp-toolbar">
+          <button
+            type="button"
+            className="pp-primary"
+            title={`Create a subproject of ${project.name}`}
+            onClick={() => setCreating(true)}
+          >
+            + Project
+          </button>
+        </div>
+      )}
       <ErrorText error={error} />
       <ul role="tree" aria-label="Project structure" className="pp-tree">
         {renderNode(visible.find((p) => p.id === project.id) ?? null, 0)}
       </ul>
+      {creating && (
+        <ProjectDialog
+          project={null}
+          defaultParentId={project.id}
+          projects={projects ?? []}
+          onClose={() => setCreating(false)}
+          onSaved={created}
+        />
+      )}
       {editing && (
         <PlanDialog
           plan={editing.plan}

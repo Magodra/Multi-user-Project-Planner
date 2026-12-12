@@ -154,7 +154,7 @@ Rules that make `file://` work:
 
 ### Local accounts, invitations and email
 
-- **Invitations** (`UserService.invite`, `POST /api/users/invite`; local mode only):
+- **Invitations** (`UserService.invite`, `POST /api/users/invite`; local mode only; "+ User" on the Users page opens `UserDialog` without a user, with the first project, plan and role; "+ User" in the Members panel opens it for that project; it warns when the username (refused) or email ("Invite anyway") belongs to an existing user, `findExistingUser`):
   - Creates a local user without a password and emails a **set-password link**.
   - System administrators may invite anyone, also without a project, and may make the new user a system administrator.
   - Project administrators invite only into a project they administer, with a role. The user and the role assignment are saved in one transaction.
@@ -166,8 +166,11 @@ Rules that make `file://` work:
   - System administrators send new links from the Users page (`POST /api/users/:id/password-link`).
 - **Link URL**: `server.publicUrl`, otherwise the request's `Origin`, otherwise this server (`appUrlOf`). Clients opened from `file://` send `Origin: null`, so set `publicUrl` when the server does not host the client.
 - **Mail** (`/server/mail`): `mail.smtp` sends through nodemailer (`SmtpMailer`). Without `mail`, messages are written to the server log (`LogMailer`). Tests use `MemoryMailer`.
-- **When a link cannot be emailed** (no mail server, no address, or sending failed), the API returns it to the administrator (`PasswordLinkResult.setupUrl`) to pass on. This happens only for users who have no password yet, so a link cannot be used to take over an account in use.
-- **Users page** (`#/users`, system and project administrators): lists users with their memberships. Administrators add and remove roles in projects they administer. System administrators can also edit a user (`PATCH /api/users/:id`: name, email, system-administrator flag; the last system administrator cannot be removed). `PublicUser.invitationPending` marks local users who have not set a password yet.
+- **When a link cannot be emailed** (no mail server, no address, or sending failed), the API returns it to the administrator (`PasswordLinkResult.setupUrl`) to pass on. This happens only for users who have no password yet, so a link cannot be used to take over an account in use. For a user with a password and no mail server, the mail is only in the server log (`setupUrl` is null, `mailSent` false).
+- **Users page** (`#/users`, system and project administrators): lists users with their memberships. Administrators add and remove roles in projects they administer. System administrators can also edit a user (`UserDialog`, `PATCH /api/users/:id`: picture, name, email, phone, system-administrator flag; the last system administrator cannot be removed). `PublicUser.invitationPending` marks local users who have not set a password yet.
+- **Page tabs** (`components/PageHeader.tsx`): the projects page, the Users page and the workspace share one top bar, `PageHeader`: the tabs Projects and Users (Users only for system and project administrators) and, in the workspace, the open project on the left, the profile button and Sign out on the right. `Page` adds the scrolling content below it for the two pages; the workspace passes its menus as children.
+- **Own profile** (`components/ProfileButton.tsx`): the user's name at the top of the projects page, the Users page and the workspace opens the same `UserDialog`. `UserService.update` lets users change their own picture, name, email and phone; only system administrators change other users or the system-administrator flag.
+- **Profile picture** (`User.picture`): a data URL on the user (JPEG, PNG or WebP, at most 150,000 characters, `userPictureSchema`), because user lists carry it and `file://` clients cannot load authenticated image URLs. The client crops and scales it to 160 px (`userPicture.ts`). The AuditLog records only that it changed. `UserAvatar` shows it, or the initials.
 
 ## 3. Folder structure
 
@@ -176,7 +179,8 @@ Rules that make `file://` work:
   index.html, vite.config.ts, public/client-config.js
   /src
     /views         gantt/ (GanttAdapter = all DHTMLX code), timeline/ (layout.ts = conversion to ar-timeline-view), calendar/, reports/,
-                   approvals/ (inbox, baselines & change requests), project/ (plans and subprojects, members)
+                   approvals/ (inbox, baselines & change requests), project/ (plans and subprojects, members),
+                   wbs/ (WBS and activity network panels), products/ (Products panel, product and view dialogs, links section)
     /components    shared UI components and status badges
     /workspace     Dockview workspace, panel registry, project data + live updates
     /api           REST client (bearer token in memory) and WebSocket client
@@ -224,8 +228,9 @@ Unit and integration tests live next to the code as `*.test.ts`.
 | **Timeline** | User-defined timeline that items are dragged into. |
 | **Workspace/View** | The user's layout of open panels (plans, timelines, calendars), per user and project, plus `viewState` (UI state outside the panel layout, e.g. which projects are expanded in the Project panel's structure tree). |
 | **ReportDefinition** | Saved report setup that can be run repeatedly. |
-| **User / Role / Party** | Users, roles per project/plan, and parties (organisations/teams) that approve. A user has `preferences` (own UI settings kept across sign-ins, e.g. the projects page's expanded projects) and, while a set-password link is open, `passwordSetup` (hash + expiry; see §2). |
+| **User / Role / Party** | Users, roles per project/plan, and parties (organisations/teams) that approve. A user has an optional `phone` and `picture` (see §2), `preferences` (own UI settings kept across sign-ins, e.g. the projects page's expanded projects) and, while a set-password link is open, `passwordSetup` (hash + expiry; see §2). |
 | **AuditLog** | Immutable log of all changes and approvals. |
+| **Product / ProductLink / ProductView** | Products of a project with their configuration identifiers; their use (input) and production (output) by WBS elements and tasks; saved product filters. See §15. |
 
 ### Task kinds
 
@@ -245,6 +250,7 @@ There is one item entity, the **Task**. Its kind follows from its data:
 
 - A project's parent can be changed, but never to itself or one of its own subprojects (`assertValidProjectParent`).
 - Creating a subproject, or moving a project under another one, requires `project.admin` on the child **and** on the new parent.
+- **+ Project** opens `ProjectDialog` (also used for editing) at the top of the projects page (parent default: none, a top-level project) and of the Project panel (parent default: the current project; shown to its administrators).
 - The projects page shows the hierarchy as an expandable tree, collapsed by default. The expanded projects are stored in the user's profile (`User.preferences.expandedProjectIds`, `PUT /api/users/me/preferences`; UI state, not audited), so they are the same after signing in again. Creating a subproject or moving a project expands the tree down to it.
 - **Inactive** projects keep all their data and stay fully usable; the projects page hides them, together with all their subprojects (active or not), unless "Show inactive projects" is checked. Deactivating a project does not change its subprojects' own active flag.
 - Projects stored before these fields existed read as top-level, untyped and active (`normalizeProject`).
@@ -374,9 +380,9 @@ Each project starts with three definitions (Estimated, Current, Agreed); see `de
 ## 7. User interface
 
 - **Workspace with any number of panels**: users can open any number of plans, timelines and calendars side by side. The layout is saved as a Workspace.
-- **Top bar and icons**: the workspace's top bar has menus (Plans, Timelines, WBS, Activity networks; each lists its items and ends with "+ New …") and buttons (Calendar, Approvals, Reports, Project, Members) in `workspace/TopMenu.tsx`. Menus close when an item is chosen, on a click outside and on Esc, so an open menu never covers the panels. Every kind of content has an inline-SVG icon (`components/icons.tsx`, `ContentIcon`) used on the top bar, on Dockview tabs (`IconTab`, written like `DockviewDefaultTab` but naming each close button "Close <title>") and in the structure tree. "+ New plan…" opens `NewPlanDialog` and then the plan's Gantt.
-- **Members panel**: roles in the project (assign, remove) and inviting users, opened from the top bar.
-- **Project structure** (Project panel): a tree starting at the current project; under each project its plans first, then its subprojects (inactive ones hidden with their subtrees). Under the current project, after its plans: its WBSes and activity networks (with their scope), each with Edit, from `WorkspaceActions` (`wbsProjects`, `activityNetworks`, the same lists as the top bar), then its timelines. Edit opens `WBSProjectDialog` (title and description only; the project number is set on creation and in the WBS panel's form) or `ActivityNetworkDialog` in edit mode (`editActivityNetwork`: name, description, Delete; the scope is fixed after creation). Projects, plans, WBSes and activity networks show their description under the row (`Description`, `.pp-tree-desc`, up to three lines). Subprojects expand on demand and the expanded set is saved in the workspace's `viewState`. A subproject's plans open in the current workspace (its Gantt panel is titled with the subproject's name); the workspace subscribes to live changes of all its subprojects. Timelines belong to a project but can show tasks from any project.
+- **Top bar and icons**: the workspace's top bar has the page tabs on the left, the user on the right and, centred between them (on a row of their own below 1700px), menus (Plans, Timelines, WBS, Activity networks, Products; each lists its items and ends with "+ New …") and buttons (Calendar, Approvals, Reports, Project, Members) in `workspace/TopMenu.tsx`. Menus close when an item is chosen, on a click outside and on Esc, so an open menu never covers the panels. Every kind of content has an inline-SVG icon (`components/icons.tsx`, `ContentIcon`) used on the top bar, on Dockview tabs (`IconTab`, written like `DockviewDefaultTab` but naming each close button "Close <title>") and in the structure tree. "+ New plan…" opens `NewPlanDialog` and then the plan's Gantt.
+- **Members panel**: roles in the project, opened from the top bar. Project administrators get "+ Member" (`MemberDialog`: a role for an existing user), "+ User" (invite, local mode) and Remove. Role pickers default to EDITOR.
+- **Project structure** (Project panel): a tree starting at the current project; under each project its plans first, then its subprojects (inactive ones hidden with their subtrees). Under the current project, after its plans: its WBSes and activity networks (with their scope), each with Edit, from `WorkspaceActions` (`wbsProjects`, `activityNetworks`, the same lists as the top bar), then Products and its product views (with their filter; Edit opens `ProductViewDialog`; `productViews`, `editProductView`), then its timelines. Edit opens `WBSProjectDialog` (title and description only; the project number is set on creation and in the WBS panel's form) or `ActivityNetworkDialog` in edit mode (`editActivityNetwork`: name, description, Delete; the scope is fixed after creation). Projects, plans, WBSes and activity networks show their description under the row (`Description`, `.pp-tree-desc`, up to three lines). Subprojects expand on demand and the expanded set is saved in the workspace's `viewState`. A subproject's plans open in the current workspace (its Gantt panel is titled with the subproject's name); the workspace subscribes to live changes of all its subprojects. Timelines belong to a project but can show tasks from any project.
 - **Gantt**: hierarchy (WBS) with task IDs and a Predecessors column, dependency arrows, drag to move/resize, move up/down among siblings, indent/outdent (→ / ←), a today line, and a timeline scale (hours, days, weeks, months, quarters, years) with zoom −/+, Ctrl + wheel, Fit and Today. The scale logic is library-neutral in `views/gantt/scale.ts`.
 - **Baseline overlay**: select one or more baselines and show them as shadow/outline bars behind the active plan. Variances are colour-coded (earlier/later). Default: Agreed, Current, Estimated.
 - **Timelines**: user-configurable (name, time span, scale, rows/swimlanes). Tasks are **dragged in** from a plan; the timeline shows references, not copies.
@@ -457,6 +463,8 @@ data/
     links.json, dependencies.json, roles.json
     changeRequests/<id>.json, approvals/<id>.json
     timelines/, reports/, workspaces/
+    wbs/                            (see §14)
+    products/items/<productId>.json, products/views/<viewId>.json, products/links.json
     audit/<yyyy-mm>.jsonl           (append-only)
 ```
 
@@ -467,7 +475,7 @@ data/
 ### SqlAdapter
 
 - Migrations versioned in `/server/storage/sql/migrations`. Never modify a migration that has been run.
-- Core tables: `project, plan, plan_item, plan_item_reference, plan_link, dependency, baseline, baseline_item, baseline_definition, change_request, approval, timeline, timeline_entry, workspace, report_definition, app_user, party, oauth_client, role_assignment, audit_log`.
+- Core tables: `project, plan, plan_item, plan_item_reference, plan_link, dependency, baseline, baseline_item, baseline_definition, change_request, approval, timeline, timeline_entry, workspace, report_definition, app_user, party, oauth_client, role_assignment, audit_log`, plus the WBS tables (§14) and `product, product_link, product_view` (migration `0008_product`; §15).
 - `baseline_item` stores a snapshot of dates/duration per item per baseline.
 - Table layout (`storage/sql/tables.ts`): every entity table has `id`, `version`, `created_at`, `updated_at`, a `data` column holding the entity as JSON, and real indexed columns for each queryable field. `baseline_item` and `timeline_entry` are fully relational child tables. Adding a field that is not queryable (e.g. the project's `parentProjectId`, `projectType`, `active`) needs no migration: it lives in `data`.
 - Migrations are registered statically in `migrations/index.ts` (no file scanning) and import from `kysely/migration`. The server runs pending migrations at startup; `npm run migrate` does the same on demand.
@@ -608,8 +616,6 @@ A project can define **Work Breakdown Structures** to organize work hierarchical
 
 ### Design rationale
 
-Summarised from the original WBS design notes (`WBS-*.md`, since removed):
-
 - **Independent of Plans**: projects are organised by deliverables (WBS), by phased delivery (Plans), or both. So the WBS is not part of baselines, ChangeRequests or approvals; WBS changes are live.
 - **Activity networks are planning views**: dependencies between elements state intended order; they are not versioned and need no approval. The server checks their structure (no loops, see the dependency rules), but nothing is scheduled from them (§13).
 - **Stored, not recomputed**: `calculatedWBSCode` is stored on each placement so the tree can be shown and sorted without walking parents; it is recomputed for the moved element and its descendants on every move or code change.
@@ -666,7 +672,33 @@ Resources:
 
 ---
 
-## 15. Open decisions
+## 15. Products
+
+A project has **products**: documents, products, parts, software and drawings (`PRODUCT_TYPES`). Types: `/shared/src/product.types.ts`; rules: `/server/domain/products.ts`; service: `ProductService`.
+
+| Entity | Description |
+|---|---|
+| **Product** | `projectId`, `title`, `description`, `productType`, `source` (free text, default `"Project"`, e.g. `"GFI"`) and `configurations`: its configuration identifiers (revisions, versions, baselines), each `{ id, identifier, description? }`, stored on the product in the user's order. Identifiers are unique per product, ignoring case (`buildConfigurations`). |
+| **ProductLink** | A WBS element or a task uses (`INPUT`) or produces (`OUTPUT`) a product, optionally of one configuration (`configurationId`, null = the product in general). Exactly one of `wbsElementId` and `taskId`. Stored with the product's project; queryable by `projectId`, `productId`, `wbsElementId`, `taskId`. The same product, configuration and direction is linked to a target once. |
+| **ProductView** | A saved filter: `name`, `description`, `filter: { productTypes, sources }` (empty = any; sources compare ignoring case, `productMatches`). |
+| **ProductOverview** (API view, not stored) | A product with one `ConfigurationSummary` per configuration identifier (plus one for links without a configuration, if any): its output and input uses with resolved targets (task: plan, task ID, name, `finish`; WBS element: title and full code in each WBS; `hidden` for a task in a plan the user cannot read), `createdFrom`/`createdTo` and `multipleOutputTasks` (`summarizeProduct`). |
+
+- **Creation date**: a configuration identifier is created at the end of the task producing it (`taskFinish`: the last instant of the task, a milestone's date). When several tasks produce it, it is flagged (`multipleOutputTasks`, a ⚠ badge) and the date spans the earliest to the latest end. WBS elements have no dates and do not count.
+- **Removing a configuration identifier** (the full list is sent on update) keeps its links as links to the product in general (`configurationId: null`). Deleting a product removes its links. Deleting a task (also with its plan), a work package, a summary element or a WBS removes their links (`removeProductLinks`, in the same transaction; `WBSDeleteCascadeInfo.removedProductLinks`).
+- **Across the project tree**: a task may use products of any project in its tree (`rootProjectId`); a WBS element only its own project's. The task dialog lists the task's project's products.
+- **Access** (`ProductService`): reading needs `project.read`. Products and views are changed by editors of the project's plans, project-wide or of a single plan (`AccessService.requireProjectEditor`); linking a WBS element needs the same; linking a task needs `plan.edit` on the task's plan and read access to the product's project. All changes are audited; task links are logged in the task's project with `itemId`, so they appear in the task's audit log ("Product output added: …").
+- **Live updates**: `product`, `productLink`, `productView` events, for task links also to the task's project. The Products panel also reloads on `task`, `plan`, `wbsElement` and `wbsProject` events (names and dates shown).
+- **REST**: `GET/POST /api/projects/:id/products`, `GET /api/projects/:id/product-overview`, `GET/PUT/DELETE /api/products/:id`, `POST /api/products/:id/links`, `PUT/DELETE /api/product-links/:id`, `GET /api/items/:id/products`, `GET /api/wbs-elements/:id/products`, `GET/POST /api/projects/:id/product-views`, `PUT/DELETE /api/product-views/:id`.
+- **MCP**: `list_products` (filters `productType`, `source`; `details: true` returns the overview), `get_product`, `create_product`, `update_product`, `delete_product`, `link_product`, `update_product_link`, `unlink_product`; resource `planning://project/{id}/products` (overview and views).
+
+### UI
+
+- **Products panel** (`views/products/ProductsView.tsx`; panel kind `products`, params `{ viewId }`, null = all products): a table with a row group per product (type and source badges, title and Edit open `ProductDialog`) and a line per configuration identifier (identifier with its description; the **Configurations** toggle, `aria-pressed`, hides these lines): Created (`createdText`; ⚠ n tasks), Output of, Input to (a task opens its plan, a WBS element its WBS). Filter chips for types and sources (`ProductFilter`) and a text search. For all products, "Save as view…" opens `ProductViewDialog` with the current filter; in a view, "Save filter", "Reset filter" and "Edit view…".
+- **Top bar**: Products → All products, each product view, "+ New product view…". Product views have their own icon (`productView`, a sheet with a funnel); the tab of a view's panel uses it (`tabIconOf`).
+- **ProductDialog**: title, type, source (suggestions from the sources in use), description and the configuration identifiers (add, edit, remove; removing asks for confirmation), Delete product.
+- **ProductLinksSection** (`Input products` / `Output products`, each change saved at once): in the WBS element form (WBS and activity network panels) and in the task dialog (own tasks, "Products").
+
+## 16. Open decisions
 
 - **SAML** is not implemented: `auth.sso.protocol: "saml"` fails at startup with a clear message. OIDC is implemented. Adding SAML needs a library (e.g. `@node-saml/node-saml`) and a test IdP.
 - **Sessions** are kept in server memory: a restart signs everyone out, and the server must run as a single process (also assumed by the in-process event bus for live updates). Multi-instance deployments need a shared session store and event bus.

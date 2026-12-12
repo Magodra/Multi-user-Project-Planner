@@ -10,6 +10,8 @@ export type ContentKind =
   | "timeline"
   | "wbs"
   | "activityNetwork"
+  | "products"
+  | "productView"
   | "calendar"
   | "report"
   | "project"
@@ -94,6 +96,29 @@ export function ActivityNetworkIcon(p: IconProps) {
   );
 }
 
+/** Products: a package (a box with its lid seam and tape). */
+export function ProductsIcon(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M8 1.5l6 3v7l-6 3-6-3v-7z" />
+      <path d="M2 4.5l6 3 6-3M8 7.5v7" />
+      <path d="M5 3l6 3" strokeWidth={1} />
+    </Svg>
+  );
+}
+
+/** Product view: a document sheet with a filter funnel (a saved selection of products). */
+export function ProductViewIcon(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M2.5 1.5h6l3 3v3" />
+      <path d="M8.5 1.5v3h3" />
+      <path d="M2.5 1.5v13h5" />
+      <path d="M8.5 9h6l-2.4 2.8v2.7l-1.2-.7v-2z" fill="currentColor" strokeWidth={1} />
+    </Svg>
+  );
+}
+
 /** Calendar: a month sheet. */
 export function CalendarIcon(p: IconProps) {
   return (
@@ -152,6 +177,8 @@ const ICONS: Record<ContentKind, (p: IconProps) => ReactNode> = {
   timeline: TimelineIcon,
   wbs: WBSIcon,
   activityNetwork: ActivityNetworkIcon,
+  products: ProductsIcon,
+  productView: ProductViewIcon,
   calendar: CalendarIcon,
   report: ReportIcon,
   project: ProjectIcon,

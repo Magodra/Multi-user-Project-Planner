@@ -35,9 +35,9 @@ The story takes place on Monday 14 September 2026, which is where the red "today
 
 _Priya signs in and creates the subprojects._
 
-On the Projects page, the form below the tree creates a project. To make a subproject, choose its **Parent project**.
+On the Projects page, **+ Project** creates a project. To make a subproject, choose its **Parent project**.
 
-![The Projects page with a new subproject filled in](images/tutorial/01-new-subproject.png)
+![The New project dialog with a new subproject filled in](images/tutorial/01-new-subproject.png)
 
 Choose **Create project**. The tree opens to show the new project. Whoever creates a project becomes its administrator.
 
@@ -53,7 +53,7 @@ Click a project's name to open its workspace. Three parts of the top bar do this
 
 1. **Plans:** **+ New plan…** in the **Plans** menu creates a plan and opens it. The person who adds a plan becomes its owner.
 2. **Project:** the Project panel's structure tree lists plans and subprojects. Click any plan in the tree to open it, including plans in subprojects.
-3. **Members:** the Members panel lists who has which role. Choose a **User**, a **Plan** (or _All plans_) and a **Role**, then **Assign**.
+3. **Members:** the Members panel lists who has which role. Choose **+ Member**, then a **User**, a **Plan** (or _All plans_) and a **Role**, and **Add**.
 
 ![The Project panel with the structure tree](images/tutorial/03-project-panel.png)
 

@@ -42,6 +42,12 @@ import {
   updateWBSDependencyInput,
   linkWBSElementsInput,
   setTaskWBSLinkInput,
+  createProductInput,
+  updateProductInput,
+  createProductLinkInput,
+  updateProductLinkInput,
+  createProductViewInput,
+  updateProductViewInput,
 } from "@planning/shared";
 import type { Services } from "../services/Services.js";
 import { appUrlOf, ctxOf } from "./middleware.js";
@@ -692,6 +698,75 @@ export function apiRoutes(s: Services, publicUrl?: string): Router {
     } else {
       res.json(await s.items.unlinkTaskFromWorkPackage(ctx, p(req, "itemId")));
     }
+  });
+
+  // Products, their uses by WBS elements and tasks, and product views
+  r.get("/projects/:id/products", async (req, res) => {
+    res.json(await s.products.list(ctxOf(req), p(req, "id")));
+  });
+  /** Each product with a line per configuration identifier: producing/using tasks and elements, dates. */
+  r.get("/projects/:id/product-overview", async (req, res) => {
+    res.json(await s.products.overview(ctxOf(req), p(req, "id")));
+  });
+  r.post("/projects/:id/products", async (req, res) => {
+    res
+      .status(201)
+      .json(await s.products.create(ctxOf(req), p(req, "id"), createProductInput.parse(req.body)));
+  });
+  r.get("/products/:id", async (req, res) => {
+    res.json(await s.products.get(ctxOf(req), p(req, "id")));
+  });
+  r.put("/products/:id", async (req, res) => {
+    res.json(await s.products.update(ctxOf(req), p(req, "id"), updateProductInput.parse(req.body)));
+  });
+  r.delete("/products/:id", async (req, res) => {
+    await s.products.delete(ctxOf(req), p(req, "id"));
+    res.status(204).end();
+  });
+  r.post("/products/:id/links", async (req, res) => {
+    res
+      .status(201)
+      .json(
+        await s.products.addLink(ctxOf(req), p(req, "id"), createProductLinkInput.parse(req.body)),
+      );
+  });
+  r.put("/product-links/:id", async (req, res) => {
+    res.json(
+      await s.products.updateLink(ctxOf(req), p(req, "id"), updateProductLinkInput.parse(req.body)),
+    );
+  });
+  r.delete("/product-links/:id", async (req, res) => {
+    await s.products.removeLink(ctxOf(req), p(req, "id"));
+    res.status(204).end();
+  });
+  r.get("/items/:id/products", async (req, res) => {
+    res.json(await s.products.linksOfTask(ctxOf(req), p(req, "id")));
+  });
+  r.get("/wbs-elements/:id/products", async (req, res) => {
+    res.json(await s.products.linksOfElement(ctxOf(req), p(req, "id")));
+  });
+  r.get("/projects/:id/product-views", async (req, res) => {
+    res.json(await s.products.listViews(ctxOf(req), p(req, "id")));
+  });
+  r.post("/projects/:id/product-views", async (req, res) => {
+    res
+      .status(201)
+      .json(
+        await s.products.createView(
+          ctxOf(req),
+          p(req, "id"),
+          createProductViewInput.parse(req.body),
+        ),
+      );
+  });
+  r.put("/product-views/:id", async (req, res) => {
+    res.json(
+      await s.products.updateView(ctxOf(req), p(req, "id"), updateProductViewInput.parse(req.body)),
+    );
+  });
+  r.delete("/product-views/:id", async (req, res) => {
+    await s.products.deleteView(ctxOf(req), p(req, "id"));
+    res.status(204).end();
   });
 
   return r;

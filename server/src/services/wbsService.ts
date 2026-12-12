@@ -41,6 +41,7 @@ import {
 import type { StorageAdapter } from "../storage/StorageAdapter.js";
 import type { AuditService } from "./AuditService.js";
 import type { EventBus } from "./events.js";
+import { removeProductLinks } from "./ProductService.js";
 import { timeOrderedId } from "./support.js";
 
 export class WBSService {
@@ -134,6 +135,9 @@ export class WBSService {
       const summaries = (await tx.query("wbsElement", { wbsProjectId: id })).filter(
         (e) => !e.isWorkPackage,
       );
+      cascade.removedProductLinks = await removeProductLinks(tx, {
+        elementIds: summaries.map((s) => s.id),
+      });
       for (const s of summaries) {
         cascade.removedLinks += await deleteDependenciesOf(tx, s.id, removed);
         await tx.delete("wbsElement", s.id, s.version);
@@ -356,6 +360,7 @@ export class WBSService {
             cascade.removedTaskLinks += 1;
           }
         cascade.removedLinks += await deleteDependenciesOf(tx, id, removed);
+        cascade.removedProductLinks = await removeProductLinks(tx, { elementIds: [id] });
         await tx.delete("wbsElement", id, element.version);
         cascade.deletedElements = 1;
         return;
@@ -366,6 +371,9 @@ export class WBSService {
       const doomed = [nodes.find((n) => n.id === id)!, ...below.filter((n) => !n.isWorkPackage)];
       const lifted = below.filter((n) => n.isWorkPackage);
       const placements = await tx.query("wbsPlacement", { wbsProjectId: wbs.id });
+      cascade.removedProductLinks = await removeProductLinks(tx, {
+        elementIds: doomed.map((n) => n.id),
+      });
       for (const n of doomed) {
         cascade.removedLinks += await deleteDependenciesOf(tx, n.id, removed);
         const p = placements.find((x) => x.elementId === n.id);

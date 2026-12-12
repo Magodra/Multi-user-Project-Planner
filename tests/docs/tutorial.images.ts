@@ -147,6 +147,7 @@ test("tutorial pictures", async ({ page, request }) => {
 
   // ---- Part 1: Priya sets up the programme ----
   await signIn("priya");
+  await page.getByRole("button", { name: "+ Project", exact: true }).click();
   await page.getByPlaceholder("New project name").fill("Control Software");
   await page
     .getByLabel("Parent project", { exact: true })
@@ -197,11 +198,12 @@ test("tutorial pictures", async ({ page, request }) => {
   await tree.getByRole("button", { name: "Expand Control Software" }).click();
   await shot("03-project-panel");
   await menu("Members");
-  await page.locator("select[name=memberUserId]").selectOption({ label: "Marta Silva" });
+  await page.getByRole("button", { name: "+ Member", exact: true }).click();
+  await page.locator("select[name=memberUserId]").selectOption(users["marta"]!.id);
   await page.locator("select[name=memberPlanId]").selectOption({ label: "Customer contract" });
   await page.locator("select[name=memberRole]").selectOption("PLAN_OWNER");
   await shot("03b-members");
-  await page.getByRole("button", { name: "Assign", exact: true }).click();
+  await dialog.getByRole("button", { name: "Add", exact: true }).click();
   await expect(page.locator("td", { hasText: "Marta Silva" }).first()).toBeVisible();
 
   // Seed the plans.

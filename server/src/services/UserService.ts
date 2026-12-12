@@ -56,6 +56,11 @@ export function toPublicUser(user: User): PublicUser {
   return { ...rest, invitationPending: user.authSource === "local" && !passwordHash };
 }
 
+/** Changes for the audit log, which says that the picture changed but does not keep the image. */
+function withoutPicture({ picture, ...rest }: Omit<UpdateUserInput, "version">) {
+  return picture === undefined ? rest : { ...rest, picture: picture ? "changed" : "removed" };
+}
+
 export interface UserServiceOptions {
   passwordMinLength: number;
   roleMapping: Record<string, Role>;
@@ -324,9 +329,9 @@ export class UserService {
       if (user.authSource !== "local")
         throw new ValidationError(`${user.displayName} signs in through ${user.authSource}`);
       // A user with a password only gets the link by email (see `deliver`).
-      if (user.passwordHash && !(user.email && this.mailer.configured))
+      if (user.passwordHash && !user.email)
         throw new ValidationError(
-          `The link could not be emailed: ${user.email ? "no mail server is configured" : "the user has no email address"}`,
+          "The link could not be emailed: the user has no email address; add it with Edit",
         );
       const next = await tx.save("user", touch(user, ctx, { passwordSetup: link.setup }));
       await this.audit.record(tx, ctx, {
@@ -382,10 +387,19 @@ export class UserService {
     });
   }
 
-  /** Name, email and the system administrator flag (system administrators). */
+  /**
+   * Name, email, phone and picture: by the user and by system administrators.
+   * The system administrator flag: by system administrators only.
+   */
   async update(ctx: ServiceContext, userId: string, input: UpdateUserInput): Promise<PublicUser> {
-    if (!ctx.user.isSystemAdmin)
-      throw new ForbiddenError("Only system administrators can change users");
+    if (!ctx.user.isSystemAdmin) {
+      if (userId !== ctx.user.id)
+        throw new ForbiddenError("Only system administrators can change other users");
+      if (input.isSystemAdmin !== undefined)
+        throw new ForbiddenError(
+          "Only system administrators can change the system administrator flag",
+        );
+    }
     const { version, ...changes } = input;
     return this.storage.transaction(async (tx) => {
       const user = await tx.get("user", userId);
@@ -402,7 +416,7 @@ export class UserService {
         entityType: "user",
         entityId: userId,
         action: "update",
-        details: changes,
+        details: withoutPicture(changes),
       });
       return toPublicUser(saved);
     });
@@ -454,7 +468,7 @@ export class UserService {
   /** A local user without a password: it is set through the emailed link. */
   private async newLocalUser(
     ctx: ServiceContext,
-    input: { username: string; displayName: string; email: string },
+    input: Pick<InviteUserInput, "username" | "displayName" | "email" | "phone" | "picture">,
     isSystemAdmin: boolean,
   ): Promise<User> {
     const username = input.username.trim().toLowerCase();
@@ -465,6 +479,8 @@ export class UserService {
       username,
       displayName: input.displayName,
       email: input.email,
+      ...(input.phone && { phone: input.phone }),
+      ...(input.picture && { picture: input.picture }),
       authSource: "local",
       passwordHash: null,
       isSystemAdmin,
@@ -487,7 +503,8 @@ export class UserService {
   /**
    * Email a link. When it cannot be emailed, the link is handed back only for
    * users without a password: passing it on cannot take over an account that
-   * someone already uses.
+   * someone already uses. Without a mail server the mail is in the server log,
+   * where those who run the server find it.
    */
   private async deliver(user: User, url: string, mail: MailMessage): Promise<PasswordLinkResult> {
     let mailError: string;
@@ -497,6 +514,7 @@ export class UserService {
         await this.mailer.send(mail);
         if (this.mailer.configured) return { mailSent: true, setupUrl: null, mailError: null };
         mailError = "no mail server is configured";
+        if (user.passwordHash) return { mailSent: false, setupUrl: null, mailError };
       } catch (err) {
         console.error(`Sending mail to ${user.email} failed:`, err);
         mailError = "sending the email failed";

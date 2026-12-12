@@ -20,6 +20,7 @@ import { TaskApprovals } from "../approvals/TaskApprovals";
 import { TASK_DIALOG_TABS, TaskAuditLog, type TaskDialogTab } from "./TaskAuditLog";
 import { UsedInSection } from "./UsedInSection";
 import { WBSLinkSection } from "./WBSLinkSection";
+import { ProductLinksSection } from "../products/ProductLinksSection";
 
 interface Props {
   view: PlanView;
@@ -277,6 +278,16 @@ export function ItemDialog({ view, item, defaultParentId = null, onClose }: Prop
         {item && <TaskApprovals itemId={item.id} />}
         {item && item.ownership === "EXTERNAL" && <UsedInSection view={view} task={item} />}
         {item && <WBSLinkSection projectId={view.plan.projectId} task={item} disabled={!canEdit} />}
+        {item && (
+          <section className="pp-dialog-section">
+            <h3>Products</h3>
+            <ProductLinksSection
+              projectId={view.plan.projectId}
+              target={{ taskId: item.id }}
+              disabled={!canEdit}
+            />
+          </section>
+        )}
       </div>
       <ErrorText error={error} />
     </Dialog>

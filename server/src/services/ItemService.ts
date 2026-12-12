@@ -46,6 +46,7 @@ import type { AccessService } from "./AccessService.js";
 import type { AuditService } from "./AuditService.js";
 import type { AgreementUse } from "../domain/approvals.js";
 import { type ChangeEvent, type EventBus, perProject } from "./events.js";
+import { removeProductLinks } from "./ProductService.js";
 import { type ServiceContext, mustGet, newMeta, touch } from "./support.js";
 import {
   agreementUses,
@@ -326,6 +327,7 @@ export class ItemService {
       for (const d of await this.dependenciesOf(tx, itemId))
         await tx.delete("dependency", d.id, d.version);
       await supersedeOpenRequests(tx, ctx, this.audit, projectId, [itemId]);
+      await removeProductLinks(tx, { taskIds: [itemId] });
       await tx.delete("task", itemId, version);
       await rollUpPlan(tx, projectId, planId, project.calendar);
       await this.audit.record(tx, ctx, {

@@ -6,6 +6,7 @@
   --pp-border: #d5d9e0;
   --pp-primary: #2f6fde;
   --pp-primary-text: #ffffff;
+  --pp-toggle-on: #eef3fc;
   --pp-danger: #b42318;
   --pp-late: #b42318;
   --pp-early: #067647;
@@ -64,6 +65,10 @@ button,
   cursor: pointer;
   text-decoration: none;
   display: inline-block;
+}
+/* The display above would show hidden submit buttons (Enter submits a form). */
+button[hidden] {
+  display: none;
 }
 button:disabled {
   opacity: 0.55;
@@ -158,12 +163,45 @@ button:disabled {
 .pp-page {
   max-width: 900px;
   margin: 0 auto;
-  padding: 2rem 1rem;
+  padding: 1rem;
 }
-.pp-page-header {
+/* Projects and Users pages: the top bar stays, the content below it scrolls. */
+.pp-page-layout {
   display: flex;
-  align-items: center;
-  gap: 0.6rem;
+  flex-direction: column;
+  height: 100%;
+}
+.pp-page-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+/* Projects | Users | open project: the current one is underlined, on the top bar's border. */
+.pp-page-tabs {
+  grid-area: tabs;
+  min-width: 0;
+  display: flex;
+  align-self: end;
+  gap: 0.4rem;
+}
+.pp-page-tabs > * {
+  margin: 0 0 -1px;
+  padding: 0.5rem 0.8rem;
+  border-bottom: 3px solid transparent;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+  color: var(--pp-muted);
+  text-decoration: none;
+}
+.pp-page-tabs > a:hover {
+  color: var(--pp-text);
+  border-bottom-color: var(--pp-border);
+}
+.pp-page-tabs > [aria-current] {
+  color: var(--pp-primary);
+  border-bottom-color: var(--pp-primary);
 }
 
 .pp-cards {
@@ -243,12 +281,9 @@ button:disabled {
   flex: 1;
   min-width: 12rem;
 }
-.pp-invite-details {
-  margin: 0.6rem 0;
-}
-.pp-invite-details > summary {
-  cursor: pointer;
-  color: var(--pp-primary);
+.pp-warning {
+  color: var(--pp-pending);
+  margin: 0.4rem 0;
 }
 .pp-tree,
 .pp-tree-group {
@@ -293,6 +328,12 @@ button:disabled {
 }
 .pp-icon-timeline {
   color: var(--pp-slot-1);
+}
+.pp-icon-products {
+  color: #b45309;
+}
+.pp-icon-productView {
+  color: #0f766e;
 }
 .pp-tab {
   gap: 0.35rem;
@@ -432,26 +473,81 @@ button:disabled {
 body:has(.pp-workspace) {
   overflow: hidden;
 }
+/* The top bar of every page: page tabs | the workspace's panel menus, centred | user. */
 .pp-topbar {
-  display: flex;
-  gap: 0.4rem;
+  display: grid;
+  grid-template: "tabs menu user" auto / minmax(0, 1fr) auto minmax(max-content, 1fr);
+  column-gap: 1rem;
   align-items: center;
-  padding: 0.4rem 0.6rem;
+  padding: 0 0.6rem;
   background: var(--pp-surface);
   border-bottom: 1px solid var(--pp-border);
 }
-.pp-brand {
-  font-weight: 700;
+.pp-page-tabs .pp-project-name {
+  min-width: 4rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pp-topbar-menu {
+  grid-area: menu;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.4rem;
+  padding: 0.4rem 0;
+}
+.pp-topbar-user {
+  grid-area: user;
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.4rem;
+  padding: 0.4rem 0;
+  white-space: nowrap;
+}
+/* Too narrow for one row: the menus get their own, below the tabs. */
+@media (max-width: 1700px) {
+  .pp-topbar {
+    grid-template: "tabs user" auto "menu menu" auto / minmax(0, 1fr) auto;
+  }
+  .pp-topbar-menu {
+    border-top: 1px solid var(--pp-border);
+    margin: 0 -0.6rem;
+  }
+}
+/* The signed-in user's button, and user pictures (or initials). */
+.pp-profile {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  text-align: left;
+}
+.pp-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 1.4rem;
+  height: 1.4rem;
+  border-radius: 50%;
+  overflow: hidden;
+  background: var(--pp-toggle-on);
   color: var(--pp-primary);
-  text-decoration: none;
-  margin-right: 0.4rem;
-}
-.pp-project-name {
+  font-size: 0.65rem;
   font-weight: 600;
-  margin-right: 0.6rem;
 }
-.pp-user {
-  color: var(--pp-muted);
+.pp-avatar-large {
+  width: 4rem;
+  height: 4rem;
+  font-size: 1.5rem;
+}
+.pp-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.pp-picture-row {
+  align-items: center;
+  margin-bottom: 0.6rem;
 }
 .pp-dock {
   flex: 1;
@@ -527,6 +623,11 @@ body:has(.pp-workspace) {
   align-items: center;
   flex-wrap: wrap;
   padding-bottom: 0.4rem;
+}
+/* A toolbar toggle that is on (Dependencies, Configurations). */
+.pp-toolbar button[aria-pressed="true"] {
+  background: var(--pp-toggle-on);
+  border-color: var(--pp-primary);
 }
 .pp-title-input {
   font-weight: 600;
@@ -735,6 +836,23 @@ body:has(.pp-workspace) {
 }
 
 /* Calendar */
+/* FullCalendar's buttons look like the app's; the active view like a toggle that is on. */
+.pp-calendar .fc {
+  --fc-button-text-color: var(--pp-text);
+  --fc-button-bg-color: var(--pp-surface);
+  --fc-button-border-color: var(--pp-border);
+  --fc-button-hover-bg-color: var(--pp-bg);
+  --fc-button-hover-border-color: var(--pp-border);
+  --fc-button-active-bg-color: var(--pp-toggle-on);
+  --fc-button-active-border-color: var(--pp-primary);
+}
+.pp-calendar .fc .fc-button.fc-button-primary:not(:disabled):focus {
+  box-shadow: none;
+}
+.pp-calendar .fc .fc-button.fc-button-primary:not(:disabled):focus-visible {
+  outline: 2px solid var(--pp-primary);
+  outline-offset: 1px;
+}
 .pp-calendar .fc {
   flex: 1;
   min-height: 0;
@@ -857,4 +975,128 @@ body:has(.pp-workspace) {
 .pp-dialog-section {
   border-top: 1px solid var(--pp-border);
   margin-top: 0.6rem;
+}
+
+/* Products panel, product filters and product links (views/products) */
+.pp-products .pp-scroll {
+  flex: 1;
+  padding: 0;
+}
+.pp-product-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 1rem;
+  padding-bottom: 0.3rem;
+}
+.pp-product-filter fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+  border: none;
+  margin: 0;
+  padding: 0;
+}
+.pp-product-filter legend {
+  float: left;
+  color: var(--pp-muted);
+  font-size: 0.85rem;
+  margin-right: 0.2rem;
+}
+.pp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  border: 1px solid var(--pp-border);
+  border-radius: 999px;
+  padding: 0.05rem 0.55rem 0.05rem 0.35rem;
+  font-size: 0.85rem;
+  cursor: pointer;
+  user-select: none;
+}
+.pp-chip:has(input:checked) {
+  border-color: var(--pp-primary);
+  background: color-mix(in srgb, var(--pp-primary) 10%, transparent);
+}
+.pp-chip input {
+  margin: 0;
+}
+.pp-product-table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--pp-surface);
+  color: var(--pp-muted);
+  font-weight: 500;
+  font-size: 0.85rem;
+}
+.pp-product-table tbody + tbody .pp-product-row th {
+  padding-top: 0.8rem;
+}
+.pp-product-row th {
+  font-weight: normal;
+}
+.pp-product-row .pp-row {
+  align-items: center;
+  margin: 0;
+}
+.pp-product-title {
+  font-weight: 600;
+}
+.pp-product-desc {
+  display: block;
+  color: var(--pp-muted);
+  font-size: 0.85rem;
+  white-space: pre-line;
+}
+.pp-config-row td {
+  vertical-align: top;
+}
+.pp-config-row td:first-child {
+  padding-left: 1.6rem;
+}
+.pp-config-id {
+  font-weight: 500;
+}
+.pp-product-uses {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.pp-b-ptype {
+  color: #b45309;
+}
+.pp-b-source {
+  color: #0f766e;
+}
+.pp-product-configs {
+  border: 1px solid var(--pp-border);
+  border-radius: 4px;
+  margin: 0.6rem 0 0;
+  padding: 0.3rem 0.6rem 0.6rem;
+}
+.pp-product-config-row {
+  align-items: center;
+  flex-wrap: nowrap;
+  margin: 0.3rem 0;
+}
+.pp-product-config-row input {
+  min-width: 0;
+  flex: 1;
+}
+.pp-product-link-list {
+  list-style: none;
+  margin: 0.2rem 0;
+  padding: 0;
+}
+.pp-product-link-list .pp-row,
+.pp-product-link-add {
+  align-items: center;
+  margin: 0.2rem 0;
+}
+.pp-product-link-name {
+  flex: 1;
+  min-width: 6rem;
+}
+.pp-product-links select {
+  max-width: 14rem;
 }

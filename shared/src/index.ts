@@ -1,5 +1,6 @@
 export * from "./types.js";
 export * from "./wbs.types.js";
+export * from "./product.types.js";
 export * from "./api.js";
 export * from "./schemas.js";
 export * from "./time/index.js";

@@ -5,10 +5,10 @@
  * administer; the server enforces all of it.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
 import {
   ROLES,
   type AuthInfo,
+  type InviteResult,
   type PasswordLinkResult,
   type Plan,
   type ProjectSummary,
@@ -18,8 +18,11 @@ import {
 } from "@planning/shared";
 import { api } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
-import { InviteUserForm, PasswordLinkNotice } from "../components/InviteUserForm";
-import { Badge, Dialog, Empty, ErrorText, Field, useAction } from "../components/ui";
+import { InvitedNotice, PasswordLinkNotice } from "../components/PasswordLinkNotice";
+import { Page } from "../components/PageHeader";
+import { Badge, Empty, ErrorText, Field, useAction } from "../components/ui";
+import { UserAvatar } from "../components/UserAvatar";
+import { UserDialog } from "../components/UserDialog";
 
 interface Data {
   info: AuthInfo;
@@ -29,15 +32,19 @@ interface Data {
 }
 
 export function UsersPage() {
-  const { user: me, signOut } = useAuth();
+  const { user: me } = useAuth();
   const [data, setData] = useState<Data | null>(null);
   const [search, setSearch] = useState("");
   const [withoutProjects, setWithoutProjects] = useState(false);
   const [editing, setEditing] = useState<PublicUser | null>(null);
-  const [linkResult, setLinkResult] = useState<{
-    email: string;
-    result: PasswordLinkResult;
+  const [inviting, setInviting] = useState(false);
+  const [invited, setInvited] = useState<InviteResult | null>(null);
+  /** The user last sent a password link, and how it went (shown on the user's card). */
+  const [linkSent, setLinkSent] = useState<{
+    userId: string;
+    result: PasswordLinkResult | null;
   } | null>(null);
+  const link = useAction();
   const { busy, error, run } = useAction();
 
   const reload = useCallback(
@@ -68,31 +75,19 @@ export function UsersPage() {
     return map;
   }, [data?.memberships]);
 
-  const header = (
-    <header className="pp-page-header">
-      <Link to="/">← Projects</Link>
-      <h1>Users</h1>
-      <span className="pp-spacer" />
-      <span>{me?.displayName}</span>
-      <button type="button" onClick={() => void signOut()}>
-        Sign out
-      </button>
-    </header>
-  );
+  const page = {
+    current: "users" as const,
+    showUsers: true,
+    onProfileSaved: () => void reload(),
+    className: "pp-users-page",
+  };
 
-  if (!data)
-    return (
-      <main className="pp-page">
-        {header}
-        {error ? <ErrorText error={error} /> : <p>Loading…</p>}
-      </main>
-    );
+  if (!data) return <Page {...page}>{error ? <ErrorText error={error} /> : <p>Loading…</p>}</Page>;
   if (!sysAdmin && adminProjects.length === 0)
     return (
-      <main className="pp-page">
-        {header}
+      <Page {...page}>
         <Empty>Only system administrators and project administrators can manage users.</Empty>
-      </main>
+      </Page>
     );
 
   const needle = search.trim().toLowerCase();
@@ -100,39 +95,32 @@ export function UsersPage() {
     .filter(
       (u) =>
         !needle ||
-        [u.displayName, u.username, u.email].some((v) => v.toLowerCase().includes(needle)),
+        [u.displayName, u.username, u.email, u.phone ?? ""].some((v) =>
+          v.toLowerCase().includes(needle),
+        ),
     )
     .filter((u) => !withoutProjects || !byUser.has(u.id))
     .sort((a, b) => a.displayName.localeCompare(b.displayName));
   const local = data.info.mode === "local";
 
   return (
-    <main className="pp-page pp-users-page">
-      {header}
+    <Page {...page}>
       <ErrorText error={error} />
       {local ? (
-        <section>
-          <h2>Invite a user</h2>
-          <p className="pp-hint">
-            The user gets an email with a link to set a password.
-            {!sysAdmin && " You can invite users into the projects you administer."}
-          </p>
-          <InviteUserForm
-            projects={adminProjects}
-            allowNoProject={sysAdmin}
-            canMakeSystemAdmin={sysAdmin}
-            onInvited={() => void reload()}
-          />
-        </section>
+        <div className="pp-toolbar">
+          <button type="button" className="pp-primary" onClick={() => setInviting(true)}>
+            + User
+          </button>
+        </div>
       ) : (
         <p className="pp-hint">
           Users are created when they first sign in through{" "}
           {data.info.mode === "sso" ? "single sign-on" : "LDAP"}. Connect them to projects here.
         </p>
       )}
+      {invited && <InvitedNotice result={invited} />}
 
       <section>
-        <h2>All users</h2>
         <div className="pp-row">
           <Field label="Search">
             <input
@@ -140,7 +128,7 @@ export function UsersPage() {
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Name, username or email"
+              placeholder="Name, username, email or phone"
             />
           </Field>
           <label className="pp-check">
@@ -153,15 +141,16 @@ export function UsersPage() {
             Only users without projects
           </label>
         </div>
-        {linkResult && <PasswordLinkNotice email={linkResult.email} result={linkResult.result} />}
         {shown.length === 0 && <Empty>No users match.</Empty>}
         <ul className="pp-cards pp-user-list">
           {shown.map((u) => (
             <li key={u.id} className="pp-card pp-user" data-username={u.username}>
               <header className="pp-row">
+                <UserAvatar name={u.displayName} picture={u.picture} />
                 <span>
                   <b>{u.displayName}</b> <span className="pp-hint">{u.username}</span>
                   {u.email && <span className="pp-hint"> · {u.email}</span>}
+                  {u.phone && <span className="pp-hint"> · {u.phone}</span>}
                 </span>
                 {u.isSystemAdmin && (
                   <Badge className="pp-b-admin" title="System administrator: all rights everywhere">
@@ -182,15 +171,19 @@ export function UsersPage() {
                 {sysAdmin && local && u.authSource === "local" && (
                   <button
                     type="button"
-                    disabled={busy}
-                    onClick={() =>
-                      void run(async () => {
-                        setLinkResult(null);
+                    disabled={busy || link.busy}
+                    onClick={() => {
+                      setLinkSent({ userId: u.id, result: null });
+                      void link.run(async () => {
                         const result = await api.users.sendPasswordLink(u.id);
-                        setLinkResult({ email: u.email, result });
-                      })
+                        setLinkSent({ userId: u.id, result });
+                      });
+                    }}
+                    title={
+                      u.invitationPending
+                        ? "Email a new link to set a password; older links stop working"
+                        : "Email the user a link to reset the password; older links stop working"
                     }
-                    title="Email a new link to set a password; older links stop working"
                   >
                     {u.invitationPending ? "Send invitation again" : "Send password link"}
                   </button>
@@ -201,6 +194,14 @@ export function UsersPage() {
                   </button>
                 )}
               </header>
+              {linkSent?.userId === u.id && (
+                <>
+                  <ErrorText error={link.error} />
+                  {linkSent.result && (
+                    <PasswordLinkNotice email={u.email} result={linkSent.result} />
+                  )}
+                </>
+              )}
               <Memberships
                 memberships={byUser.get(u.id) ?? []}
                 canRemove={(projectId) => adminIds.has(projectId)}
@@ -226,6 +227,19 @@ export function UsersPage() {
           ))}
         </ul>
       </section>
+      {inviting && (
+        <UserDialog
+          user={null}
+          projects={adminProjects}
+          existingUserHint="To add an existing user to a project, use Add to project in the list."
+          onClose={() => setInviting(false)}
+          onInvited={(result) => {
+            setInviting(false);
+            setInvited(result);
+            void reload();
+          }}
+        />
+      )}
       {editing && (
         <UserDialog
           user={editing}
@@ -236,7 +250,7 @@ export function UsersPage() {
           }}
         />
       )}
-    </main>
+    </Page>
   );
 }
 
@@ -307,7 +321,7 @@ function AddToProject({
 }) {
   const [projectId, setProjectId] = useState("");
   const [planId, setPlanId] = useState("");
-  const [role, setRole] = useState<Role>("VIEWER");
+  const [role, setRole] = useState<Role>("EDITOR");
   const [plans, setPlans] = useState<Plan[]>([]);
 
   useEffect(() => {
@@ -376,79 +390,5 @@ function AddToProject({
         </>
       )}
     </div>
-  );
-}
-
-/** Name, email and the system administrator flag (system administrators). */
-function UserDialog({
-  user,
-  onClose,
-  onSaved,
-}: {
-  user: PublicUser;
-  onClose(): void;
-  onSaved(): void;
-}) {
-  const [displayName, setDisplayName] = useState(user.displayName);
-  const [email, setEmail] = useState(user.email);
-  const [isSystemAdmin, setIsSystemAdmin] = useState(user.isSystemAdmin);
-  const { busy, error, run } = useAction();
-  const save = () =>
-    run(async () => {
-      await api.users.update(user.id, {
-        version: user.version,
-        displayName,
-        email,
-        isSystemAdmin,
-      });
-      onSaved();
-    });
-  return (
-    <Dialog
-      title={`Edit user ${user.username}`}
-      onClose={onClose}
-      footer={
-        <>
-          <span className="pp-spacer" />
-          <button type="button" onClick={onClose}>
-            Cancel
-          </button>
-          <button
-            type="button"
-            className="pp-primary"
-            disabled={busy || !displayName}
-            onClick={() => void save()}
-          >
-            Save
-          </button>
-        </>
-      }
-    >
-      <Field label="Display name">
-        <input
-          name="editUserDisplayName"
-          value={displayName}
-          onChange={(e) => setDisplayName(e.target.value)}
-        />
-      </Field>
-      <Field label="Email">
-        <input
-          name="editUserEmail"
-          type="email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-        />
-      </Field>
-      <label className="pp-check">
-        <input
-          type="checkbox"
-          name="editUserSystemAdmin"
-          checked={isSystemAdmin}
-          onChange={(e) => setIsSystemAdmin(e.target.checked)}
-        />
-        System administrator
-      </label>
-      <ErrorText error={error} />
-    </Dialog>
   );
 }

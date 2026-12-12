@@ -15,8 +15,14 @@ interface LinkMail {
   hours: number;
 }
 
-function linkMessage(mail: LinkMail, subject: string, intro: string, action: string): MailMessage {
-  const validity = `The link can be used once and is valid for ${mail.hours} hours.`;
+function linkMessage(
+  mail: LinkMail,
+  subject: string,
+  intro: string,
+  action: string,
+  note = "",
+): MailMessage {
+  const validity = `The link can be used once and is valid for ${mail.hours} hours.${note && ` ${note}`}`;
   return {
     to: mail.to,
     subject,
@@ -61,12 +67,14 @@ export function signUpMail(mail: LinkMail): MailMessage {
   );
 }
 
+/** To a user who has a password: reset it. */
 export function passwordLinkMail(mail: LinkMail): MailMessage {
   return linkMessage(
     mail,
-    "Set your Project Planner password",
-    "An administrator has sent you a link to set a new password.",
-    "Set your password",
+    "Reset your Project Planner password",
+    "An administrator has sent you a link to reset your password.",
+    "Choose a new password",
+    "Your current password works until you have chosen a new one.",
   );
 }
 
