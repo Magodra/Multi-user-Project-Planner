@@ -15,6 +15,7 @@ import {
 } from "@planning/shared";
 import { Field } from "../../components/ui";
 import { ProductLinksSection } from "../products/ProductLinksSection";
+import { WorkPackageTasksSection } from "./WorkPackageTasksSection";
 
 const TYPES: { value: WBSDependencyType; text: string }[] = [
   { value: "FS", text: "FS: finish to start" },
@@ -207,6 +208,7 @@ export function WBSElementForm({
         </fieldset>
       </form>
 
+      {element.isWorkPackage && <WorkPackageTasksSection elementId={element.id} />}
       <section aria-label="Incoming dependencies">
         <h4>Incoming dependencies (predecessors)</h4>
         {rows(incoming, (d) => d.fromElementId)}

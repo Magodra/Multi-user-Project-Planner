@@ -193,7 +193,7 @@ export class ItemService {
           : null;
       return { task: await mustGet(tx, "task", itemId), proposal };
     });
-    this.events.emit(await this.eventFor(saved.task, "update"));
+    this.events.emit(await this.eventFor(saved.task, "update", existing));
     this.emitProposal(saved.proposal);
     return saved.task;
   }
@@ -1101,7 +1101,7 @@ export class ItemService {
   }
 
   /**
-   * Link a task to a WBS work package.
+   * Link a task to a WBS work package, instead of the one it may be linked to.
    *
    * Requirements:
    * - The task must exist and be editable in its plan
@@ -1144,7 +1144,7 @@ export class ItemService {
     });
 
     // Emit change event
-    this.events.emit(await this.eventFor(saved, "link_task_to_work_package"));
+    this.events.emit(await this.eventFor(saved, "link_task_to_work_package", task));
 
     return saved;
   }
@@ -1187,21 +1187,25 @@ export class ItemService {
     });
 
     // Emit change event
-    this.events.emit(await this.eventFor(saved, "unlink_task_from_work_package"));
+    this.events.emit(await this.eventFor(saved, "unlink_task_from_work_package", task));
 
     return saved;
   }
 
   /**
    * Changes are pushed to every plan using the task or one of its activities
-   * (their dates roll up), in any project. `before` adds the activities a
-   * moved task left.
+   * (their dates roll up), and to the project of its work package, whose WBS
+   * panels list it. `before` adds the activities and the work package it left.
    */
   private async eventFor(task: Task, action: string, before?: Task): Promise<ChangeEvent[]> {
     const { projectIds, planIds } = await taskChangeAudience(
       this.storage,
       before ? [task, before] : [task],
     );
+    for (const id of new Set([task.wbsWorkPackageId, before?.wbsWorkPackageId])) {
+      const element = id ? await this.storage.get("wbsElement", id) : null;
+      if (element && !projectIds.includes(element.projectId)) projectIds.push(element.projectId);
+    }
     return perProject(projectIds, { entityType: "task", entityId: task.id, action, planIds });
   }
 }

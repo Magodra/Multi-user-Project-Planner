@@ -70,6 +70,9 @@ export const MCP_TOOL_NAMES = [
   "create_wbs_element",
   "update_wbs_element",
   "delete_wbs_element",
+  "link_task_to_work_package",
+  "unlink_task_from_work_package",
+  "list_task_work_package_links",
   "list_activity_networks",
   "get_activity_network",
   "create_activity_network",
@@ -442,6 +445,45 @@ export function createMcpServer(services: Services, ctx: ServiceContext): McpSer
       inputSchema: { elementId: id },
     },
     ({ elementId }) => run(() => services.wbs.deleteElement(ctx, elementId)),
+  );
+
+  server.registerTool(
+    "link_task_to_work_package",
+    {
+      title: "Link task to work package",
+      description:
+        "Connect a task to a WBS work package (not a summary element). A task has one work package: a new link replaces the old one. Several tasks, also from different plans, can share a work package.",
+      inputSchema: { taskId: id, workPackageId: id },
+    },
+    ({ taskId, workPackageId }) =>
+      run(() => services.items.linkTaskToWorkPackage(ctx, taskId, workPackageId)),
+  );
+
+  server.registerTool(
+    "unlink_task_from_work_package",
+    {
+      title: "Unlink task from work package",
+      description:
+        "Remove the connection between a task and its WBS work package. Both stay. Fails if the task has no work package.",
+      inputSchema: { taskId: id },
+    },
+    ({ taskId }) => run(() => services.items.unlinkTaskFromWorkPackage(ctx, taskId)),
+  );
+
+  server.registerTool(
+    "list_task_work_package_links",
+    {
+      title: "List task to work package links",
+      description:
+        "The connections between tasks and WBS work packages in a project (the task or the work package belongs to it), each with the task, its plan and dates, and the work package with its code in the master WBS. Optionally of one plan, task and/or work package. `hidden` counts those of tasks in plans you cannot read.",
+      inputSchema: {
+        projectId: id,
+        planId: id.optional(),
+        taskId: id.optional(),
+        workPackageId: id.optional(),
+      },
+    },
+    ({ projectId, ...filter }) => run(() => services.wbs.listTaskLinks(ctx, projectId, filter)),
   );
 
   server.registerTool(

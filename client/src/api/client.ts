@@ -67,6 +67,7 @@ import type {
   Workspace,
   WBSProject,
   WorkPackage,
+  WorkPackageTasks,
   WBSElement,
   WBSNode,
   ActivityNetwork,
@@ -334,6 +335,8 @@ export const api = {
     /** The project's work packages, shared by all its WBSes. */
     workPackages: (projectId: UUID) =>
       get<WorkPackage[]>(`/api/projects/${enc(projectId)}/work-packages`),
+    /** The tasks linked to a work package, from any plan. */
+    tasksOfWorkPackage: (id: UUID) => get<WorkPackageTasks>(`/api/wbs-elements/${enc(id)}/tasks`),
     createElement: (input: CreateWBSElementInput) => post<WBSNode>("/api/wbs-elements", input),
     updateElement: (id: UUID, input: UpdateWBSElementInput) =>
       put<WBSNode>(`/api/wbs-elements/${enc(id)}`, input),

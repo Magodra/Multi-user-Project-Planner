@@ -13,7 +13,7 @@
  *   at the WBS's top level.
  */
 
-import type { UUID, Versioned } from "./types.js";
+import type { IsoDateTime, UUID, Versioned } from "./types.js";
 
 /**
  * Root level of a WBS in a project.
@@ -95,6 +95,41 @@ export interface WBSNode {
 /** A work package outside any WBS, with its code in the project's master WBS (null: no WBS). */
 export interface WorkPackage extends WBSElement {
   wbsCode: string | null;
+}
+
+/** A task linked to a work package (`Task.wbsWorkPackageId`), for display. */
+export interface WorkPackageTask {
+  taskId: UUID;
+  projectId: UUID;
+  planId: UUID;
+  planName: string;
+  taskNumber: number;
+  name: string;
+  start: IsoDateTime;
+  /** The task's end: the last instant of the task (its date for a milestone). */
+  finish: IsoDateTime;
+}
+
+/** The tasks linked to a work package, from any plan and project, by start. */
+export interface WorkPackageTasks {
+  tasks: WorkPackageTask[];
+  /** How many more there are in plans the user cannot read. */
+  hidden: number;
+}
+
+/** The connection between a task and its work package. */
+export interface TaskWorkPackageLink extends WorkPackageTask {
+  workPackageId: UUID;
+  /** Null when the work package is in a project the user cannot read. */
+  workPackageTitle: string | null;
+  /** Its code in its project's master WBS. */
+  workPackageCode: string | null;
+}
+
+export interface TaskWorkPackageLinks {
+  links: TaskWorkPackageLink[];
+  /** How many more there are for tasks in plans the user cannot read. */
+  hidden: number;
 }
 
 /**

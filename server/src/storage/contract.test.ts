@@ -99,6 +99,20 @@ describe.each(allBackends)("StorageAdapter contract: $name", (backend) => {
     expect(ids).toEqual([...ids].sort());
   });
 
+  it("finds tasks by their work package, also after linking and unlinking", async () => {
+    const wbsWorkPackageId = randomUUID();
+    const find = async () => (await storage.query("task", { wbsWorkPackageId })).map((t) => t.id);
+    const linked = await storage.save("task", task(projectId, "p1", { wbsWorkPackageId }));
+    let other = await storage.save("task", task(projectId, "p2"));
+    expect(await find()).toEqual([linked.id]);
+    other = await storage.save("task", { ...other, wbsWorkPackageId });
+    expect(await find()).toEqual([linked.id, other.id].sort());
+    await storage.save("task", { ...linked, wbsWorkPackageId: null });
+    const { wbsWorkPackageId: _, ...unlinked } = other;
+    await storage.save("task", unlinked);
+    expect(await find()).toEqual([]);
+  });
+
   it("rejects filters on non-queryable fields", async () => {
     await expect(storage.query("task", { name: "x" })).rejects.toBeInstanceOf(ValidationError);
   });

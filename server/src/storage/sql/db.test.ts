@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DummyDriver, Kysely, MysqlAdapter, MysqlIntrospector, MysqlQueryCompiler } from "kysely";
 import type { AnyDb } from "./db.js";
-import { parseMariadbUrl } from "./db.js";
+import { createKysely, parseMariadbUrl } from "./db.js";
 import { getMigrations } from "./migrations/index.js";
 
 describe("parseMariadbUrl", () => {
@@ -34,6 +34,34 @@ describe("parseMariadbUrl", () => {
 
   it("rejects other URL schemes", () => {
     expect(() => parseMariadbUrl("postgres://u:p@h/db")).toThrow(/mariadb:\/\//);
+  });
+});
+
+describe("0009_task_work_package", () => {
+  it("fills the work package column of tasks stored before", async () => {
+    const db = createKysely({ dialect: "sqlite", connectionString: ":memory:" });
+    const { "0009_task_work_package": last, ...before } = getMigrations("sqlite");
+    for (const migration of Object.values(before)) await migration.up(db);
+    const insert = (id: string, task: object) =>
+      db
+        .insertInto("plan_item")
+        .values({ id, version: 1, created_at: "", updated_at: "", data: JSON.stringify(task) })
+        .execute();
+    await insert("linked", { wbsWorkPackageId: "wp1" });
+    await insert("unlinked", { wbsWorkPackageId: null });
+    await insert("never", { notes: '"wbsWorkPackageId":"x"' });
+    await last!.up(db);
+    const rows = await db
+      .selectFrom("plan_item")
+      .select(["id", "wbs_work_package_id"])
+      .orderBy("id")
+      .execute();
+    expect(rows).toEqual([
+      { id: "linked", wbs_work_package_id: "wp1" },
+      { id: "never", wbs_work_package_id: null },
+      { id: "unlinked", wbs_work_package_id: null },
+    ]);
+    await db.destroy();
   });
 });
 

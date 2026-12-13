@@ -78,7 +78,7 @@ export type Filter = Record<string, FilterValue>;
 export const QUERYABLE_FIELDS: { [K in EntityType]: readonly (keyof EntityMap[K] & string)[] } = {
   project: [],
   plan: ["projectId"],
-  task: ["projectId", "planId", "parentId"],
+  task: ["projectId", "planId", "parentId", "wbsWorkPackageId"],
   planItemReference: ["projectId", "planId", "itemId"],
   planLink: ["projectId", "fromPlanId", "toPlanId", "referenceId"],
   dependency: ["projectId", "fromItemId", "toItemId"],

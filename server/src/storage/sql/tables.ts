@@ -39,7 +39,15 @@ const planId = s("planId", "plan_id");
 export const TABLES: Record<EntityType, TableSpec> = {
   project: { table: "project", columns: [] },
   plan: { table: "plan", columns: [projectId] },
-  task: { table: "plan_item", columns: [projectId, planId, s("parentId", "parent_id")] },
+  task: {
+    table: "plan_item",
+    columns: [
+      projectId,
+      planId,
+      s("parentId", "parent_id"),
+      s("wbsWorkPackageId", "wbs_work_package_id"),
+    ],
+  },
   planItemReference: {
     table: "plan_item_reference",
     columns: [projectId, planId, s("itemId", "item_id")],

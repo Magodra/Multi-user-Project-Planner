@@ -645,4 +645,105 @@ describe.each(serviceBackends)("WBS access on $name", (backend) => {
     await update(null);
     expect((await items.get(f.alice, task.id)).wbsWorkPackageId ?? null).toBeNull();
   });
+
+  it("lists a work package's tasks from every plan, and tells its project of changes", async () => {
+    const f = await createFixture(storage);
+    const { wbs, items, projects, plans } = f.services;
+    const w = await wbs.createWBSProject(f.admin, f.project.id, {
+      name: "W",
+      description: "",
+      projectNumber: 1,
+    });
+    const add = (title: string, isWorkPackage: boolean) =>
+      wbs.createElement(f.admin, w.id, { wbsProjectId: w.id, title, isWorkPackage });
+    const [work, summary] = [await add("Work", true), await add("Summary", false)];
+    const other = await projects.create(f.admin, {
+      name: "Other",
+      projectType: "",
+      description: "",
+      parentProjectId: null,
+    });
+    const otherPlan = await plans.create(f.admin, other.id, {
+      name: "Secret",
+      planType: "x",
+      description: "",
+      ownerPartyId: null,
+    });
+    const create = (planId: string, name: string, start: string, duration = 2) =>
+      items.create(f.admin, {
+        planId,
+        parentId: null,
+        name,
+        start,
+        duration,
+        granularity: "days",
+        notes: "",
+        ownership: "INTERNAL",
+      });
+    const late = await create(f.planA.id, "Late", "2026-02-02T00:00:00.000Z");
+    const early = await create(f.planB.id, "Early", "2026-01-05T00:00:00.000Z", 0);
+    const foreign = await create(otherPlan.id, "Foreign", "2026-01-12T00:00:00.000Z");
+    for (const t of [late, early, foreign])
+      await items.linkTaskToWorkPackage(f.admin, t.id, work.id);
+
+    const names = async (ctx: ServiceContext) => {
+      const { tasks, hidden } = await wbs.tasksOfWorkPackage(ctx, work.id);
+      return [tasks.map((t) => `${t.planName}: ${t.name}`), hidden];
+    };
+    const [a, b] = [f.planA.name, f.planB.name];
+    expect(await names(f.admin)).toEqual([[`${b}: Early`, "Secret: Foreign", `${a}: Late`], 0]);
+    expect(await names(f.carol)).toEqual([[`${b}: Early`, `${a}: Late`], 1]);
+    expect((await wbs.tasksOfWorkPackage(f.carol, work.id)).tasks[1]).toMatchObject({
+      taskId: late.id,
+      planId: f.planA.id,
+      taskNumber: late.taskNumber,
+      finish: "2026-02-03T23:59:59.999Z",
+    });
+    expect(await wbs.tasksOfWorkPackage(f.carol, summary.id)).toEqual({ tasks: [], hidden: 0 });
+    await expect(wbs.tasksOfWorkPackage(f.outsider, work.id)).rejects.toThrow(ForbiddenError);
+
+    // All links of a project, or of one plan, task or work package.
+    const links = async (ctx: ServiceContext, projectId: string, filter = {}) => {
+      const { links, hidden } = await wbs.listTaskLinks(ctx, projectId, filter);
+      return [links.map((l) => `${l.name} > ${l.workPackageCode} ${l.workPackageTitle}`), hidden];
+    };
+    await create(f.planA.id, "Not linked", "2026-01-05T00:00:00.000Z");
+    const all = ["Early > 1 Work", "Foreign > 1 Work", "Late > 1 Work"];
+    expect(await links(f.admin, f.project.id)).toEqual([all, 0]);
+    expect(await links(f.admin, f.project.id, { workPackageId: work.id })).toEqual([all, 0]);
+    expect(await links(f.admin, other.id)).toEqual([[all[1]], 0]);
+    expect(await links(f.carol, f.project.id)).toEqual([[all[0], all[2]], 1]);
+    expect(await links(f.carol, f.project.id, { planId: f.planA.id })).toEqual([[all[2]], 0]);
+    expect(await links(f.carol, f.project.id, { taskId: early.id })).toEqual([[all[0]], 0]);
+    expect(await links(f.carol, f.project.id, { planId: f.planA.id, taskId: early.id })).toEqual([
+      [],
+      0,
+    ]);
+    await expect(links(f.carol, f.project.id, { taskId: crypto.randomUUID() })).rejects.toThrow(
+      /not found/i,
+    );
+    await expect(links(f.carol, other.id)).rejects.toThrow(ForbiddenError);
+    // A work package in a project the user cannot read: its id only.
+    const hiddenWBS = await wbs.createWBSProject(f.admin, other.id, {
+      name: "H",
+      description: "",
+      projectNumber: 1,
+    });
+    const secret = await wbs.createElement(f.admin, hiddenWBS.id, {
+      wbsProjectId: hiddenWBS.id,
+      title: "Secret work",
+    });
+    await items.linkTaskToWorkPackage(f.admin, late.id, secret.id);
+    expect(
+      (await wbs.listTaskLinks(f.carol, f.project.id, { taskId: late.id })).links,
+    ).toMatchObject([{ workPackageId: secret.id, workPackageTitle: null, workPackageCode: null }]);
+    await items.linkTaskToWorkPackage(f.admin, late.id, work.id);
+
+    // The WBS's project hears of the unlinking of a task in another project.
+    const heard: (string | null)[] = [];
+    f.services.events.subscribe((e) => heard.push(e.projectId));
+    await items.unlinkTaskFromWorkPackage(f.admin, foreign.id);
+    expect(heard.sort()).toEqual([f.project.id, other.id].sort());
+    expect(await names(f.carol)).toEqual([[`${b}: Early`, `${a}: Late`], 0]);
+  });
 });

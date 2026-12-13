@@ -609,6 +609,10 @@ export function apiRoutes(s: Services, publicUrl?: string): Router {
   r.get("/wbs-elements/:id/placements", async (req, res) => {
     res.json(await s.wbs.getPlacements(ctxOf(req), p(req, "id")));
   });
+  /** The tasks linked to a work package, from any plan. */
+  r.get("/wbs-elements/:id/tasks", async (req, res) => {
+    res.json(await s.wbs.tasksOfWorkPackage(ctxOf(req), p(req, "id")));
+  });
   // The project's work packages, shared by all its WBSes.
   r.get("/projects/:projectId/work-packages", async (req, res) => {
     res.json(await s.wbs.listWorkPackages(ctxOf(req), p(req, "projectId")));

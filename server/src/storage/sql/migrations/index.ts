@@ -13,6 +13,7 @@ import { migration as m0005 } from "./0005_wbs.js";
 import { migration as m0006 } from "./0006_wbs_dependency.js";
 import { migration as m0007 } from "./0007_wbs_placement.js";
 import { migration as m0008 } from "./0008_product.js";
+import { migration as m0009 } from "./0009_task_work_package.js";
 
 export function getMigrations(dialect: SqlDialectName): Record<string, Migration> {
   return {
@@ -24,5 +25,6 @@ export function getMigrations(dialect: SqlDialectName): Record<string, Migration
     "0006_wbs_dependency": m0006(dialect),
     "0007_wbs_placement": m0007(dialect),
     "0008_product": m0008(dialect),
+    "0009_task_work_package": m0009(dialect),
   };
 }

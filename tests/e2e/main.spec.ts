@@ -1330,6 +1330,36 @@ test("build a WBS in the graph, edit elements in the form and link a task", asyn
     page.getByRole("status").filter({ hasText: "linked to the work package" }),
   ).toBeVisible();
 
+  // The work package's form lists the task, and follows changes; a click opens its plan.
+  await node("Frame").click();
+  const connected = form.getByRole("region", { name: "Connected tasks", exact: true });
+  await expect(connected.getByRole("listitem")).toHaveCount(1);
+  await expect(connected.getByRole("listitem")).toContainText("Delivery");
+  await connected.getByRole("button", { name: "1 Weld frame", exact: true }).click();
+  await expect(page.getByRole("tab", { name: "Delivery", exact: true })).toHaveClass(
+    /dv-active-tab/,
+  );
+  await page.locator(".gantt_task_line").first().dblclick();
+  const taskDialog = page.getByRole("dialog");
+  const workPackage = taskDialog.locator("select[name=wbsWorkPackageId]");
+  await workPackage.selectOption({ label: "(none)" });
+  await expect(workPackage).toBeEnabled();
+  await expect(workPackage).toHaveValue("");
+  await page.keyboard.press("Escape");
+  await expect(taskDialog).toHaveCount(0);
+  await page.getByRole("tab", { name: "Crane", exact: true }).click();
+  await expect(connected).toContainText("None.");
+  // Linked again, the list of the open form follows at once.
+  // The form takes part of the panel: fit the graph, so the work package is in view.
+  await page.getByRole("button", { name: "Reset layout", exact: true }).click();
+  await expect(node("Frame")).toBeInViewport({ ratio: 1 });
+  await dragWithMouse(
+    page,
+    page.locator(".pp-outline-row", { hasText: "Weld frame" }),
+    node("Frame"),
+  );
+  await expect(connected.getByRole("listitem")).toHaveCount(1);
+
   // Activity networks have their own tab, opened from the top bar.
   await page.locator(".pp-topbar summary", { hasText: "Activity networks" }).click();
   await page.getByRole("button", { name: "+ New activity network…", exact: true }).click();

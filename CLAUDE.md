@@ -624,6 +624,7 @@ A project can define **Work Breakdown Structures** to organize work hierarchical
 - Multiple Tasks (across different Plans and projects) can link to the same Work Package.
 - A Task cannot link to a summary element (only Work Packages). The task dialog lists the project's work packages (`GET /api/projects/:projectId/work-packages`).
 - Unlinking is always allowed; deleting a work package removes its Task links.
+- A work package's form (WBS and activity network panels) lists its **connected tasks** from every plan (`WorkPackageTasksSection`, `WBSService.tasksOfWorkPackage`); those in plans the user cannot read are only counted. Task events also go to the project of the task's work package (`eventFor`), so the list is live across projects.
 
 ### WBS Hierarchy Rules
 
@@ -669,7 +670,7 @@ A project can define **Work Breakdown Structures** to organize work hierarchical
 
 From the original design, still open:
 
-- The number of linked tasks per work package in the WBS panel.
+- The number of linked tasks per work package on the nodes of the WBS graph (the element form lists the tasks).
 - `ActivityNetwork.viewState` (zoom, pan) exists in the schema and API but the client does not save or restore it.
 
 ### Storage
@@ -691,7 +692,7 @@ From the original design, still open:
 - `wbs_dependency` (migration `0006_wbs_dependency`): WBSDependency; queryable by `projectId`, `wbsProjectId`, `fromElementId`, `toElementId`
 
 New column on `plan_item`:
-- `wbs_work_package_id` (nullable FK to wbs_element, only valid if isWorkPackage=true)
+- `wbs_work_package_id` (nullable, the work package's id; added by `0005_wbs`, filled since `0009_task_work_package`): `Task.wbsWorkPackageId` is queryable
 
 ### Audit Log
 
@@ -708,9 +709,9 @@ Tools:
 - Get WBS tree (with Work Packages leaf-only view)
 - Create/update/delete WBSElements; `get_wbs_element` returns the element with its placements; `list_work_packages`
 - Get, list, create, update and delete Activity Networks, and the dependencies they show
-- Task links: `wbsWorkPackageId` of `create_task` and `update_task` (null unlinks)
+- Task links: `link_task_to_work_package` (replaces the old link), `unlink_task_from_work_package`, `list_task_work_package_links` (of a project: the task or the work package belongs to it; optionally one plan, task and/or work package; `WBSService.listTaskLinks`); also `wbsWorkPackageId` of `create_task` and `update_task` (null unlinks)
 - WBS dependencies: `list_wbs_dependencies`, `add_wbs_dependency`, `link_wbs_elements` (FS chain), `update_wbs_dependency`, `delete_wbs_dependency`
-- REST: `GET /api/wbs-elements/:id/placements`, `GET /api/projects/:projectId/work-packages`, `GET/POST /api/wbs-projects/:id/dependencies`, `POST /api/wbs-projects/:id/dependencies/chain`, `PUT/DELETE /api/wbs-dependencies/:id`
+- REST: `GET /api/wbs-elements/:id/placements`, `GET /api/wbs-elements/:id/tasks`, `PUT /api/items/:id/wbs-link`, `GET /api/projects/:projectId/work-packages`, `GET/POST /api/wbs-projects/:id/dependencies`, `POST /api/wbs-projects/:id/dependencies/chain`, `PUT/DELETE /api/wbs-dependencies/:id`
 
 Resources:
 - `planning://project/{id}/wbs/{wbsProjectId}` — read-only WBS tree

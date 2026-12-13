@@ -17,6 +17,8 @@ import type {
   CreateWBSDependencyInput,
   CreateWBSElementInput,
   CreateWBSProjectInput,
+  Task,
+  TaskWorkPackageLinks,
   UUID,
   UpdateWBSDependencyInput,
   UpdateWBSElementInput,
@@ -28,6 +30,8 @@ import type {
   WBSPlacement,
   WBSProject,
   WorkPackage,
+  WorkPackageTask,
+  WorkPackageTasks,
 } from "@planning/shared";
 import { masterFirst } from "@planning/shared";
 import { ConflictError, ValidationError } from "../domain/errors.js";
@@ -39,13 +43,14 @@ import {
   descendants,
   siblingsWith,
 } from "../domain/wbsTree.js";
+import { taskFinish } from "../domain/products.js";
 import type { StorageAdapter } from "../storage/StorageAdapter.js";
 import type { AccessService } from "./AccessService.js";
 import type { AuditService } from "./AuditService.js";
 import type { EventBus } from "./events.js";
 import { removeProductLinks } from "./ProductService.js";
 import { removeFromReports } from "./reports/ReportService.js";
-import { type ServiceContext, timeOrderedId } from "./support.js";
+import { type ServiceContext, mustGet, timeOrderedId } from "./support.js";
 
 export class WBSService {
   constructor(
@@ -280,6 +285,119 @@ export class WBSService {
   }
 
   /**
+   * The tasks linked to a work package, in any plan. Those in plans the user
+   * cannot read are only counted. A summary element has none.
+   */
+  async tasksOfWorkPackage(ctx: ServiceContext, elementId: UUID): Promise<WorkPackageTasks> {
+    const element = await mustGet(this.storage, "wbsElement", elementId);
+    await this.access.require(ctx, element.projectId, null, "project.read");
+    const linked = await this.storage.query("task", { wbsWorkPackageId: elementId });
+    const tasks = (await this.readableTasks(ctx, linked)).map((r) => r.shown);
+    return { tasks, hidden: linked.length - tasks.length };
+  }
+
+  /**
+   * The connections between tasks and work packages that concern a project: the
+   * task or the work package belongs to it. Optionally of one plan, task and/or
+   * work package.
+   */
+  async listTaskLinks(
+    ctx: ServiceContext,
+    projectId: UUID,
+    filter: { planId?: UUID; taskId?: UUID; workPackageId?: UUID } = {},
+  ): Promise<TaskWorkPackageLinks> {
+    await this.access.require(ctx, projectId, null, "project.read");
+    const { planId, taskId, workPackageId } = filter;
+    // An unknown id is an error, not an empty list.
+    const task = taskId ? await mustGet(this.storage, "task", taskId) : null;
+    if (planId) await mustGet(this.storage, "plan", planId);
+    if (workPackageId) await mustGet(this.storage, "wbsElement", workPackageId);
+
+    const own = new Set(
+      (await this.storage.query("wbsElement", { projectId }))
+        .filter((e) => e.isWorkPackage)
+        .map((e) => e.id),
+    );
+    const candidates: Task[] = [];
+    if (task) candidates.push(task);
+    else if (workPackageId)
+      candidates.push(...(await this.storage.query("task", { wbsWorkPackageId: workPackageId })));
+    else if (planId) candidates.push(...(await this.storage.query("task", { planId })));
+    else {
+      candidates.push(...(await this.storage.query("task", { projectId })));
+      // Tasks of other projects linked to this one's work packages.
+      for (const id of own)
+        for (const t of await this.storage.query("task", { wbsWorkPackageId: id }))
+          if (t.projectId !== projectId) candidates.push(t);
+    }
+    const linked = candidates.filter(
+      (t) =>
+        t.wbsWorkPackageId &&
+        (t.projectId === projectId || own.has(t.wbsWorkPackageId)) &&
+        (!planId || t.planId === planId) &&
+        (!workPackageId || t.wbsWorkPackageId === workPackageId),
+    );
+
+    const readable = await this.readableTasks(ctx, linked);
+    const packages = new Map<UUID, { title: string; code: string | null } | null>();
+    const codes = new Map<UUID, Map<UUID, string>>();
+    const links: TaskWorkPackageLinks["links"] = [];
+    for (const { task: t, shown } of readable) {
+      const id = t.wbsWorkPackageId!;
+      if (!packages.has(id)) {
+        const element = await this.storage.get("wbsElement", id);
+        if (element && (await this.access.canDo(ctx, element.projectId, null, "project.read"))) {
+          if (!codes.has(element.projectId))
+            codes.set(element.projectId, await masterCodes(this.storage, element.projectId));
+          const code = codes.get(element.projectId)!.get(id) ?? null;
+          packages.set(id, { title: element.title, code });
+        } else packages.set(id, null);
+      }
+      const work = packages.get(id);
+      links.push({
+        ...shown,
+        workPackageId: id,
+        workPackageTitle: work?.title ?? null,
+        workPackageCode: work?.code ?? null,
+      });
+    }
+    return { links, hidden: linked.length - readable.length };
+  }
+
+  /** The tasks in plans the user can read, for display, by start. */
+  private async readableTasks(
+    ctx: ServiceContext,
+    tasks: Task[],
+  ): Promise<{ task: Task; shown: WorkPackageTask }[]> {
+    /** Plan names; null for a plan the user cannot read. */
+    const planNames = new Map<UUID, string | null>();
+    const result: { task: Task; shown: WorkPackageTask }[] = [];
+    for (const task of tasks) {
+      if (!planNames.has(task.planId)) {
+        const readable = await this.access.canDo(ctx, task.projectId, task.planId, "plan.read");
+        const plan = readable ? await this.storage.get("plan", task.planId) : null;
+        planNames.set(task.planId, plan?.name ?? null);
+      }
+      const planName = planNames.get(task.planId) ?? null;
+      if (planName === null) continue;
+      const shown = {
+        taskId: task.id,
+        projectId: task.projectId,
+        planId: task.planId,
+        planName,
+        taskNumber: task.taskNumber,
+        name: task.name,
+        start: task.start,
+        finish: taskFinish(task),
+      };
+      result.push({ task, shown });
+    }
+    return result.sort(
+      (a, b) => a.task.start.localeCompare(b.task.start) || a.task.name.localeCompare(b.task.name),
+    );
+  }
+
+  /**
    * A new element in WBS `wbsProjectId`, under `parentId` (a summary element of
    * that WBS) or at the top level, at place `sortOrder` or last. A work package is
    * also added to every other WBS of the project, last at the top level.
@@ -441,11 +559,10 @@ export class WBSService {
       if (element.isWorkPackage) {
         for (const p of await tx.query("wbsPlacement", { elementId: id }))
           await tx.delete("wbsPlacement", p.id, p.version);
-        for (const task of await tx.query("task", {}))
-          if (task.wbsWorkPackageId === id) {
-            await tx.save("task", { ...task, wbsWorkPackageId: null });
-            cascade.removedTaskLinks += 1;
-          }
+        for (const task of await tx.query("task", { wbsWorkPackageId: id })) {
+          await tx.save("task", { ...task, wbsWorkPackageId: null });
+          cascade.removedTaskLinks += 1;
+        }
         cascade.removedLinks += await deleteDependenciesOf(tx, id, removed);
         cascade.removedProductLinks = await removeProductLinks(tx, { elementIds: [id] });
         await tx.delete("wbsElement", id, element.version);

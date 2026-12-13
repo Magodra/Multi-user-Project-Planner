@@ -280,6 +280,32 @@ describe.each(serviceBackends)("MCP server on $name", (backend) => {
       wbsWorkPackageId: wp.id,
     });
     expect(task.wbsWorkPackageId).toBe(wp.id);
+    const connected = async () =>
+      (
+        await ok<{ links: { taskId: string }[] }>("list_task_work_package_links", {
+          projectId,
+          workPackageId: wp.id,
+        })
+      ).links.map((l) => l.taskId);
+    expect(await connected()).toEqual([task.id]);
+    await ok("unlink_task_from_work_package", { taskId: task.id });
+    expect(await connected()).toEqual([]);
+    expect((await call("unlink_task_from_work_package", { taskId: task.id })).isError).toBe(true);
+    await ok("link_task_to_work_package", { taskId: task.id, workPackageId: wp.id });
+    expect(await connected()).toEqual([task.id]);
+    expect(
+      await ok("list_task_work_package_links", { projectId, planId: f.planA.id, taskId: task.id }),
+    ).toMatchObject({
+      links: [{ taskId: task.id, workPackageId: wp.id, workPackageTitle: "Dig" }],
+      hidden: 0,
+    });
+    const summary = await ok<Entity>("create_wbs_element", {
+      wbsProjectId: first.id,
+      title: "Ground",
+      isWorkPackage: false,
+    });
+    const refused = { taskId: task.id, workPackageId: summary.id };
+    expect((await call("link_task_to_work_package", refused)).text).toContain("summary element");
     await ok("update_activity_network", {
       networkId: network.id,
       version: network.version,
@@ -296,7 +322,7 @@ describe.each(serviceBackends)("MCP server on $name", (backend) => {
       { id: first.id, isMaster: true },
     ]);
     const logged = (await f.services.audit.list(f.alice, projectId)).filter((e) =>
-      /wbs|network/.test(e.action),
+      /wbs|network|task_/.test(e.action),
     );
     expect(logged.map((e) => [e.action, e.origin])).toEqual([
       ["create_wbs_project", "MCP"],
@@ -304,6 +330,9 @@ describe.each(serviceBackends)("MCP server on $name", (backend) => {
       ["create_wbs_element", "MCP"],
       ["create_activity_network", "MCP"],
       ["update_wbs_project", "MCP"],
+      ["unlink_task_from_work_package", "MCP"],
+      ["link_task_to_work_package", "MCP"],
+      ["create_wbs_element", "MCP"],
       ["update_activity_network", "MCP"],
       ["delete_wbs_element", "MCP"],
       ["delete_activity_network", "MCP"],
