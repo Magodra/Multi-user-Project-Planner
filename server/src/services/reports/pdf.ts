@@ -19,6 +19,7 @@ import {
   type PageAreas,
   type PageFormat,
   type Picture,
+  type RecordField,
   type ReportDocument,
   type Section,
   type Shape,
@@ -401,6 +402,75 @@ function drawTable(p: Pages, columns: TableColumn[], rows: TableCell[][]): void 
   for (const r of rows) drawRow(r, false);
 }
 
+const LABEL_SIZE = 7;
+/** The label line above a record field's value. */
+const LABEL_LINE = 10;
+
+/**
+ * A record: rows of labelled fields, the fields of a row sharing its width.
+ * On one page when it fits; otherwise it is split between rows. A row never
+ * spans pages: a very long value is cut.
+ */
+function drawRecord(p: Pages, rows: RecordField[][]): void {
+  const width = p.width;
+  const most = Math.max(1, Math.floor((p.body - 40 - LABEL_LINE) / ROW_LINE));
+  const laid = rows.map((fields) => {
+    const w = width / fields.length;
+    const lines = fields.map((f) => wrapText(f.text, TABLE_SIZE, w - 2 * CELL_PAD, f.bold));
+    const count = Math.min(most, Math.max(1, ...lines.map((l) => l.length)));
+    return { fields, w, lines, count, height: LABEL_LINE + count * ROW_LINE + 5 };
+  });
+  const total = laid.reduce((sum, r) => sum + r.height, 0);
+  if (total <= p.body - 40) p.need(total);
+  laid.forEach((row, i) => {
+    p.need(row.height);
+    const top = p.y;
+    if (i === 0) p.rect(MARGIN, top, width, row.height, "#f1f3f6");
+    row.fields.forEach((f, j) => {
+      const x = MARGIN + j * row.w;
+      p.text(x + CELL_PAD, top + 8, f.label, LABEL_SIZE, COLORS.muted);
+      row.lines[j]!.slice(0, row.count).forEach((text, l) =>
+        p.text(
+          x + CELL_PAD,
+          top + LABEL_LINE + 8 + l * ROW_LINE,
+          text,
+          TABLE_SIZE,
+          f.muted ? COLORS.muted : COLORS.text,
+          f.bold,
+        ),
+      );
+    });
+    const bottom = top + row.height;
+    p.line(
+      [
+        [MARGIN, top],
+        [MARGIN + width, top],
+      ],
+      COLORS.border,
+      0.5,
+    );
+    p.line(
+      [
+        [MARGIN, bottom],
+        [MARGIN + width, bottom],
+      ],
+      COLORS.border,
+      0.5,
+    );
+    for (let j = 0; j <= row.fields.length; j++)
+      p.line(
+        [
+          [MARGIN + j * row.w, top],
+          [MARGIN + j * row.w, bottom],
+        ],
+        COLORS.border,
+        0.5,
+      );
+    p.y = bottom;
+  });
+  p.y += 10;
+}
+
 /** A picture and its caption, together at most as high as the page. `height` is that of both. */
 function pictureSize(p: Pages, picture: Picture) {
   const { lines: caption, height: below } = captionOf(p, picture.caption);
@@ -512,6 +582,9 @@ function layOut(doc: ReportDocument, headingPages: Map<string, number>) {
             break;
           case "table":
             drawTable(p, b.columns, b.rows);
+            break;
+          case "record":
+            drawRecord(p, b.rows);
             break;
           case "figure":
             drawFigure(p, section, b);

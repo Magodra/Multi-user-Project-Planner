@@ -19,11 +19,12 @@ describe("elementChoices", () => {
     expect(groups.map((g) => [g.title, g.choices.map((c) => c.label)])).toEqual([
       ["Text and pictures", ["Heading", "Text", "Picture"]],
       ["Pages", ["Index", "Page break", "Header and footer", "No front page"]],
-      ["Project content", ["Plan", "WBS", "Timeline", "Activity network"]],
+      ["Project content", ["Plan", "WBS", "Work packages", "Timeline", "Activity network"]],
       ["Lists", ["Task list", "WBS list", "Product list", "Member list"]],
       ["Project metrics", ["Project statistics", "WBS size", "Task size", "Product size"]],
     ]);
-    const [plan, wbs, timeline] = groups[2]!.choices.map((c) => c.create("e1")) as [
+    const [plan, wbs, workPackages, timeline] = groups[2]!.choices.map((c) => c.create("e1")) as [
+      ReportElement,
       ReportElement,
       ReportElement,
       ReportElement,
@@ -32,6 +33,8 @@ describe("elementChoices", () => {
     expect(plan).toMatchObject({ id: "e1", kind: "plan", planId: "p1" });
     expect(defaultTitle(plan, sources)).toBe("Plan: Contract");
     expect(wbs).toMatchObject({ kind: "wbsGraph", wbsProjectId: null, dependencies: false });
+    expect(workPackages).toMatchObject({ kind: "workPackages", wbsProjectId: null });
+    expect(defaultTitle(workPackages, sources)).toBe("Work packages");
     expect(timeline).toMatchObject({ timelineId: null });
     expect(defaultTitle(timeline, sources)).toBe("Timeline");
   });

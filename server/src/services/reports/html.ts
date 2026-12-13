@@ -22,6 +22,8 @@ function escapeHtml(s: string): string {
   );
 }
 
+const RECORD_COLUMNS = 12;
+
 const n = (v: number) => String(Number(v.toFixed(2)));
 const points = (list: [number, number][]) => list.map(([x, y]) => `${n(x)},${n(y)}`).join(" ");
 
@@ -63,6 +65,19 @@ function block(b: Block, headings: Map<Section, ReportHeading>): string {
       return entries.length === 0
         ? '<p class="note">No headings.</p>'
         : `<ul class="index">${entries.map((e) => `<li style="padding-left:${n(e.indent * 1.5)}em"><a href="#${e.id}">${escapeHtml(e.title)}</a></li>`).join("")}</ul>`;
+    }
+    case "record": {
+      // A grid of 12 columns: rows of 1, 2, 3, 4 or 6 fields share it evenly.
+      const rows = b.rows.map((fields) => {
+        const span = Math.floor(RECORD_COLUMNS / fields.length);
+        const tds = fields.map((f, i) => {
+          const colspan = i === fields.length - 1 ? RECORD_COLUMNS - span * i : span;
+          const cls = ["value", f.muted && "note", f.bold && "bold"].filter(Boolean).join(" ");
+          return `<td colspan="${colspan}"><div class="field">${escapeHtml(f.label)}</div><div class="${cls}">${escapeHtml(f.text)}</div></td>`;
+        });
+        return `<tr>${tds.join("")}</tr>`;
+      });
+      return `<table class="record"><colgroup>${"<col>".repeat(RECORD_COLUMNS)}</colgroup><tbody>\n${rows.join("\n")}\n</tbody></table>`;
     }
     case "table": {
       const right = b.columns.map((c) => (c.align ? ' class="right"' : ""));
@@ -136,6 +151,8 @@ h2{margin:1.6em 0 .5em;break-after:avoid}
 table{border-collapse:collapse;width:100%}
 th,td{border:1px solid ${COLORS.border};padding:.3em .5em;text-align:left;vertical-align:top;font-variant-numeric:tabular-nums}
 th{background:#f1f3f6}tr{break-inside:avoid}
+.record{table-layout:fixed;margin:.6em 0 1.2em;break-inside:avoid}.record tr:first-child td{background:#f1f3f6}
+.record .field{color:${COLORS.muted};font-size:.8em}.record .value{white-space:pre-wrap}
 .right{text-align:right}.bold{font-weight:600}
 .late{color:${COLORS.late}}.early{color:${COLORS.early}}.note{color:${COLORS.muted}}
 .stats{width:auto}.stats th,.stats td{border:0;background:none;padding:.15em 2em .15em 0;vertical-align:baseline}

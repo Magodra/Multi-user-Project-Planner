@@ -569,6 +569,115 @@ describe.each(serviceBackends)("Reports on $name", (backend) => {
     expect((await f.services.reports.get(f.alice, stored.id)).elements).toMatchObject([list]);
   });
 
+  it("shows a table for each work package, in the order and with the codes of a WBS", async () => {
+    const wbs = await f.services.wbs.createWBSProject(f.admin, f.project.id, {
+      name: "House",
+      description: "",
+      projectNumber: 7,
+    });
+    const add = (title: string, isWorkPackage = true, parentId: string | null = null) =>
+      f.services.wbs.createElement(f.admin, wbs.id, {
+        wbsProjectId: wbs.id,
+        title,
+        isWorkPackage,
+        parentId,
+        description: title === "Dig" ? "Trench by hand" : "",
+      });
+    const ground = await add("Ground", false);
+    await add("Roof");
+    const dig = await add("Dig", true, ground.id);
+    const pour = await add("Pour", true, ground.id);
+    await f.services.wbs.addDependency(f.admin, wbs.id, {
+      fromElementId: dig.id,
+      toElementId: pour.id,
+      linkType: "SS",
+      lagValue: 2,
+      lagUnit: "d",
+    });
+    await f.services.wbs.updateElement(f.admin, dig.id, { version: dig.version, progress: 40 });
+    const task = await f.task("Excavate");
+    await f.services.items.linkTaskToWorkPackage(f.admin, task.id, dig.id);
+    const concrete = await f.services.products.create(f.admin, f.project.id, {
+      title: "Concrete",
+      productType: "PART",
+      configurations: [{ identifier: "C30" }],
+    });
+    const drawings = await f.services.products.create(f.admin, f.project.id, {
+      title: "Drawings",
+      productType: "DRAWING",
+    });
+    await f.services.products.addLink(f.admin, concrete.id, {
+      direction: "OUTPUT",
+      configurationId: concrete.configurations[0]!.id,
+      wbsElementId: dig.id,
+    });
+    await f.services.products.addLink(f.admin, drawings.id, {
+      direction: "INPUT",
+      configurationId: null,
+      wbsElementId: dig.id,
+    });
+
+    const def = await report({ kind: "workPackages", wbsProjectId: wbs.id });
+    const html = await run(def, "html");
+    expect(html).toContain("<h2>Work packages: House</h2>");
+    // Work packages only, in WBS order: 1.1 Dig, 1.2 Pour, 2 Roof.
+    const tables = html.split('<table class="record">').slice(1);
+    expect(tables).toHaveLength(3);
+    const values = (table: string) =>
+      [...table.matchAll(/<div class="field">(.*?)<\/div><div class="([^"]*)">(.*?)<\/div>/gs)].map(
+        (m) => `${m[1]}: ${m[3]}${m[2]?.includes("note") ? " (muted)" : ""}`,
+      );
+    expect(values(tables[0]!)).toEqual([
+      "WBS code: 1.1",
+      "Title: Dig",
+      "Progress: 40%",
+      "Description: Trench by hand",
+      "Incoming dependencies: None (muted)",
+      "Outgoing dependencies: 1.2 Pour (SS+2d)",
+      `Connected tasks: ${f.planA.name} ${task.taskNumber}: Excavate (2026-01-05 – 2026-01-09)`,
+      "Input products: Drawings",
+      "Output products: Concrete (C30)",
+    ]);
+    expect(values(tables[1]!)).toContain("Incoming dependencies: 1.1 Dig (SS+2d)");
+    expect(values(tables[2]!).slice(0, 2)).toEqual(["WBS code: 2", "Title: Roof"]);
+    // Rows of 3, 1, 2, 1 and 2 fields share the width.
+    expect(tables[0]!.match(/colspan="\d+"/g)).toEqual(
+      [4, 4, 4, 12, 6, 6, 12, 6, 6].map((n) => `colspan="${n}"`),
+    );
+    // A task in a plan the reader cannot read is only counted.
+    const other = await f.services.plans.create(f.admin, f.project.id, {
+      name: "Secret",
+      planType: "x",
+      description: "",
+      ownerPartyId: null,
+    });
+    const hidden = await f.services.items.create(f.admin, {
+      planId: other.id,
+      parentId: null,
+      name: "Hidden",
+      start: task.start,
+      duration: 1,
+      granularity: "days",
+      notes: "",
+      ownership: "INTERNAL",
+    });
+    await f.services.items.linkTaskToWorkPackage(f.admin, hidden.id, dig.id);
+    expect(await run(def, "html")).toContain("1 more task in plans you cannot read");
+
+    const pdf = pdfText(await run(def, "pdf"));
+    for (const text of [
+      "WBS code",
+      "Incoming dependencies",
+      "Output products",
+      "Concrete \\(C30\\)",
+    ])
+      expect(pdf).toContain(`(${text}) Tj`);
+    // No WBS chosen yet.
+    expect(await run(await report({ kind: "workPackages" }), "html")).toContain(
+      "No WBS has been chosen.",
+    );
+  });
+
   it("lists the members with their roles, also as CSV", async () => {
     const def = await report({ kind: "memberList" });
     const rows = csvRows(await run(def, "csv"));

@@ -137,6 +137,17 @@ export function elementChoices(s: ReportSources): { title: string; choices: Elem
           }),
         },
         {
+          key: "workPackages",
+          label: "Work packages",
+          icon: "wbs",
+          create: (id) => ({
+            id,
+            title: "",
+            kind: "workPackages",
+            wbsProjectId: onlyOne(s.wbsProjects),
+          }),
+        },
+        {
           key: "timeline",
           label: "Timeline",
           icon: "timeline",
@@ -232,7 +243,7 @@ export function elementChoices(s: ReportSources): { title: string; choices: Elem
 export const needsInput = (e: ReportElement): boolean =>
   [
     ...["heading", "text", "picture", "pageBreak", "headerFooter"],
-    ...["plan", "wbsGraph", "wbsList", "timeline", "activityNetwork"],
+    ...["plan", "wbsGraph", "wbsList", "workPackages", "timeline", "activityNetwork"],
   ].includes(e.kind);
 
 /** The name of an element in edit mode: its heading, or what it is. */
@@ -265,7 +276,7 @@ export function defaultTitle(e: ReportElement, s: ReportSources): string {
   const source =
     e.kind === "plan" || e.kind === "taskList"
       ? nameIn(s.plans, e.planId)
-      : e.kind === "wbsGraph" || e.kind === "wbsList"
+      : e.kind === "wbsGraph" || e.kind === "wbsList" || e.kind === "workPackages"
         ? nameIn(s.wbsProjects, e.wbsProjectId)
         : e.kind === "timeline"
           ? nameIn(s.timelines, e.timelineId)
@@ -297,6 +308,7 @@ export function elementIcon(e: ReportElement): ContentKind {
       return "plan";
     case "wbsGraph":
     case "wbsList":
+    case "workPackages":
       return "wbs";
     case "timeline":
       return "timeline";

@@ -36,6 +36,7 @@ import {
   dependencyLabel,
   fillVariables,
   formatDateKey,
+  progressText,
   getItemKinds,
   isListElement,
   masterFirst,
@@ -72,6 +73,7 @@ import type { WBSService } from "../wbsService.js";
 import {
   type Block,
   type PageAreas,
+  type RecordField,
   type Part,
   type ReportDocument,
   type Section,
@@ -484,6 +486,15 @@ export class ReportService {
           csv: [columns, ...rows.map((r) => r.map((c) => c.text))],
         };
       }
+      case "workPackages": {
+        if (!e.wbsProjectId) return missing("No WBS has been chosen.");
+        const wbs = await this.storage.get("wbsProject", e.wbsProjectId);
+        if (wbs?.projectId !== projectId) return missing("This WBS does not exist.");
+        return {
+          title: reportElementTitle(e, wbs.name),
+          blocks: await this.workPackages(ctx, projectId, wbs.id),
+        };
+      }
       case "timeline": {
         if (!e.timelineId) return missing("No timeline has been chosen.");
         const t = await this.storage.get("timeline", e.timelineId);
@@ -776,6 +787,89 @@ export class ReportService {
     );
   }
 
+  /**
+   * A table for each work package, in the order and with the codes of a WBS:
+   * code, title and progress; description; incoming and outgoing
+   * dependencies; connected tasks (those in plans the user cannot read only
+   * counted); input and output products.
+   */
+  private async workPackages(
+    ctx: ServiceContext,
+    projectId: string,
+    wbsProjectId: string,
+  ): Promise<Block[]> {
+    const nodes = (await this.sources.wbs.getElementTree(ctx, wbsProjectId)).sort((a, b) =>
+      compareCodes(a.calculatedWBSCode, b.calculatedWBSCode),
+    );
+    const packages = nodes.filter((n) => n.isWorkPackage);
+    if (packages.length === 0) return [note("No work packages.")];
+    const byId = new Map(nodes.map((n) => [n.id, n]));
+    const dependencies = await this.sources.wbs.listDependencies(ctx, wbsProjectId);
+    const products = new Map(
+      (await this.sources.products.list(ctx, projectId)).map((p) => [p.id, p]),
+    );
+    // A WBS element links only products of its own project.
+    const links = await this.storage.query("productLink", { projectId });
+
+    const field = (label: string, lines: string[], bold = false): RecordField =>
+      lines.length > 0
+        ? { label, text: lines.join("\n"), ...(bold && { bold }) }
+        : { label, text: "None", muted: true };
+    const elementText = (id: string) => {
+      const n = byId.get(id);
+      return n ? `${wbsCodeText(n)} ${n.title}` : "Another element";
+    };
+    const productLines = (id: string, direction: "INPUT" | "OUTPUT") =>
+      links
+        .filter((l) => l.wbsElementId === id && l.direction === direction)
+        .map((l) => {
+          const product = products.get(l.productId);
+          const configuration = product?.configurations.find((c) => c.id === l.configurationId);
+          const name = product?.title ?? "Another product";
+          return configuration ? `${name} (${configuration.identifier})` : name;
+        })
+        .sort((a, b) => a.localeCompare(b));
+
+    const blocks: Block[] = [];
+    for (const wp of packages) {
+      const { tasks, hidden } = await this.sources.wbs.tasksOfWorkPackage(ctx, wp.id);
+      const taskLines = tasks.map((t) => {
+        const [start, finish] = [formatDateKey(t.start), formatDateKey(t.finish)];
+        const dates = start === finish ? start : `${start} – ${finish}`;
+        return `${t.planName} ${t.taskNumber}: ${t.name} (${dates})`;
+      });
+      if (hidden > 0)
+        taskLines.push(
+          `${hidden} ${tasks.length > 0 ? "more " : ""}${hidden === 1 ? "task" : "tasks"} in plans you cannot read`,
+        );
+      const dependencyLines = (end: "fromElementId" | "toElementId") =>
+        dependencies
+          .filter((d) => d[end === "fromElementId" ? "toElementId" : "fromElementId"] === wp.id)
+          .map((d) => `${elementText(d[end])} (${dependencyLabel(d)})`);
+      blocks.push({
+        type: "record",
+        rows: [
+          [
+            field("WBS code", [wbsCodeText(wp)]),
+            field("Title", [wp.title], true),
+            field("Progress", [progressText(wp.progress)]),
+          ],
+          [field("Description", wp.description?.trim() ? [wp.description.trim()] : [])],
+          [
+            field("Incoming dependencies", dependencyLines("fromElementId")),
+            field("Outgoing dependencies", dependencyLines("toElementId")),
+          ],
+          [field("Connected tasks", taskLines)],
+          [
+            field("Input products", productLines(wp.id, "INPUT")),
+            field("Output products", productLines(wp.id, "OUTPUT")),
+          ],
+        ],
+      });
+    }
+    return blocks;
+  }
+
   /** What the Activity Network panel shows: the work packages, and the summary elements with links. */
   private async network(
     ctx: ServiceContext,
@@ -919,6 +1013,16 @@ const captionText = (text: string, variables: Record<string, string>): string =>
   fillVariables(text, variables).replace(/\s+/g, " ").trim();
 
 const note = (text: string): Block => ({ type: "note", text });
+
+/** WBS codes in order: "1.2" before "1.10". */
+function compareCodes(a: string, b: string): number {
+  const [x, y] = [a.split(".").map(Number), b.split(".").map(Number)];
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    const d = (x[i] ?? -1) - (y[i] ?? -1);
+    if (d !== 0) return d;
+  }
+  return 0;
+}
 const cell = (text: string): TableCell => ({ text });
 
 /** A table, or a note when it has no rows. */

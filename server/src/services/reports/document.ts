@@ -26,8 +26,23 @@ export interface TableCell {
   tone?: "late" | "early";
 }
 
+/** One labelled value in a record; lines in `text` are kept. */
+export interface RecordField {
+  label: string;
+  text: string;
+  /** Grey, e.g. for "None". */
+  muted?: boolean;
+  bold?: boolean;
+}
+
 export type Block =
   | { type: "note"; text: string }
+  /**
+   * A table about one thing: rows of labelled fields, the fields of a row
+   * sharing its width. The first row is shaded, like a table's header. Kept on
+   * one page when it fits.
+   */
+  | { type: "record"; rows: RecordField[][] }
   | { type: "stats"; items: { label: string; value: number }[] }
   | { type: "table"; columns: TableColumn[]; rows: TableCell[][] }
   | { type: "figure"; drawing: Drawing; /** Below it. */ caption?: string }

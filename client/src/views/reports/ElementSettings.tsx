@@ -103,7 +103,7 @@ export function ElementSettings({
             onChange={(planId) => onChange({ ...e, planId, baselineIds: [] })}
           />
         )}
-        {(e.kind === "wbsGraph" || e.kind === "wbsList") && (
+        {(e.kind === "wbsGraph" || e.kind === "wbsList" || e.kind === "workPackages") && (
           <SourceField
             label="WBS"
             name={name("wbs")}

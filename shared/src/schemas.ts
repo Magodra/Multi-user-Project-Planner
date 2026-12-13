@@ -426,6 +426,11 @@ export const reportElementSchema = z.discriminatedUnion("kind", [
   }),
   z.object({
     ...reportElementBase,
+    kind: z.literal("workPackages"),
+    wbsProjectId: id.nullable().default(null),
+  }),
+  z.object({
+    ...reportElementBase,
     kind: z.literal("wbsGraph"),
     wbsProjectId: id.nullable().default(null),
     dependencies: z.boolean().default(false),

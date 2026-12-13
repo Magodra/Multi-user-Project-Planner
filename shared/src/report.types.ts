@@ -48,6 +48,16 @@ export interface WBSListElement extends ElementBase {
   wbsProjectId: UUID | null;
 }
 
+/**
+ * The project's work packages, in the order and with the codes of a WBS: a
+ * table for each with its code, title, progress, description, dependencies,
+ * connected tasks and products.
+ */
+export interface WorkPackagesElement extends ElementBase {
+  kind: "workPackages";
+  wbsProjectId: UUID | null;
+}
+
 /** A WBS as its panel draws it: the WBS on top and its elements below. */
 export interface WBSGraphElement extends ElementBase {
   kind: "wbsGraph";
@@ -186,6 +196,7 @@ export type ReportElement =
   | PlanElement
   | WBSGraphElement
   | WBSListElement
+  | WorkPackagesElement
   | TimelineElement
   | ActivityNetworkElement
   | TaskListElement
@@ -299,6 +310,8 @@ export function reportElementTitle(element: ReportElement, sourceName: string | 
       return sourceName ? `WBS list: ${sourceName}` : "WBS list";
     case "wbsGraph":
       return sourceName ? `WBS: ${sourceName}` : "WBS";
+    case "workPackages":
+      return sourceName ? `Work packages: ${sourceName}` : "Work packages";
     case "timeline":
       return sourceName ? `Timeline: ${sourceName}` : "Timeline";
     case "activityNetwork":
