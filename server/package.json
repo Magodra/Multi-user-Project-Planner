@@ -31,8 +31,8 @@
   },
   "devDependencies": {
     "@testcontainers/mariadb": "^12.2.1",
-    "@testcontainers/mssqlserver": "^12.2.1",
-    "@testcontainers/postgresql": "^12.2.1",
+    "@testcontainers/mssqlserver": "^12.2.2",
+    "@testcontainers/postgresql": "^12.2.2",
     "@types/better-sqlite3": "^9.6.0",
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
