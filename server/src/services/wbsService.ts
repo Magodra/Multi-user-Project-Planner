@@ -9,14 +9,14 @@
  * at the top level of every other WBS. One WBS of a project is the master: its
  * codes name the work packages outside a WBS.
  *
- * Access control is enforced by callers (requires project.edit).
+ * Reading needs project.read; changes need edit rights on the project's plans,
+ * project-wide or on one plan (`AccessService.requireProjectEditor`).
  */
 
 import type {
   CreateWBSDependencyInput,
   CreateWBSElementInput,
   CreateWBSProjectInput,
-  RequestOrigin,
   UUID,
   UpdateWBSDependencyInput,
   UpdateWBSElementInput,
@@ -40,16 +40,17 @@ import {
   siblingsWith,
 } from "../domain/wbsTree.js";
 import type { StorageAdapter } from "../storage/StorageAdapter.js";
+import type { AccessService } from "./AccessService.js";
 import type { AuditService } from "./AuditService.js";
 import type { EventBus } from "./events.js";
 import { removeProductLinks } from "./ProductService.js";
 import { removeFromReports } from "./reports/ReportService.js";
-import { timeOrderedId } from "./support.js";
+import { type ServiceContext, timeOrderedId } from "./support.js";
 
 export class WBSService {
   constructor(
     private storage: StorageAdapter,
-    // Only creating and deleting elements is written to the AuditLog yet (see CLAUDE.md §14).
+    private access: AccessService,
     private auditService: AuditService,
     private events?: EventBus,
   ) {}
@@ -64,15 +65,31 @@ export class WBSService {
     this.events?.emit({ projectId, entityType, entityId, action, planIds: [] });
   }
 
+  /** The WBS, if the user may read its project. */
+  private async readable(ctx: ServiceContext, wbsProjectId: UUID): Promise<WBSProject> {
+    const wbs = await mustWBS(this.storage, wbsProjectId);
+    await this.access.require(ctx, wbs.projectId, null, "project.read");
+    return wbs;
+  }
+
+  /** The WBS, if the user may change it. */
+  private async editable(ctx: ServiceContext, wbsProjectId: UUID): Promise<WBSProject> {
+    const wbs = await mustWBS(this.storage, wbsProjectId);
+    await this.access.requireProjectEditor(ctx, wbs.projectId);
+    return wbs;
+  }
+
   // ============================================================================
   // WBS projects
   // ============================================================================
 
   async createWBSProject(
+    ctx: ServiceContext,
     projectId: UUID,
     input: CreateWBSProjectInput,
-    userId: UUID,
   ): Promise<WBSProject> {
+    await this.access.requireProjectEditor(ctx, projectId);
+    const userId = ctx.user.id;
     const saved = await this.storage.transaction(async (tx) => {
       const now = new Date().toISOString();
       const others = await tx.query("wbsProject", { projectId });
@@ -96,21 +113,32 @@ export class WBSService {
       );
       for (const [i, wp] of packages.entries())
         await tx.save("wbsPlacement", newPlacement(wbs, wp.id, null, i + 1, userId));
+      await this.auditService.record(tx, ctx, {
+        projectId,
+        entityType: "wbsProject",
+        entityId: wbs.id,
+        action: "create_wbs_project",
+        details: { name: wbs.name, projectNumber: wbs.projectNumber, isMaster: wbs.isMaster },
+      });
       return wbs;
     });
     this.emit(saved.projectId, "wbsProject", saved.id, "create");
     return saved;
   }
 
-  async getWBSProject(id: UUID): Promise<WBSProject | null> {
-    return this.storage.get("wbsProject", id);
+  async getWBSProject(ctx: ServiceContext, id: UUID): Promise<WBSProject | null> {
+    const wbs = await this.storage.get("wbsProject", id);
+    if (wbs) await this.access.require(ctx, wbs.projectId, null, "project.read");
+    return wbs;
   }
 
   async updateWBSProject(
+    ctx: ServiceContext,
     id: UUID,
     input: UpdateWBSProjectInput,
-    userId: UUID,
   ): Promise<WBSProject> {
+    await this.editable(ctx, id);
+    const userId = ctx.user.id;
     const { saved, replaced } = await this.storage.transaction(async (tx) => {
       const existing = await mustWBS(tx, id);
       if (input.isMaster === false && existing.isMaster)
@@ -137,6 +165,14 @@ export class WBSService {
         updatedAt: now,
         updatedBy: userId,
       });
+      const { version: _, ...changes } = input;
+      await this.auditService.record(tx, ctx, {
+        projectId: saved.projectId,
+        entityType: "wbsProject",
+        entityId: id,
+        action: "update_wbs_project",
+        details: { name: saved.name, changes, replacedMasterIds: replaced.map((w) => w.id) },
+      });
       return { saved, replaced };
     });
     for (const w of [...replaced, saved]) this.emit(w.projectId, "wbsProject", w.id, "update");
@@ -148,8 +184,9 @@ export class WBSService {
    * and activity networks. Work packages stay: they are in the other WBSes. If
    * it was the master, the first created of the others becomes the master.
    */
-  async deleteWBSProject(id: UUID, userId: UUID): Promise<WBSDeleteCascadeInfo> {
-    const wbs = await mustWBS(this.storage, id);
+  async deleteWBSProject(ctx: ServiceContext, id: UUID): Promise<WBSDeleteCascadeInfo> {
+    const userId = ctx.user.id;
+    const wbs = await this.editable(ctx, id);
     const cascade = emptyCascade();
     await this.storage.transaction(async (tx) => {
       const removed = new Set<UUID>();
@@ -178,12 +215,20 @@ export class WBSService {
       await removeFromReports(tx, userId, wbs.projectId, { wbsProjectId: id });
       await tx.delete("wbsProject", wbs.id, wbs.version);
       await ensureMaster(tx, wbs.projectId);
+      await this.auditService.record(tx, ctx, {
+        projectId: wbs.projectId,
+        entityType: "wbsProject",
+        entityId: id,
+        action: "delete_wbs_project",
+        details: { name: wbs.name, ...cascade },
+      });
     });
     this.emit(wbs.projectId, "wbsProject", wbs.id, "delete");
     return cascade;
   }
 
-  async listWBSProjects(projectId: UUID): Promise<WBSProject[]> {
+  async listWBSProjects(ctx: ServiceContext, projectId: UUID): Promise<WBSProject[]> {
+    await this.access.require(ctx, projectId, null, "project.read");
     return this.storage.query("wbsProject", { projectId });
   }
 
@@ -195,32 +240,35 @@ export class WBSService {
    * The nodes of one WBS: its summary elements and every work package of the
    * project, at their placements there. The tree follows from `parentId`.
    */
-  async getElementTree(wbsProjectId: UUID): Promise<WBSNode[]> {
-    return nodesWithMaster(this.storage, await mustWBS(this.storage, wbsProjectId));
+  async getElementTree(ctx: ServiceContext, wbsProjectId: UUID): Promise<WBSNode[]> {
+    return nodesWithMaster(this.storage, await this.readable(ctx, wbsProjectId));
   }
 
-  async getElement(id: UUID): Promise<WBSElement | null> {
-    return this.storage.get("wbsElement", id);
+  async getElement(ctx: ServiceContext, id: UUID): Promise<WBSElement | null> {
+    const element = await this.storage.get("wbsElement", id);
+    if (element) await this.access.require(ctx, element.projectId, null, "project.read");
+    return element;
   }
 
   /**
    * Where an element is, with its code there: in its own WBS for a summary
    * element, in every WBS for a work package (the master first).
    */
-  async getPlacements(elementId: UUID): Promise<WBSNode[]> {
-    const element = await this.getElement(elementId);
+  async getPlacements(ctx: ServiceContext, elementId: UUID): Promise<WBSNode[]> {
+    const element = await this.getElement(ctx, elementId);
     if (!element) return [];
     const result: WBSNode[] = [];
-    for (const wbs of masterFirst(await this.listWBSProjects(element.projectId))) {
+    for (const wbs of masterFirst(await this.listWBSProjects(ctx, element.projectId))) {
       if (element.wbsProjectId && element.wbsProjectId !== wbs.id) continue;
-      const node = (await this.getElementTree(wbs.id)).find((n) => n.id === elementId);
+      const node = (await this.getElementTree(ctx, wbs.id)).find((n) => n.id === elementId);
       if (node) result.push(node);
     }
     return result;
   }
 
   /** The project's work packages (shared by all its WBSes), in the order and with the codes of the master WBS. */
-  async listWorkPackages(projectId: UUID): Promise<WorkPackage[]> {
+  async listWorkPackages(ctx: ServiceContext, projectId: UUID): Promise<WorkPackage[]> {
+    await this.access.require(ctx, projectId, null, "project.read");
     const packages = byCreation(
       (await this.storage.query("wbsElement", { projectId })).filter((e) => e.isWorkPackage),
     );
@@ -237,11 +285,12 @@ export class WBSService {
    * also added to every other WBS of the project, last at the top level.
    */
   async createElement(
+    ctx: ServiceContext,
     wbsProjectId: UUID,
     input: CreateWBSElementInput,
-    userId: UUID,
-    origin: RequestOrigin = "UI",
   ): Promise<WBSNode> {
+    await this.editable(ctx, wbsProjectId);
+    const userId = ctx.user.id;
     const node = await this.storage.transaction(async (tx) => {
       const wbs = await mustWBS(tx, wbsProjectId);
       const nodes = await nodesOf(tx, wbs);
@@ -275,17 +324,13 @@ export class WBSService {
               siblingsWith(await nodesOf(tx, other), null, element.id),
               userId,
             );
-      await this.auditService.record(
-        tx,
-        { user: { id: userId }, origin },
-        {
-          projectId: wbs.projectId,
-          entityType: "wbsElement",
-          entityId: element.id,
-          action: "create_wbs_element",
-          details: { title: element.title, isWorkPackage },
-        },
-      );
+      await this.auditService.record(tx, ctx, {
+        projectId: wbs.projectId,
+        entityType: "wbsElement",
+        entityId: element.id,
+        action: "create_wbs_element",
+        details: { title: element.title, isWorkPackage },
+      });
       return mustNode(tx, wbs, element.id);
     });
     this.emit(node.projectId, "wbsElement", node.id, "create");
@@ -298,7 +343,15 @@ export class WBSService {
    * summary element's own WBS or, for a work package, the project's master.
    * Codes follow from the places, so a move can change others' codes too.
    */
-  async updateElement(id: UUID, input: UpdateWBSElementInput, userId: UUID): Promise<WBSNode> {
+  async updateElement(
+    ctx: ServiceContext,
+    id: UUID,
+    input: UpdateWBSElementInput,
+  ): Promise<WBSNode> {
+    const existing = await this.storage.get("wbsElement", id);
+    if (!existing) throw new ValidationError("Element not found", "not_found");
+    await this.access.requireProjectEditor(ctx, existing.projectId);
+    const userId = ctx.user.id;
     const node = await this.storage.transaction(async (tx) => {
       const element = await tx.get("wbsElement", id);
       if (!element) throw new ValidationError("Element not found", "not_found");
@@ -342,6 +395,15 @@ export class WBSService {
         const place = input.sortOrder ?? (moved ? undefined : current.sortOrder);
         await saveOrder(tx, wbs, parentId, siblingsWith(nodes, parentId, id, place), userId);
       }
+      const { version: _v, placementVersion: _p, wbsProjectId: _w, ...changes } = input;
+      if (Object.values(changes).some((v) => v !== undefined))
+        await this.auditService.record(tx, ctx, {
+          projectId: element.projectId,
+          entityType: "wbsElement",
+          entityId: id,
+          action: "update_wbs_element",
+          details: { title: input.title ?? element.title, wbsProjectId: wbs.id, changes },
+        });
       return mustNode(tx, wbs, id);
     });
     this.emit(node.projectId, "wbsElement", node.id, "update");
@@ -354,32 +416,28 @@ export class WBSService {
    * summary elements below it; the work packages below it stay and become
    * standalone at the top level of its WBS.
    */
-  async deleteElement(
-    id: UUID,
-    userId: UUID,
-    origin: RequestOrigin = "UI",
-  ): Promise<WBSDeleteCascadeInfo> {
+  async deleteElement(ctx: ServiceContext, id: UUID): Promise<WBSDeleteCascadeInfo> {
+    const userId = ctx.user.id;
     const element = await this.storage.get("wbsElement", id);
     if (!element) throw new ValidationError("Element not found", "not_found");
+    await this.access.requireProjectEditor(ctx, element.projectId);
     const cascade = emptyCascade();
     await this.storage.transaction(async (tx) => {
       const removed = new Set<UUID>();
-      await this.auditService.record(
-        tx,
-        { user: { id: userId }, origin },
-        {
+      const log = () =>
+        this.auditService.record(tx, ctx, {
           projectId: element.projectId,
           entityType: "wbsElement",
           entityId: id,
           action: "delete_wbs_element",
-          // The creation time lets metrics count the element over time (domain/metrics.ts).
           details: {
             title: element.title,
             isWorkPackage: element.isWorkPackage,
+            // Lets metrics count the element over time (domain/metrics.ts).
             createdAt: element.createdAt,
+            ...cascade,
           },
-        },
-      );
+        });
       if (element.isWorkPackage) {
         for (const p of await tx.query("wbsPlacement", { elementId: id }))
           await tx.delete("wbsPlacement", p.id, p.version);
@@ -392,6 +450,7 @@ export class WBSService {
         cascade.removedProductLinks = await removeProductLinks(tx, { elementIds: [id] });
         await tx.delete("wbsElement", id, element.version);
         cascade.deletedElements = 1;
+        await log();
         return;
       }
       const wbs = await mustWBS(tx, element.wbsProjectId!);
@@ -422,6 +481,7 @@ export class WBSService {
         userId,
       );
       cascade.liftedWorkPackages = lifted.length;
+      await log();
     });
     this.emit(element.projectId, "wbsElement", id, "delete");
     return cascade;
@@ -432,19 +492,23 @@ export class WBSService {
   // ============================================================================
 
   /** The dependencies shown in a WBS: the project's (between work packages) and the WBS's own. */
-  async listDependencies(wbsProjectId: UUID): Promise<WBSDependency[]> {
-    return visibleDependencies(this.storage, await mustWBS(this.storage, wbsProjectId));
+  async listDependencies(ctx: ServiceContext, wbsProjectId: UUID): Promise<WBSDependency[]> {
+    return visibleDependencies(this.storage, await this.readable(ctx, wbsProjectId));
   }
 
   /** Add a dependency between two elements shown in WBS `wbsProjectId`. */
   async addDependency(
+    ctx: ServiceContext,
     wbsProjectId: UUID,
     input: CreateWBSDependencyInput,
-    userId: UUID,
   ): Promise<WBSDependency> {
+    await this.editable(ctx, wbsProjectId);
+    const userId = ctx.user.id;
     const saved = await this.storage.transaction(async (tx) => {
       const { wbs, nodes, all } = await dependencyContext(tx, wbsProjectId);
-      return saveDependency(tx, wbs, nodes, all, input, userId);
+      const saved = await saveDependency(tx, wbs, nodes, all, input, userId);
+      await this.logDependency(tx, ctx, saved, "create_wbs_dependency");
+      return saved;
     });
     this.emit(saved.projectId, "wbsDependency", saved.id, "create");
     return saved;
@@ -455,10 +519,12 @@ export class WBSService {
    * the next, in one transaction. Pairs that are already linked are skipped.
    */
   async linkElements(
+    ctx: ServiceContext,
     wbsProjectId: UUID,
     elementIds: UUID[],
-    userId: UUID,
   ): Promise<WBSDependency[]> {
+    await this.editable(ctx, wbsProjectId);
+    const userId = ctx.user.id;
     const created = await this.storage.transaction(async (tx) => {
       const { wbs, nodes, all } = await dependencyContext(tx, wbsProjectId);
       const result: WBSDependency[] = [];
@@ -474,6 +540,7 @@ export class WBSService {
           { fromElementId, toElementId, linkType: "FS" },
           userId,
         );
+        await this.logDependency(tx, ctx, saved, "create_wbs_dependency");
         all.push(saved);
         result.push(saved);
       }
@@ -484,30 +551,64 @@ export class WBSService {
   }
 
   async updateDependency(
+    ctx: ServiceContext,
     id: UUID,
     input: UpdateWBSDependencyInput,
-    userId: UUID,
   ): Promise<WBSDependency> {
+    const userId = ctx.user.id;
     const existing = await this.storage.get("wbsDependency", id);
     if (!existing) throw new ValidationError("Dependency not found", "not_found");
-    const saved = await this.storage.save("wbsDependency", {
-      ...existing,
-      linkType: input.linkType ?? existing.linkType,
-      lagValue: input.lagValue ?? existing.lagValue,
-      lagUnit: input.lagUnit ?? existing.lagUnit,
-      version: input.version,
-      updatedAt: new Date().toISOString(),
-      updatedBy: userId,
+    await this.access.requireProjectEditor(ctx, existing.projectId);
+    const saved = await this.storage.transaction(async (tx) => {
+      const saved = await tx.save("wbsDependency", {
+        ...existing,
+        linkType: input.linkType ?? existing.linkType,
+        lagValue: input.lagValue ?? existing.lagValue,
+        lagUnit: input.lagUnit ?? existing.lagUnit,
+        version: input.version,
+        updatedAt: new Date().toISOString(),
+        updatedBy: userId,
+      });
+      await this.logDependency(tx, ctx, saved, "update_wbs_dependency");
+      return saved;
     });
     this.emit(saved.projectId, "wbsDependency", saved.id, "update");
     return saved;
   }
 
-  async deleteDependency(id: UUID): Promise<void> {
+  async deleteDependency(ctx: ServiceContext, id: UUID): Promise<void> {
     const existing = await this.storage.get("wbsDependency", id);
     if (!existing) throw new ValidationError("Dependency not found", "not_found");
-    await this.storage.delete("wbsDependency", id, existing.version);
+    await this.access.requireProjectEditor(ctx, existing.projectId);
+    await this.storage.transaction(async (tx) => {
+      await tx.delete("wbsDependency", id, existing.version);
+      await this.logDependency(tx, ctx, existing, "delete_wbs_dependency");
+    });
     this.emit(existing.projectId, "wbsDependency", id, "delete");
+  }
+
+  /** Log a dependency change, with the elements' titles: they may be deleted later. */
+  private async logDependency(
+    tx: StorageAdapter,
+    ctx: ServiceContext,
+    d: WBSDependency,
+    action: "create_wbs_dependency" | "update_wbs_dependency" | "delete_wbs_dependency",
+  ): Promise<void> {
+    const titleOf = async (id: UUID) => (await tx.get("wbsElement", id))?.title ?? "";
+    await this.auditService.record(tx, ctx, {
+      projectId: d.projectId,
+      entityType: "wbsDependency",
+      entityId: d.id,
+      action,
+      details: {
+        fromElementId: d.fromElementId,
+        toElementId: d.toElementId,
+        fromTitle: await titleOf(d.fromElementId),
+        toTitle: await titleOf(d.toElementId),
+        linkType: d.linkType,
+        ...(d.lagValue !== undefined ? { lagValue: d.lagValue, lagUnit: d.lagUnit ?? "d" } : {}),
+      },
+    });
   }
 
   // ============================================================================

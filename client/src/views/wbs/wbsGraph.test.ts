@@ -44,6 +44,11 @@ describe("toGraphData", () => {
     ]);
   });
 
+  it("lets elements be dragged onto each other only when editable", () => {
+    expect(toGraphData(wbs, [], []).view?.reparent).toBe(true);
+    expect(toGraphData(wbs, [], [], true, false).view?.reparent).toBe(false);
+  });
+
   it("shows a work package's master WBS code in brackets", () => {
     const data = toGraphData(wbs, [
       el("a", null, "1", 1),

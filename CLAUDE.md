@@ -652,12 +652,11 @@ A project can define **Work Breakdown Structures** to organize work hierarchical
 
 ### Business Rules
 
-- WBS CRUD requires `project.edit` on the Project (same as Plan edit).
-- Creating/editing Activity Networks requires `project.edit`.
-- Linking a Task to a Work Package requires `plan.edit` on the Task's Plan.
+- **Access** (`WBSService`, `ActivityNetworkService`; the context comes first in every method): reading needs `project.read`. WBSes, elements, dependencies and activity networks are changed by editors of the project's plans, project-wide or of a single plan (`AccessService.requireProjectEditor`, as for products).
+- Linking a Task to a Work Package requires `plan.edit` on the Task's Plan and read access to the work package's project. Every way of linking (`linkTaskToWorkPackage`, and `wbsWorkPackageId` on create and update) goes through `ItemService.requireWorkPackage`.
 - Activity Network changes are **not versioned** through baselines and do not create approval workflows. Changes to Activity Networks are purely UI-state.
 - WBS dependencies follow the rules above (no loops). No auto-scheduling.
-- **Gap**: the WBS and activity network services do not check access rights yet, and write only the creation and deletion of elements to the AuditLog (routes pass only the user id).
+- **Read-only users**: `ProjectSummary.canEditContent` (`AccessService.isProjectEditor`) says whether the user may change the project's WBSes, activity networks, products and product views. The client reads it from `useProject()` and leaves out the edit buttons, the node menu and dragging in the hierarchy; forms then only show the data. The server checks every change anyway.
 
 ### Design rationale
 
@@ -670,7 +669,6 @@ A project can define **Work Breakdown Structures** to organize work hierarchical
 
 From the original design, still open:
 
-- Access checks and the remaining AuditLog entries in the WBS and activity network services (see the gap above).
 - The number of linked tasks per work package in the WBS panel.
 - `ActivityNetwork.viewState` (zoom, pan) exists in the schema and API but the client does not save or restore it.
 
@@ -697,16 +695,20 @@ New column on `plan_item`:
 
 ### Audit Log
 
-- Written now: linking and unlinking a task (`link_task_to_work_package`, `unlink_task_from_work_package`, in `ItemService`); creating and deleting elements (`create_wbs_element`, `delete_wbs_element`, in `WBSService`; used by the metrics, see §7).
-- Planned (see the gap above): `create_wbs_project`, `update_wbs_project`, `delete_wbs_project`, `update_wbs_element`, the cascade of a deletion (placements, task links and dependencies removed, work packages lifted), WBS dependency changes, and activity network create/update/delete.
+All changes are written in the transaction of the change:
+
+- `WBSService`: `create_wbs_project`, `update_wbs_project`, `delete_wbs_project`; `create_wbs_element`, `update_wbs_element` (content and moves, `details.changes`), `delete_wbs_element`; `create_wbs_dependency`, `update_wbs_dependency`, `delete_wbs_dependency` (with both elements' titles). Deletions log the counts of what went with them (`WBSDeleteCascadeInfo`); dependencies removed that way have no entry of their own. The metrics use the create and delete entries of elements (see §7).
+- `ActivityNetworkService`: `create_activity_network`, `update_activity_network` (not for `viewState` alone), `delete_activity_network`.
+- `ItemService`: `link_task_to_work_package`, `unlink_task_from_work_package`.
 
 ### MCP Support
 
 Tools:
-- List WBSProjects of a project
+- `list_wbs_projects`, `get_wbs_project`, `create_wbs_project`, `update_wbs_project` (also `isMaster`), `delete_wbs_project`
 - Get WBS tree (with Work Packages leaf-only view)
 - Create/update/delete WBSElements; `get_wbs_element` returns the element with its placements; `list_work_packages`
-- Get/list Activity Networks and the dependencies they show
+- Get, list, create, update and delete Activity Networks, and the dependencies they show
+- Task links: `wbsWorkPackageId` of `create_task` and `update_task` (null unlinks)
 - WBS dependencies: `list_wbs_dependencies`, `add_wbs_dependency`, `link_wbs_elements` (FS chain), `update_wbs_dependency`, `delete_wbs_dependency`
 - REST: `GET /api/wbs-elements/:id/placements`, `GET /api/projects/:projectId/work-packages`, `GET/POST /api/wbs-projects/:id/dependencies`, `POST /api/wbs-projects/:id/dependencies/chain`, `PUT/DELETE /api/wbs-dependencies/:id`
 
@@ -733,7 +735,7 @@ A project has **products**: documents, products, parts, software and drawings (`
 - **Access** (`ProductService`): reading needs `project.read`. Products and views are changed by editors of the project's plans, project-wide or of a single plan (`AccessService.requireProjectEditor`); linking a WBS element needs the same; linking a task needs `plan.edit` on the task's plan and read access to the product's project. All changes are audited; task links are logged in the task's project with `itemId`, so they appear in the task's audit log ("Product output added: …").
 - **Live updates**: `product`, `productLink`, `productView` events, for task links also to the task's project. The Products panel also reloads on `task`, `plan`, `wbsElement` and `wbsProject` events (names and dates shown).
 - **REST**: `GET/POST /api/projects/:id/products`, `GET /api/projects/:id/product-overview`, `GET/PUT/DELETE /api/products/:id`, `POST /api/products/:id/links`, `PUT/DELETE /api/product-links/:id`, `GET /api/items/:id/products`, `GET /api/wbs-elements/:id/products`, `GET/POST /api/projects/:id/product-views`, `PUT/DELETE /api/product-views/:id`.
-- **MCP**: `list_products` (filters `productType`, `source`; `details: true` returns the overview), `get_product`, `create_product`, `update_product`, `delete_product`, `link_product`, `update_product_link`, `unlink_product`; resource `planning://project/{id}/products` (overview and views).
+- **MCP**: `list_products` (filters `productType`, `source`, `viewId`; `details: true` returns the overview), `get_product` (also `details`), `create_product`, `update_product`, `delete_product`, `link_product`, `update_product_link`, `unlink_product`, `list_product_links` (of a task or a WBS element), `list_product_views`, `get_product_view`, `create_product_view`, `update_product_view`, `delete_product_view`; resource `planning://project/{id}/products` (overview and views).
 
 ### UI
 

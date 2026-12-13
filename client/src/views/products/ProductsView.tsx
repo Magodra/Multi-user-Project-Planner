@@ -36,7 +36,7 @@ const SOURCES = new Set(["product", "productLink", "task", "plan", "wbsElement",
 const NO_FILTER: ProductViewFilter = { productTypes: [], sources: [] };
 
 export function ProductsView({ viewId }: { viewId: string | null }) {
-  const { project } = useProject();
+  const { project, canEditContent } = useProject();
   const { productViews, editProductView, openPanel } = useWorkspaceActions();
   const view = viewId ? productViews.find((v) => v.id === viewId) : undefined;
   const { data, error, reload } = useLive(
@@ -95,9 +95,11 @@ export function ProductsView({ viewId }: { viewId: string | null }) {
   return (
     <div className="pp-panel pp-products">
       <div className="pp-toolbar">
-        <button type="button" className="pp-primary" onClick={() => setDialog(null)}>
-          + Product
-        </button>
+        {canEditContent && (
+          <button type="button" className="pp-primary" onClick={() => setDialog(null)}>
+            + Product
+          </button>
+        )}
         <input
           type="search"
           aria-label="Search products"
@@ -125,24 +127,30 @@ export function ProductsView({ viewId }: { viewId: string | null }) {
         <span className="pp-spacer" />
         {view ? (
           <>
-            <button type="button" disabled={!changed} onClick={() => void saveFilter()}>
-              Save filter
-            </button>
+            {canEditContent && (
+              <button type="button" disabled={!changed} onClick={() => void saveFilter()}>
+                Save filter
+              </button>
+            )}
             <button type="button" disabled={!changed} onClick={() => setEdited(null)}>
               Reset filter
             </button>
-            <button type="button" onClick={() => editProductView(view)}>
-              Edit view…
-            </button>
+            {canEditContent && (
+              <button type="button" onClick={() => editProductView(view)}>
+                Edit view…
+              </button>
+            )}
           </>
         ) : (
-          <button
-            type="button"
-            onClick={() => editProductView(null, filter)}
-            title="Save this filter as a product view in the Project panel"
-          >
-            Save as view…
-          </button>
+          canEditContent && (
+            <button
+              type="button"
+              onClick={() => editProductView(null, filter)}
+              title="Save this filter as a product view in the Project panel"
+            >
+              Save as view…
+            </button>
+          )
         )}
       </div>
       <ProductFilter filter={filter} sources={sources} onChange={setEdited} />
@@ -177,26 +185,32 @@ export function ProductsView({ viewId }: { viewId: string | null }) {
                       >
                         {PRODUCT_TYPE_LABELS[product.productType]}
                       </Badge>
-                      <button
-                        type="button"
-                        className="pp-link pp-product-title"
-                        onClick={() => setDialog(product)}
-                        title="Edit this product"
-                      >
-                        {product.title}
-                      </button>
+                      {canEditContent ? (
+                        <button
+                          type="button"
+                          className="pp-link pp-product-title"
+                          onClick={() => setDialog(product)}
+                          title="Edit this product"
+                        >
+                          {product.title}
+                        </button>
+                      ) : (
+                        <span className="pp-product-title">{product.title}</span>
+                      )}
                       <Badge className="pp-b-source" title="Source">
                         {product.source}
                       </Badge>
                       <span className="pp-spacer" />
-                      <button
-                        type="button"
-                        className="pp-link"
-                        aria-label={`Edit product ${product.title}`}
-                        onClick={() => setDialog(product)}
-                      >
-                        Edit
-                      </button>
+                      {canEditContent && (
+                        <button
+                          type="button"
+                          className="pp-link"
+                          aria-label={`Edit product ${product.title}`}
+                          onClick={() => setDialog(product)}
+                        >
+                          Edit
+                        </button>
+                      )}
                     </span>
                     {product.description && (
                       <span className="pp-product-desc">{product.description}</span>

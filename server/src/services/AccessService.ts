@@ -55,14 +55,19 @@ export class AccessService {
   }
 
   /**
-   * Content of the project as a whole (products, product views): editable by
-   * anyone who may edit the project's plans, project-wide or a single plan.
+   * Content of the project as a whole (WBSes, activity networks, products):
+   * editable by anyone who may edit the project's plans, project-wide or a single plan.
    */
   async requireProjectEditor(ctx: ServiceContext, projectId: string): Promise<void> {
-    if (await this.canDo(ctx, projectId, null, "plan.edit")) return;
+    if (!(await this.isProjectEditor(ctx, projectId)))
+      throw new ForbiddenError("Only editors of the project's plans can change this");
+  }
+
+  /** The right `requireProjectEditor` checks; the client hides its buttons by it. */
+  async isProjectEditor(ctx: ServiceContext, projectId: string): Promise<boolean> {
+    if (await this.canDo(ctx, projectId, null, "plan.edit")) return true;
     const mine = await this.storage.query("roleAssignment", { projectId, userId: ctx.user.id });
-    if (mine.some((a) => can([a.role], "plan.edit"))) return;
-    throw new ForbiddenError("Only editors of the project's plans can change this");
+    return mine.some((a) => can([a.role], "plan.edit"));
   }
 
   async canDo(

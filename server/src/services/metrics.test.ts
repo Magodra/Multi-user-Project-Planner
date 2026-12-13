@@ -45,26 +45,25 @@ describe.each(serviceBackends)("Metrics on $name", (backend) => {
 
   it("counts work packages once, whatever the number of WBSes, and not summaries", async () => {
     const { wbs, products } = f.services;
-    const user = f.admin.user.id;
-    const first = await wbs.createWBSProject(
-      f.project.id,
-      { name: "A", description: "", projectNumber: 1 },
-      user,
-    );
-    await wbs.createWBSProject(
-      f.project.id,
-      { name: "B", description: "", projectNumber: 2 },
-      user,
-    );
+    const first = await wbs.createWBSProject(f.admin, f.project.id, {
+      name: "A",
+      description: "",
+      projectNumber: 1,
+    });
+    await wbs.createWBSProject(f.admin, f.project.id, {
+      name: "B",
+      description: "",
+      projectNumber: 2,
+    });
     const add = (title: string, isWorkPackage: boolean) =>
-      wbs.createElement(first.id, { wbsProjectId: first.id, title, isWorkPackage }, user);
+      wbs.createElement(f.admin, first.id, { wbsProjectId: first.id, title, isWorkPackage });
     const summary = await add("Phase", false);
     const a = await add("Dig", true);
     await add("Pour", true);
     await products.create(f.alice, f.project.id, { title: "Report", productType: "DOCUMENT" });
     onDay("2026-03-06");
-    await wbs.deleteElement(a.id, user);
-    await wbs.deleteElement(summary.id, user);
+    await wbs.deleteElement(f.admin, a.id);
+    await wbs.deleteElement(f.admin, summary.id);
 
     const m = await metrics();
     expect(m).toMatchObject({ tasks: 0, workPackages: 1, products: 1 });

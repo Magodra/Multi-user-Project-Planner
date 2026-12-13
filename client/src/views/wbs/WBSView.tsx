@@ -133,7 +133,7 @@ export function WBSView({ wbsProjectId }: { wbsProjectId: UUID }) {
   }, [reload]);
 
   // Changes to this WBS by others (or in another panel) arrive live.
-  const { onChange } = useProject();
+  const { onChange, canEditContent: canEdit } = useProject();
   useEffect(
     () =>
       onChange((c) => {
@@ -158,9 +158,9 @@ export function WBSView({ wbsProjectId }: { wbsProjectId: UUID }) {
   const data = useMemo(
     () =>
       wbs && loaded
-        ? toGraphData(wbs, loaded.elements, loaded.dependencies, showRef.current)
+        ? toGraphData(wbs, loaded.elements, loaded.dependencies, showRef.current, canEdit)
         : null,
-    [wbs, loaded],
+    [wbs, loaded, canEdit],
   );
   const { selection, setSelection, edgeSelection, setEdgeSelection, select } = useGraphSelection(
     graphRef,
@@ -207,6 +207,7 @@ export function WBSView({ wbsProjectId }: { wbsProjectId: UUID }) {
 
   /** Open the node menu from the ⋯ button or a right-click on a node. */
   const openMenu = (e: React.MouseEvent) => {
+    if (!canEdit) return;
     const at = graphAreaRef.current && nodeMenuAt(e, graphAreaRef.current);
     if (at) setMenu(at);
   };
@@ -345,30 +346,34 @@ export function WBSView({ wbsProjectId }: { wbsProjectId: UUID }) {
     <div className="pp-wbs">
       <div className="pp-wbs-main">
         <div className="pp-toolbar">
-          <button
-            type="button"
-            onClick={() => void add(null, true)}
-            disabled={busy || !elements}
-            title="A work package: in every WBS and activity network of the project"
-          >
-            + Work package
-          </button>
-          <button
-            type="button"
-            onClick={() => void add(null, false)}
-            disabled={busy || !elements}
-            title="A summary element: groups elements in this WBS only"
-          >
-            + Summary
-          </button>
-          <button
-            type="button"
-            onClick={() => link(linkable)}
-            disabled={busy || linkable.length === 0}
-            title={LINK_HELP}
-          >
-            Link
-          </button>
+          {canEdit && (
+            <>
+              <button
+                type="button"
+                onClick={() => void add(null, true)}
+                disabled={busy || !elements}
+                title="A work package: in every WBS and activity network of the project"
+              >
+                + Work package
+              </button>
+              <button
+                type="button"
+                onClick={() => void add(null, false)}
+                disabled={busy || !elements}
+                title="A summary element: groups elements in this WBS only"
+              >
+                + Summary
+              </button>
+              <button
+                type="button"
+                onClick={() => link(linkable)}
+                disabled={busy || linkable.length === 0}
+                title={LINK_HELP}
+              >
+                Link
+              </button>
+            </>
+          )}
           <button
             type="button"
             aria-pressed={showDependencies}
@@ -379,9 +384,9 @@ export function WBSView({ wbsProjectId }: { wbsProjectId: UUID }) {
           </button>
           <ResetLayoutButton graphRef={graphRef} disabled={!data} />
           <span className="pp-hint">
-            Select an element to edit it. Drag an element onto a summary element to put it under it,
-            or onto a work package to put it after it; its ⋯ menu has more. Drag tasks from a plan
-            onto a work package to link them.
+            {canEdit
+              ? "Select an element to edit it. Drag an element onto a summary element to put it under it, or onto a work package to put it after it; its ⋯ menu has more. Drag tasks from a plan onto a work package to link them."
+              : "Select an element to see its details. Changing the WBS needs the right to edit one of the project's plans."}
           </span>
         </div>
         <ErrorText error={error} />
@@ -391,7 +396,7 @@ export function WBSView({ wbsProjectId }: { wbsProjectId: UUID }) {
           </p>
         )}
         <div
-          className="pp-wbs-graph"
+          className={canEdit ? "pp-wbs-graph" : "pp-wbs-graph pp-wbs-readonly"}
           ref={(el) => {
             setNodeRef(el);
             graphAreaRef.current = el;
@@ -399,9 +404,10 @@ export function WBSView({ wbsProjectId }: { wbsProjectId: UUID }) {
           data-testid="wbs-graph"
           onClickCapture={openMenu}
           onContextMenuCapture={openMenu}
-          onKeyDown={(e) =>
-            onDeleteKey(e, edgeSelection, () => deleteDependencies(selectedDependencies))
-          }
+          onKeyDown={(e) => {
+            if (canEdit)
+              onDeleteKey(e, edgeSelection, () => deleteDependencies(selectedDependencies));
+          }}
         >
           {data && (
             <Graph
@@ -438,6 +444,7 @@ export function WBSView({ wbsProjectId }: { wbsProjectId: UUID }) {
         <WBSProjectForm
           key={`${wbs.id}:${wbs.version}`}
           wbs={wbs}
+          canEdit={canEdit}
           busy={busy}
           onSave={(input) =>
             void change(async () => {
@@ -464,6 +471,7 @@ export function WBSView({ wbsProjectId }: { wbsProjectId: UUID }) {
       {!selectedElement && selectedDependencies.length > 0 && (
         <WBSDependencyForm
           dependencies={selectedDependencies}
+          canEdit={canEdit}
           elements={list}
           busy={busy}
           onSelectElement={select}
@@ -482,6 +490,7 @@ export function WBSView({ wbsProjectId }: { wbsProjectId: UUID }) {
           element={selectedElement}
           elements={list}
           dependencies={dependencies}
+          canEdit={canEdit}
           busy={busy}
           onSave={(input) =>
             change(async () => {

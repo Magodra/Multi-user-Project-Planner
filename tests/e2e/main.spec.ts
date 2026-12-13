@@ -1850,6 +1850,106 @@ test("add members and invite users from the Members panel", async ({ page }, inf
   await expect(rows.filter({ hasText: `kim-${stamp}` })).toHaveCount(2);
 });
 
+test("a viewer sees WBSes, activity networks and products without edit buttons", async ({
+  page,
+}, info) => {
+  await signIn(page);
+  const stamp = `${info.project.name}-${Date.now()}`;
+  const projectName = `Viewer ${stamp}`;
+  await addProject(page, projectName);
+  const login = await page.request.post(`${API}/api/auth/login`, {
+    data: { username: "admin", password: PASSWORD },
+  });
+  const headers = { Authorization: `Bearer ${((await login.json()) as { token: string }).token}` };
+  const post = async (path: string, data: object) => {
+    const res = await page.request.post(`${API}/api${path}`, { headers, data });
+    expect(res.ok(), await res.text()).toBe(true);
+    return (await res.json()) as { id: string };
+  };
+  await page.getByRole("link", { name: projectName }).click();
+  await expect(page.locator(".pp-project-name")).toHaveText(projectName);
+  const projectId = /projects\/([^/?]+)/.exec(page.url())![1]!;
+  const wbs = await post(`/projects/${projectId}/wbs-projects`, {
+    name: "Crane",
+    projectNumber: 1,
+  });
+  const add = (title: string) => post("/wbs-elements", { wbsProjectId: wbs.id, title });
+  const [design, build] = [await add("Design"), await add("Build")];
+  await post(`/wbs-projects/${wbs.id}/dependencies`, {
+    fromElementId: design.id,
+    toElementId: build.id,
+  });
+  await post(`/projects/${projectId}/activity-networks`, { name: "Order", wbsProjectId: wbs.id });
+  await post(`/projects/${projectId}/products`, { title: "Manual", productType: "DOCUMENT" });
+  await post(`/projects/${projectId}/product-views`, { name: "Documents" });
+
+  const toolbar = page.locator(".pp-wbs-main:visible .pp-toolbar");
+  const node = (text: string) => page.locator(".grv-node:visible", { hasText: text });
+  const form = page.getByRole("complementary", { name: "WBS element" });
+  const tree = page.getByRole("tree", { name: "Project structure" });
+  // The administrator has the buttons the viewer must not see.
+  await tree.getByRole("button", { name: "Crane", exact: true }).click();
+  await expect(toolbar.getByRole("button", { name: "+ Summary", exact: true })).toBeVisible();
+
+  const user = await post("/users", {
+    username: `vic-${stamp}`,
+    displayName: "Vic",
+    email: "",
+    password: PASSWORD,
+  });
+  await post(`/projects/${projectId}/members`, { userId: user.id, role: "VIEWER" });
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await page.getByLabel("Username").fill(`vic-${stamp}`);
+  await page.getByLabel("Password").fill(PASSWORD);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  // Signing in again may return to the project that was open.
+  const link = page.getByRole("link", { name: projectName });
+  await expect(link.or(page.locator(".pp-project-name"))).toBeVisible();
+  if (await link.isVisible()) await link.click();
+
+  // The Project panel and the top bar's menus.
+  await expect(tree.getByRole("button", { name: "Documents", exact: true })).toBeVisible();
+  await expect(
+    tree.getByRole("button", { name: /^Edit (WBS|activity network|product view)/ }),
+  ).toHaveCount(0);
+  for (const [menu, item] of [
+    ["WBS", "1 Crane"],
+    ["Activity networks", "Order"],
+    ["Products", "All products"],
+  ] as const) {
+    await page.locator(".pp-topbar summary", { hasText: menu }).click();
+    const body = page.locator(".pp-topbar details[open] .pp-menu-body");
+    await expect(body.getByRole("button", { name: item, exact: true })).toBeVisible();
+    await expect(body.getByRole("button", { name: /^\+ New/ })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+  }
+
+  // The WBS: details, but nothing to change them with.
+  await tree.getByRole("button", { name: "Crane", exact: true }).click();
+  await expect(node("Design")).toBeVisible();
+  await expect(toolbar.getByRole("button")).toHaveText(["Dependencies", "Reset layout"]);
+  await node("Design").hover();
+  await expect(node("Design").locator(".pp-wbs-node-menu")).toBeHidden();
+  await node("Design").click({ button: "right" });
+  await expect(page.locator(".pp-wbs-menu")).toHaveCount(0);
+  await node("Design").click();
+  await expect(form.getByLabel("Title", { exact: true })).toBeDisabled();
+  await expect(form.getByLabel("Type: 2 Build", { exact: false }).first()).toBeDisabled();
+  // Only Close and the link to the other element.
+  await expect(form.getByRole("button")).toHaveText(["×", /Build/]);
+
+  await page.getByRole("tab", { name: "Project", exact: true }).click();
+  await tree.getByRole("button", { name: "Order", exact: true }).click();
+  await expect(node("Design")).toBeVisible();
+  await expect(toolbar.getByRole("button")).toHaveText(["Reset layout"]);
+
+  await page.getByRole("tab", { name: "Project", exact: true }).click();
+  await tree.getByRole("button", { name: "Documents", exact: true }).click();
+  const products = page.locator(".pp-products:visible");
+  await expect(products.getByText("Manual", { exact: true })).toBeVisible();
+  await expect(products.getByRole("button", { name: /Product|Edit|Save|Manual/ })).toHaveCount(0);
+});
+
 test("metrics: add, remove, widen and drag widgets in the Project panel", async ({
   page,
 }, info) => {

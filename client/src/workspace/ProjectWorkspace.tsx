@@ -184,7 +184,7 @@ const pointerOf = (e: DragMoveEvent | DragEndEvent) => {
 };
 
 export function ProjectWorkspace() {
-  const { project, plans, reloadPlans, reloadUsers } = useProject();
+  const { project, plans, canEditContent, reloadPlans, reloadUsers } = useProject();
   const { user } = useAuth();
   // The Users tab, as on the projects page: for administrators of any project.
   const [administersProject, setAdministersProject] = useState(false);
@@ -518,9 +518,13 @@ export function ProjectWorkspace() {
                   {w.projectNumber} {w.name}
                 </button>
               ))}
-              <button type="button" onClick={() => setWbsDialog(null)}>
-                + New WBS…
-              </button>
+              {canEditContent ? (
+                <button type="button" onClick={() => setWbsDialog(null)}>
+                  + New WBS…
+                </button>
+              ) : (
+                wbsProjects.length === 0 && <span className="pp-hint">No WBS yet.</span>
+              )}
             </TopMenu>
             <TopMenu icon="activityNetwork" label="Activity networks">
               {activityNetworks.map((n) => (
@@ -532,9 +536,15 @@ export function ProjectWorkspace() {
                   {n.name}
                 </button>
               ))}
-              <button type="button" onClick={() => setNetworkDialog(null)}>
-                + New activity network…
-              </button>
+              {canEditContent ? (
+                <button type="button" onClick={() => setNetworkDialog(null)}>
+                  + New activity network…
+                </button>
+              ) : (
+                activityNetworks.length === 0 && (
+                  <span className="pp-hint">No activity networks yet.</span>
+                )
+              )}
             </TopMenu>
             <TopMenu icon="products" label="Products">
               <button
@@ -552,9 +562,11 @@ export function ProjectWorkspace() {
                   {v.name}
                 </button>
               ))}
-              <button type="button" onClick={() => setViewDialog({ view: null })}>
-                + New product view…
-              </button>
+              {canEditContent && (
+                <button type="button" onClick={() => setViewDialog({ view: null })}>
+                  + New product view…
+                </button>
+              )}
             </TopMenu>
             <TopButton
               icon="calendar"

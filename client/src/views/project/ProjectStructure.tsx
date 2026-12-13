@@ -21,7 +21,7 @@ import { useLive, useProject } from "../../workspace/ProjectContext";
 import { useWorkspaceActions } from "../../workspace/panels";
 
 export function ProjectStructure() {
-  const { project, plans, reloadPlans, watchProject } = useProject();
+  const { project, plans, canEditContent, reloadPlans, watchProject } = useProject();
   const {
     openPanel,
     expandedProjectIds,
@@ -192,14 +192,16 @@ export function ProjectStructure() {
                       {wbs.name}
                     </button>
                     <span className="pp-hint">{wbs.isMaster ? "Master WBS" : "WBS"}</span>
-                    <button
-                      type="button"
-                      className="pp-link pp-tree-edit"
-                      aria-label={`Edit WBS ${wbs.name}`}
-                      onClick={() => editWBS(wbs)}
-                    >
-                      Edit
-                    </button>
+                    {canEditContent && (
+                      <button
+                        type="button"
+                        className="pp-link pp-tree-edit"
+                        aria-label={`Edit WBS ${wbs.name}`}
+                        onClick={() => editWBS(wbs)}
+                      >
+                        Edit
+                      </button>
+                    )}
                   </div>
                   <Description text={wbs.description} depth={depth + 1} />
                 </li>
@@ -227,14 +229,16 @@ export function ProjectStructure() {
                       <span className="pp-hint">
                         Activity network{scope ? ` · ${scope.name}` : " · all WBS"}
                       </span>
-                      <button
-                        type="button"
-                        className="pp-link pp-tree-edit"
-                        aria-label={`Edit activity network ${network.name}`}
-                        onClick={() => editActivityNetwork(network)}
-                      >
-                        Edit
-                      </button>
+                      {canEditContent && (
+                        <button
+                          type="button"
+                          className="pp-link pp-tree-edit"
+                          aria-label={`Edit activity network ${network.name}`}
+                          onClick={() => editActivityNetwork(network)}
+                        >
+                          Edit
+                        </button>
+                      )}
                     </div>
                     <Description text={network.description} depth={depth + 1} />
                   </li>
@@ -276,14 +280,16 @@ export function ProjectStructure() {
                       {view.name}
                     </button>
                     <span className="pp-hint">Product view · {filterText(view.filter)}</span>
-                    <button
-                      type="button"
-                      className="pp-link pp-tree-edit"
-                      aria-label={`Edit product view ${view.name}`}
-                      onClick={() => editProductView(view)}
-                    >
-                      Edit
-                    </button>
+                    {canEditContent && (
+                      <button
+                        type="button"
+                        className="pp-link pp-tree-edit"
+                        aria-label={`Edit product view ${view.name}`}
+                        onClick={() => editProductView(view)}
+                      >
+                        Edit
+                      </button>
+                    )}
                   </div>
                   <Description text={view.description} depth={depth + 1} />
                 </li>
@@ -336,7 +342,10 @@ export function ProjectStructure() {
   const created = (saved: Project) => {
     setCreating(false);
     watchProject(saved.id);
-    const above = ancestorIds([...(projects ?? []), { ...saved, canEdit: true }], saved.id);
+    const above = ancestorIds(
+      [...(projects ?? []), { ...saved, canEdit: true, canEditContent: true }],
+      saved.id,
+    );
     for (const id of above.slice(0, above.indexOf(project.id) + 1))
       if (!expanded.has(id)) setProjectExpanded(id, true);
     void reloadProjects();

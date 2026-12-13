@@ -64,12 +64,14 @@ export function dependencyEdges(
 /**
  * The WBS as a top-down breakdown: the WBS project on top, its elements below,
  * and the dependencies between elements as a link layer that can be hidden.
+ * `editable`: elements can be dragged onto each other.
  */
 export function toGraphData(
   wbs: WBSProject,
   elements: WBSNode[],
   dependencies: WBSDependency[] = [],
   showDependencies = true,
+  editable = true,
 ): GraphData {
   const root = rootNodeId(wbs);
   const nodes: NodeData[] = [
@@ -106,7 +108,7 @@ export function toGraphData(
       labels: CODE_LABELS,
       labels_in_layout: true,
       // Dragging a node onto another (held there until it is marked) moves it: see dropOn.
-      reparent: true,
+      reparent: editable,
       selection: true,
       fit: true,
     },

@@ -138,6 +138,7 @@ describe.each(serviceBackends)("services on $name", (backend) => {
       expect(listed.find((p) => p.id === f.project.id)).toMatchObject({
         active: false,
         canEdit: true,
+        canEditContent: true,
       });
       // The parent cannot move under its own subproject.
       await expect(
@@ -151,6 +152,9 @@ describe.each(serviceBackends)("services on $name", (backend) => {
     it("requires admin rights on the parent to add a subproject", async () => {
       // Alice owns plan A but is not an admin of the project.
       expect((await f.services.projects.list(f.alice))[0]?.canEdit).toBe(false);
+      // Editors of any plan may change the project's WBSes and products; viewers may not.
+      expect((await f.services.projects.list(f.alice))[0]?.canEditContent).toBe(true);
+      expect((await f.services.projects.list(f.carol))[0]?.canEditContent).toBe(false);
       await expect(
         f.services.projects.create(f.alice, {
           name: "Side project",

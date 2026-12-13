@@ -567,33 +567,26 @@ export function apiRoutes(s: Services, publicUrl?: string): Router {
 
   // WBS Projects
   r.get("/projects/:projectId/wbs-projects", async (req, res) => {
-    res.json(await s.wbs.listWBSProjects(p(req, "projectId")));
+    res.json(await s.wbs.listWBSProjects(ctxOf(req), p(req, "projectId")));
   });
   r.post("/projects/:projectId/wbs-projects", async (req, res) => {
-    const ctx = ctxOf(req);
     const project = await s.wbs.createWBSProject(
+      ctxOf(req),
       p(req, "projectId"),
       createWBSProjectInput.parse(req.body),
-      ctx.user.id,
     );
     res.status(201).json(project);
   });
   r.get("/wbs-projects/:id", async (req, res) => {
-    res.json(await s.wbs.getWBSProject(p(req, "id")));
+    res.json(await s.wbs.getWBSProject(ctxOf(req), p(req, "id")));
   });
   r.put("/wbs-projects/:id", async (req, res) => {
-    const ctx = ctxOf(req);
     res.json(
-      await s.wbs.updateWBSProject(
-        p(req, "id"),
-        updateWBSProjectInput.parse(req.body),
-        ctx.user.id,
-      ),
+      await s.wbs.updateWBSProject(ctxOf(req), p(req, "id"), updateWBSProjectInput.parse(req.body)),
     );
   });
   r.delete("/wbs-projects/:id", async (req, res) => {
-    const ctx = ctxOf(req);
-    await s.wbs.deleteWBSProject(p(req, "id"), ctx.user.id);
+    await s.wbs.deleteWBSProject(ctxOf(req), p(req, "id"));
     res.status(204).end();
   });
 
@@ -603,89 +596,80 @@ export function apiRoutes(s: Services, publicUrl?: string): Router {
     if (!wbsProjectId) {
       return res.status(400).json({ error: "wbsProjectId query parameter required" });
     }
-    res.json(await s.wbs.getElementTree(wbsProjectId));
+    res.json(await s.wbs.getElementTree(ctxOf(req), wbsProjectId));
   });
   r.post("/wbs-elements", async (req, res) => {
-    const ctx = ctxOf(req);
     const input = createWBSElementInput.parse(req.body);
-    const element = await s.wbs.createElement(input.wbsProjectId, input, ctx.user.id);
+    const element = await s.wbs.createElement(ctxOf(req), input.wbsProjectId, input);
     res.status(201).json(element);
   });
   r.get("/wbs-elements/:id", async (req, res) => {
-    res.json(await s.wbs.getElement(p(req, "id")));
+    res.json(await s.wbs.getElement(ctxOf(req), p(req, "id")));
   });
   r.get("/wbs-elements/:id/placements", async (req, res) => {
-    res.json(await s.wbs.getPlacements(p(req, "id")));
+    res.json(await s.wbs.getPlacements(ctxOf(req), p(req, "id")));
   });
   // The project's work packages, shared by all its WBSes.
   r.get("/projects/:projectId/work-packages", async (req, res) => {
-    res.json(await s.wbs.listWorkPackages(p(req, "projectId")));
+    res.json(await s.wbs.listWorkPackages(ctxOf(req), p(req, "projectId")));
   });
   r.put("/wbs-elements/:id", async (req, res) => {
-    const ctx = ctxOf(req);
     res.json(
-      await s.wbs.updateElement(p(req, "id"), updateWBSElementInput.parse(req.body), ctx.user.id),
+      await s.wbs.updateElement(ctxOf(req), p(req, "id"), updateWBSElementInput.parse(req.body)),
     );
   });
   r.delete("/wbs-elements/:id", async (req, res) => {
-    const ctx = ctxOf(req);
-    const result = await s.wbs.deleteElement(p(req, "id"), ctx.user.id);
+    const result = await s.wbs.deleteElement(ctxOf(req), p(req, "id"));
     res.json(result);
   });
 
   // Activity Networks
   r.get("/projects/:projectId/activity-networks", async (req, res) => {
-    res.json(await s.activityNetwork.listNetworks(p(req, "projectId")));
+    res.json(await s.activityNetwork.listNetworks(ctxOf(req), p(req, "projectId")));
   });
   r.post("/projects/:projectId/activity-networks", async (req, res) => {
-    const ctx = ctxOf(req);
     const network = await s.activityNetwork.createNetwork(
+      ctxOf(req),
       p(req, "projectId"),
       createActivityNetworkInput.parse(req.body),
-      ctx.user.id,
     );
     res.status(201).json(network);
   });
   r.get("/activity-networks/:id", async (req, res) => {
-    res.json(await s.activityNetwork.getNetwork(p(req, "id")));
+    res.json(await s.activityNetwork.getNetwork(ctxOf(req), p(req, "id")));
   });
   r.put("/activity-networks/:id", async (req, res) => {
-    const ctx = ctxOf(req);
     res.json(
       await s.activityNetwork.updateNetwork(
+        ctxOf(req),
         p(req, "id"),
         updateActivityNetworkInput.parse(req.body),
-        ctx.user.id,
       ),
     );
   });
   r.delete("/activity-networks/:id", async (req, res) => {
-    const ctx = ctxOf(req);
-    await s.activityNetwork.deleteNetwork(p(req, "id"), ctx.user.id);
+    await s.activityNetwork.deleteNetwork(ctxOf(req), p(req, "id"));
     res.status(204).end();
   });
 
   // Dependencies between the elements of a WBS (activity networks show them)
   r.get("/wbs-projects/:id/dependencies", async (req, res) => {
-    res.json(await s.wbs.listDependencies(p(req, "id")));
+    res.json(await s.wbs.listDependencies(ctxOf(req), p(req, "id")));
   });
   r.post("/wbs-projects/:id/dependencies", async (req, res) => {
-    const ctx = ctxOf(req);
     const input = createWBSDependencyInput.parse(req.body);
-    res.status(201).json(await s.wbs.addDependency(p(req, "id"), input, ctx.user.id));
+    res.status(201).json(await s.wbs.addDependency(ctxOf(req), p(req, "id"), input));
   });
   r.post("/wbs-projects/:id/dependencies/chain", async (req, res) => {
-    const ctx = ctxOf(req);
     const { elementIds } = linkWBSElementsInput.parse(req.body);
-    res.status(201).json(await s.wbs.linkElements(p(req, "id"), elementIds, ctx.user.id));
+    res.status(201).json(await s.wbs.linkElements(ctxOf(req), p(req, "id"), elementIds));
   });
   r.put("/wbs-dependencies/:id", async (req, res) => {
-    const ctx = ctxOf(req);
     const input = updateWBSDependencyInput.parse(req.body);
-    res.json(await s.wbs.updateDependency(p(req, "id"), input, ctx.user.id));
+    res.json(await s.wbs.updateDependency(ctxOf(req), p(req, "id"), input));
   });
   r.delete("/wbs-dependencies/:id", async (req, res) => {
-    await s.wbs.deleteDependency(p(req, "id"));
+    await s.wbs.deleteDependency(ctxOf(req), p(req, "id"));
     res.status(204).end();
   });
 

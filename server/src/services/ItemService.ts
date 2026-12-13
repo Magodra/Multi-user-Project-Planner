@@ -87,6 +87,7 @@ export class ItemService {
   async create(ctx: ServiceContext, input: CreateTaskInput): Promise<Task> {
     const plan = await mustGet(this.storage, "plan", input.planId);
     await this.access.require(ctx, plan.projectId, plan.id, "plan.edit");
+    if (input.wbsWorkPackageId) await this.requireWorkPackage(ctx, input.wbsWorkPackageId);
     const { projectId } = plan;
     const saved = await this.storage.transaction(async (tx) => {
       const project = await mustGet(tx, "project", projectId);
@@ -109,6 +110,7 @@ export class ItemService {
         sortOrder: await this.nextSortOrder(tx, projectId, plan.id, input.parentId),
         ownership: input.ownership,
         agreementState: "NONE",
+        ...(input.wbsWorkPackageId ? { wbsWorkPackageId: input.wbsWorkPackageId } : {}),
         ...makeSchedule(input.start, input.duration, input.granularity, project.calendar),
       };
       await tx.save("task", task);
@@ -129,6 +131,8 @@ export class ItemService {
   async update(ctx: ServiceContext, itemId: string, input: UpdateTaskInput): Promise<Task> {
     const existing = await mustGet(this.storage, "task", itemId);
     await this.access.require(ctx, existing.projectId, existing.planId, "plan.edit");
+    if (input.wbsWorkPackageId && input.wbsWorkPackageId !== existing.wbsWorkPackageId)
+      await this.requireWorkPackage(ctx, input.wbsWorkPackageId);
     const saved = await this.storage.transaction(async (tx) => {
       const task = await mustGet(tx, "task", itemId);
       if (task.version !== input.version)
@@ -1083,11 +1087,25 @@ export class ItemService {
   }
 
   /**
+   * The target of a task's WBS link: a work package (not a summary element), in
+   * any project the user can read.
+   */
+  private async requireWorkPackage(ctx: ServiceContext, elementId: string): Promise<void> {
+    const element = await mustGet(this.storage, "wbsElement", elementId);
+    await this.access.require(ctx, element.projectId, null, "project.read");
+    if (!element.isWorkPackage)
+      throw new ValidationError(
+        "A task can only be linked to a work package, not to a summary element",
+        "not_work_package",
+      );
+  }
+
+  /**
    * Link a task to a WBS work package.
    *
    * Requirements:
    * - The task must exist and be editable in its plan
-   * - The work package must be a leaf element (isWorkPackage=true)
+   * - The target must be a work package, of a project the user can read
    * - Only one work package per task
    * - Requires plan.edit on the task's project
    */
@@ -1099,17 +1117,7 @@ export class ItemService {
     const task = await this.get(ctx, taskId);
     await this.access.require(ctx, task.projectId, task.planId, "plan.edit");
 
-    // Verify work package exists and is a leaf
-    const workPackage = await mustGet(this.storage, "wbsElement", wbsWorkPackageId);
-    if (!workPackage.isWorkPackage) {
-      throw new ValidationError(
-        "Target element must be a work package (leaf node)",
-        "not_work_package",
-      );
-    }
-
-    // Note: WBS is project-scoped via wbsProjectId, same project can have multiple WBS projects.
-    // We just check that the work package exists; no cross-project restrictions.
+    await this.requireWorkPackage(ctx, wbsWorkPackageId);
 
     // Update task with work package link in a transaction
     const saved = await this.storage.transaction(async (tx) => {

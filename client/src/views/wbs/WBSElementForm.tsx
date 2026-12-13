@@ -54,6 +54,7 @@ export function WBSElementForm({
   element,
   elements,
   dependencies,
+  canEdit,
   busy,
   onSave,
   onClose,
@@ -70,6 +71,8 @@ export function WBSElementForm({
   elements: WBSNode[];
   /** Dependencies of the element's WBS (the form shows the element's own). */
   dependencies: WBSDependency[];
+  /** Without it the form only shows the data. */
+  canEdit: boolean;
   busy: boolean;
   onSave(input: { title: string; description: string }): void;
   onClose(): void;
@@ -116,6 +119,7 @@ export function WBSElementForm({
             key={`${d.id}:${d.version}`}
             dependency={d}
             other={byId.get(other(d))}
+            canEdit={canEdit}
             busy={busy}
             onSelect={onSelectElement}
             onUpdate={(patch) => onUpdateDependency(d, patch)}
@@ -135,7 +139,7 @@ export function WBSElementForm({
           ×
         </button>
       </header>
-      {moves && (
+      {canEdit && moves && (
         // The same button group as the Gantt toolbar's ↑ ↓ ← →.
         <div className="pp-row pp-wbs-moves">
           <span className="pp-button-group" role="group" aria-label="Move">
@@ -166,7 +170,7 @@ export function WBSElementForm({
         }}
       >
         {/* Disabled while a change is saved: the form is redrawn with the saved element. */}
-        <fieldset className="pp-wbs-fieldset" disabled={busy}>
+        <fieldset className="pp-wbs-fieldset" disabled={busy || !canEdit}>
           <Field label="Title">
             <input
               ref={titleRef}
@@ -183,21 +187,23 @@ export function WBSElementForm({
               onChange={(e) => setDescription(e.target.value)}
             />
           </Field>
-          <div className="pp-row">
-            <button type="submit" className="pp-primary" disabled={!canSave}>
-              Save
-            </button>
-            <button
-              type="button"
-              disabled={!changed || busy}
-              onClick={() => {
-                setTitle(element.title);
-                setDescription(element.description ?? "");
-              }}
-            >
-              Reset
-            </button>
-          </div>
+          {canEdit && (
+            <div className="pp-row">
+              <button type="submit" className="pp-primary" disabled={!canSave}>
+                Save
+              </button>
+              <button
+                type="button"
+                disabled={!changed || busy}
+                onClick={() => {
+                  setTitle(element.title);
+                  setDescription(element.description ?? "");
+                }}
+              >
+                Reset
+              </button>
+            </div>
+          )}
         </fieldset>
       </form>
 
@@ -213,21 +219,23 @@ export function WBSElementForm({
         key={element.id}
         projectId={element.projectId}
         target={{ wbsElementId: element.id }}
-        disabled={busy}
+        disabled={busy || !canEdit}
       />
-      <div className="pp-row pp-wbs-actions">
-        {onAddChild && !element.isWorkPackage && (
-          <AddButtons busy={busy} onAdd={onAddChild} under={element.title} />
-        )}
-        <button
-          type="button"
-          onClick={onLink}
-          disabled={busy}
-          title="Then click the element in the graph that depends on this one"
-        >
-          Link to…
-        </button>
-      </div>
+      {canEdit && (
+        <div className="pp-row pp-wbs-actions">
+          {onAddChild && !element.isWorkPackage && (
+            <AddButtons busy={busy} onAdd={onAddChild} under={element.title} />
+          )}
+          <button
+            type="button"
+            onClick={onLink}
+            disabled={busy}
+            title="Then click the element in the graph that depends on this one"
+          >
+            Link to…
+          </button>
+        </div>
+      )}
     </aside>
   );
 }
@@ -271,6 +279,7 @@ function AddButtons({
  */
 export function WBSProjectForm({
   wbs,
+  canEdit,
   busy,
   onSave,
   onDelete,
@@ -278,6 +287,8 @@ export function WBSProjectForm({
   onClose,
 }: {
   wbs: WBSProject;
+  /** Without it the form only shows the data. */
+  canEdit: boolean;
   busy: boolean;
   onSave(input: {
     name: string;
@@ -325,7 +336,7 @@ export function WBSProjectForm({
           save();
         }}
       >
-        <fieldset className="pp-wbs-fieldset" disabled={busy}>
+        <fieldset className="pp-wbs-fieldset" disabled={busy || !canEdit}>
           <Field label="Title">
             <input name="wbsName" value={name} onChange={(e) => setName(e.target.value)} />
           </Field>
@@ -364,32 +375,36 @@ export function WBSProjectForm({
               ? "Its codes name the work packages throughout the project. To change it, select another WBS as the master."
               : "The codes of the master WBS name the work packages throughout the project. Selecting this one replaces the current master."}
           </p>
-          <div className="pp-row">
-            <button type="submit" className="pp-primary" disabled={!canSave}>
-              Save
-            </button>
-            <button
-              type="button"
-              disabled={!changed || busy}
-              onClick={() => {
-                setName(wbs.name);
-                setProjectNumber(String(wbs.projectNumber));
-                setDescription(wbs.description ?? "");
-                setIsMaster(wbs.isMaster);
-              }}
-            >
-              Reset
-            </button>
-          </div>
+          {canEdit && (
+            <div className="pp-row">
+              <button type="submit" className="pp-primary" disabled={!canSave}>
+                Save
+              </button>
+              <button
+                type="button"
+                disabled={!changed || busy}
+                onClick={() => {
+                  setName(wbs.name);
+                  setProjectNumber(String(wbs.projectNumber));
+                  setDescription(wbs.description ?? "");
+                  setIsMaster(wbs.isMaster);
+                }}
+              >
+                Reset
+              </button>
+            </div>
+          )}
         </fieldset>
       </form>
-      <div className="pp-row pp-wbs-actions">
-        <AddButtons busy={busy} onAdd={onAdd} under={wbs.name} />
-        <span className="pp-spacer" />
-        <button type="button" className="pp-danger" onClick={onDelete} disabled={busy}>
-          Delete WBS…
-        </button>
-      </div>
+      {canEdit && (
+        <div className="pp-row pp-wbs-actions">
+          <AddButtons busy={busy} onAdd={onAdd} under={wbs.name} />
+          <span className="pp-spacer" />
+          <button type="button" className="pp-danger" onClick={onDelete} disabled={busy}>
+            Delete WBS…
+          </button>
+        </div>
+      )}
     </aside>
   );
 }
@@ -398,6 +413,7 @@ export function WBSProjectForm({
 function DependencyRow({
   dependency,
   other,
+  canEdit,
   busy,
   onSelect,
   onUpdate,
@@ -405,6 +421,7 @@ function DependencyRow({
 }: {
   dependency: WBSDependency;
   other: WBSNode | undefined;
+  canEdit: boolean;
   busy: boolean;
   onSelect(id: string): void;
   onUpdate(patch: DependencyPatch): void;
@@ -415,18 +432,25 @@ function DependencyRow({
     <li>
       <div className="pp-row">
         <ElementLink element={other} onSelect={onSelect} />
-        <button
-          type="button"
-          className="pp-icon-button"
-          aria-label={`Remove dependency: ${name}`}
-          title="Remove dependency"
-          disabled={busy}
-          onClick={onRemove}
-        >
-          ×
-        </button>
+        {canEdit && (
+          <button
+            type="button"
+            className="pp-icon-button"
+            aria-label={`Remove dependency: ${name}`}
+            title="Remove dependency"
+            disabled={busy}
+            onClick={onRemove}
+          >
+            ×
+          </button>
+        )}
       </div>
-      <DependencyFields dependency={dependency} name={name} busy={busy} onUpdate={onUpdate} />
+      <DependencyFields
+        dependency={dependency}
+        name={name}
+        busy={busy || !canEdit}
+        onUpdate={onUpdate}
+      />
     </li>
   );
 }
@@ -531,6 +555,7 @@ function DependencyFields({
 export function WBSDependencyForm({
   dependencies,
   elements,
+  canEdit,
   busy,
   onSelectElement,
   onUpdate,
@@ -539,6 +564,8 @@ export function WBSDependencyForm({
 }: {
   dependencies: WBSDependency[];
   elements: WBSNode[];
+  /** Without it the form only shows the data. */
+  canEdit: boolean;
   busy: boolean;
   onSelectElement(id: string): void;
   onUpdate(dependency: WBSDependency, patch: DependencyPatch): void;
@@ -585,22 +612,24 @@ export function WBSDependencyForm({
             key={`${only.id}:${only.version}`}
             dependency={only}
             name={`${elementName(byId.get(only.fromElementId))} to ${elementName(byId.get(only.toElementId))}`}
-            busy={busy}
+            busy={busy || !canEdit}
             onUpdate={(patch) => onUpdate(only, patch)}
           />
         </>
       )}
-      <div className="pp-row pp-wbs-actions">
-        <button
-          type="button"
-          className="pp-danger"
-          disabled={busy || dependencies.length === 0}
-          onClick={() => onDelete(dependencies)}
-          title="Or press Delete in the graph"
-        >
-          {several ? `Delete ${dependencies.length} dependencies` : "Delete dependency"}
-        </button>
-      </div>
+      {canEdit && (
+        <div className="pp-row pp-wbs-actions">
+          <button
+            type="button"
+            className="pp-danger"
+            disabled={busy || dependencies.length === 0}
+            onClick={() => onDelete(dependencies)}
+            title="Or press Delete in the graph"
+          >
+            {several ? `Delete ${dependencies.length} dependencies` : "Delete dependency"}
+          </button>
+        </div>
+      )}
     </aside>
   );
 }

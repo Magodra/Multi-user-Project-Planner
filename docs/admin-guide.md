@@ -437,6 +437,8 @@ With `mcp.enabled` (the default), the server exposes a Model Context Protocol en
   - create, update, move, reorder, indent and outdent tasks; set predecessors;
   - propose changes to external tasks;
   - create and compare baselines; create change requests;
+  - read, create, change and delete WBSes, their elements and dependencies, and activity networks; link tasks to work packages;
+  - read, create, change and delete products, their links to tasks and WBS elements, and product views;
   - list pending approvals; run reports.
 - **Permissions:** every call runs as the signed-in user, with that user's roles, and is marked as MCP in the audit log.
 - **Approvals:** approving or rejecting is only possible in the planner UI, never through MCP.

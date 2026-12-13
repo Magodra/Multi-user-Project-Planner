@@ -92,18 +92,18 @@ describe.each(serviceBackends)("Reports on $name", (backend) => {
     const phase = await f.task("Phase <1>");
     const step = await f.task("Step", { parentId: phase.id });
     await f.task("Handover", { duration: 0 });
-    const user = f.admin.user.id;
-    const wbs = await f.services.wbs.createWBSProject(
-      f.project.id,
-      { name: "House", description: "", projectNumber: 1 },
-      user,
-    );
+    const wbs = await f.services.wbs.createWBSProject(f.admin, f.project.id, {
+      name: "House",
+      description: "",
+      projectNumber: 1,
+    });
     const add = (title: string, isWorkPackage: boolean, parentId: string | null) =>
-      f.services.wbs.createElement(
-        wbs.id,
-        { wbsProjectId: wbs.id, title, isWorkPackage, parentId },
-        user,
-      );
+      f.services.wbs.createElement(f.admin, wbs.id, {
+        wbsProjectId: wbs.id,
+        title,
+        isWorkPackage,
+        parentId,
+      });
     const ground = await add("Ground works", false, null);
     await add("Dig", true, ground.id);
     const timeline = await f.services.timelines.create(f.alice, f.project.id, {
@@ -309,12 +309,11 @@ describe.each(serviceBackends)("Reports on $name", (backend) => {
   });
 
   it("drops deleted content, and shows nothing of other projects", async () => {
-    const user = f.admin.user.id;
-    const wbs = await f.services.wbs.createWBSProject(
-      f.project.id,
-      { name: "House", description: "", projectNumber: 1 },
-      user,
-    );
+    const wbs = await f.services.wbs.createWBSProject(f.admin, f.project.id, {
+      name: "House",
+      description: "",
+      projectNumber: 1,
+    });
     const timeline = await f.services.timelines.create(f.admin, f.project.id, {
       name: "Roadmap",
       start: "2026-01-01T00:00:00.000Z",
@@ -353,7 +352,7 @@ describe.each(serviceBackends)("Reports on $name", (backend) => {
     expect(html).not.toMatch(/House|Roadmap|Drawings|Contract/);
 
     const def = await report(...sources, { kind: "taskList" });
-    await f.services.wbs.deleteWBSProject(wbs.id, user);
+    await f.services.wbs.deleteWBSProject(f.admin, wbs.id);
     await f.services.timelines.delete(f.admin, timeline.id);
     await f.services.products.deleteView(f.alice, view.id);
     await f.services.plans.delete(f.admin, f.planA.id, f.planA.version);
@@ -421,37 +420,39 @@ describe.each(serviceBackends)("Reports on $name", (backend) => {
   });
 
   it("shows an activity network: linked elements after each other, the others below", async () => {
-    const user = f.admin.user.id;
-    const wbs = await f.services.wbs.createWBSProject(
-      f.project.id,
-      { name: "House", description: "", projectNumber: 1 },
-      user,
-    );
+    const wbs = await f.services.wbs.createWBSProject(f.admin, f.project.id, {
+      name: "House",
+      description: "",
+      projectNumber: 1,
+    });
     const add = (title: string, isWorkPackage = true) =>
-      f.services.wbs.createElement(
-        wbs.id,
-        { wbsProjectId: wbs.id, title, isWorkPackage, parentId: null },
-        user,
-      );
+      f.services.wbs.createElement(f.admin, wbs.id, {
+        wbsProjectId: wbs.id,
+        title,
+        isWorkPackage,
+        parentId: null,
+      });
     const [dig, pour, build] = [await add("Dig"), await add("Pour"), await add("Build")];
     await add("Paint");
     await add("Unused summary", false);
     const link = (fromElementId: string, toElementId: string, lagValue = 0) =>
-      f.services.wbs.addDependency(
-        wbs.id,
-        { fromElementId, toElementId, linkType: "FS", lagValue, lagUnit: "d" },
-        user,
-      );
+      f.services.wbs.addDependency(f.admin, wbs.id, {
+        fromElementId,
+        toElementId,
+        linkType: "FS",
+        lagValue,
+        lagUnit: "d",
+      });
     await link(dig.id, pour.id, 2);
     await link(pour.id, build.id);
     // Over the column of Pour.
     await link(dig.id, build.id);
     for (const wbsProjectId of [wbs.id, null]) {
-      const network = await f.services.activityNetwork.createNetwork(
-        f.project.id,
-        { name: "Sequence", description: "Main work", wbsProjectId },
-        user,
-      );
+      const network = await f.services.activityNetwork.createNetwork(f.admin, f.project.id, {
+        name: "Sequence",
+        description: "Main work",
+        wbsProjectId,
+      });
       const def = await report({ kind: "activityNetwork", activityNetworkId: network.id });
       const html = await run(def, "html");
       expect(html).toContain("<h2>Activity network: Sequence</h2>");
@@ -467,33 +468,33 @@ describe.each(serviceBackends)("Reports on $name", (backend) => {
       expect(at("Pour").x).toBeLessThan(at("Build").x);
       expect(at("Paint").y).toBeGreaterThan(Math.max(at("Dig").y, at("Pour").y, at("Build").y));
       expect(pdfText(await run(def, "pdf"))).toContain("(Pour) Tj");
-      await f.services.activityNetwork.deleteNetwork(network.id, user);
+      await f.services.activityNetwork.deleteNetwork(f.admin, network.id);
       expect((await f.services.reports.get(f.alice, def.id)).elements).toEqual([]);
     }
     // Deleting a WBS deletes its networks, also in reports.
-    const network = await f.services.activityNetwork.createNetwork(
-      f.project.id,
-      { name: "Sequence", description: "", wbsProjectId: wbs.id },
-      user,
-    );
+    const network = await f.services.activityNetwork.createNetwork(f.admin, f.project.id, {
+      name: "Sequence",
+      description: "",
+      wbsProjectId: wbs.id,
+    });
     const def = await report({ kind: "activityNetwork", activityNetworkId: network.id });
-    await f.services.wbs.deleteWBSProject(wbs.id, user);
+    await f.services.wbs.deleteWBSProject(f.admin, wbs.id);
     expect((await f.services.reports.get(f.alice, def.id)).elements).toEqual([]);
   });
 
   it("draws a WBS, with dependencies and a caption if wanted, and lists it as CSV", async () => {
-    const user = f.admin.user.id;
-    const wbs = await f.services.wbs.createWBSProject(
-      f.project.id,
-      { name: "House", description: "", projectNumber: 7 },
-      user,
-    );
+    const wbs = await f.services.wbs.createWBSProject(f.admin, f.project.id, {
+      name: "House",
+      description: "",
+      projectNumber: 7,
+    });
     const add = (title: string, isWorkPackage = true, parentId: string | null = null) =>
-      f.services.wbs.createElement(
-        wbs.id,
-        { wbsProjectId: wbs.id, title, isWorkPackage, parentId },
-        user,
-      );
+      f.services.wbs.createElement(f.admin, wbs.id, {
+        wbsProjectId: wbs.id,
+        title,
+        isWorkPackage,
+        parentId,
+      });
     const ground = await add("Ground", false);
     const dig = await add("Dig", true, ground.id);
     const pour = await add("Pour", true, ground.id);
@@ -502,11 +503,11 @@ describe.each(serviceBackends)("Reports on $name", (backend) => {
       [dig.id, pour.id],
       [pour.id, roof.id],
     ] as const)
-      await f.services.wbs.addDependency(
-        wbs.id,
-        { fromElementId, toElementId, linkType: "FS" },
-        user,
-      );
+      await f.services.wbs.addDependency(f.admin, wbs.id, {
+        fromElementId,
+        toElementId,
+        linkType: "FS",
+      });
     const graph = { kind: "wbsGraph", wbsProjectId: wbs.id };
     const plain = await run(await report(graph), "html");
     expect(plain).toContain("<h2>WBS: House</h2>");
@@ -546,11 +547,11 @@ describe.each(serviceBackends)("Reports on $name", (backend) => {
     ];
     expect(csvRows(await run(await report(list), "csv"))).toEqual(rows);
     // Another WBS, not the master: work packages also have their master code.
-    const other = await f.services.wbs.createWBSProject(
-      f.project.id,
-      { name: "Teams", description: "", projectNumber: 8 },
-      user,
-    );
+    const other = await f.services.wbs.createWBSProject(f.admin, f.project.id, {
+      name: "Teams",
+      description: "",
+      projectNumber: 8,
+    });
     const teams = { kind: "wbsList", wbsProjectId: other.id };
     expect(csvRows(await run(await report(teams), "csv")).slice(1)).toEqual([
       "1 (1.1),Dig,Work package,",

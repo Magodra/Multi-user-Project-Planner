@@ -190,8 +190,8 @@ export class ProductService {
   /** Resolves link targets for display, with the WBS codes and plan names cached. */
   private async resolver(ctx: ServiceContext, projectId: string) {
     const codes = new Map<string, { wbsProjectId: string; wbsName: string; code: string }[]>();
-    for (const wbs of masterFirst(await this.wbs.listWBSProjects(projectId)))
-      for (const node of await this.wbs.getElementTree(wbs.id)) {
+    for (const wbs of masterFirst(await this.wbs.listWBSProjects(ctx, projectId)))
+      for (const node of await this.wbs.getElementTree(ctx, wbs.id)) {
         const list = codes.get(node.id) ?? [];
         list.push({ wbsProjectId: wbs.id, wbsName: wbs.name, code: node.calculatedWBSCode });
         codes.set(node.id, list);

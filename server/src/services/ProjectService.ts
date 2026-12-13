@@ -110,6 +110,7 @@ export class ProjectService {
       visible.map(async (p) => ({
         ...p,
         canEdit: await this.access.canDo(ctx, p.id, null, "project.admin"),
+        canEditContent: await this.access.isProjectEditor(ctx, p.id),
       })),
     );
   }

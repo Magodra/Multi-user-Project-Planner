@@ -14,7 +14,7 @@ import "ar-graph-view/graphview.css";
 import { type UUID, type WBSDependency, type WBSNode, masterFirst } from "@planning/shared";
 import { api } from "../../api/client";
 import { ErrorText } from "../../components/ui";
-import { useLive } from "../../workspace/ProjectContext";
+import { useLive, useProject } from "../../workspace/ProjectContext";
 import { useWorkspaceActions } from "../../workspace/panels";
 import {
   ResetLayoutButton,
@@ -33,6 +33,7 @@ import "./wbs.css";
 
 export function ActivityNetworkPanel({ networkId }: { networkId: UUID }) {
   const { wbsProjects, activityNetworkChanged } = useWorkspaceActions();
+  const { canEditContent: canEdit } = useProject();
   const [localError, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -161,6 +162,7 @@ export function ActivityNetworkPanel({ networkId }: { networkId: UUID }) {
   };
 
   const openMenu = (e: React.MouseEvent) => {
+    if (!canEdit) return;
     const at = graphAreaRef.current && nodeMenuAt(e, graphAreaRef.current);
     if (at) setMenu(at);
   };
@@ -188,14 +190,16 @@ export function ActivityNetworkPanel({ networkId }: { networkId: UUID }) {
     <div className="pp-wbs">
       <div className="pp-wbs-main">
         <div className="pp-toolbar">
-          <button
-            type="button"
-            onClick={() => link(linkable)}
-            disabled={busy || linkable.length === 0}
-            title={LINK_HELP}
-          >
-            Link
-          </button>
+          {canEdit && (
+            <button
+              type="button"
+              onClick={() => link(linkable)}
+              disabled={busy || linkable.length === 0}
+              title={LINK_HELP}
+            >
+              Link
+            </button>
+          )}
           <ResetLayoutButton graphRef={graphRef} disabled={!data} />
           <span className="pp-hint">
             {network
@@ -203,14 +207,16 @@ export function ActivityNetworkPanel({ networkId }: { networkId: UUID }) {
               : "Loading…"}
           </span>
           <span className="pp-spacer" />
-          <button
-            type="button"
-            className="pp-danger"
-            onClick={() => void remove()}
-            disabled={!network}
-          >
-            Delete network
-          </button>
+          {canEdit && (
+            <button
+              type="button"
+              className="pp-danger"
+              onClick={() => void remove()}
+              disabled={!network}
+            >
+              Delete network
+            </button>
+          )}
         </div>
         {network?.description && <p className="pp-hint">{network.description}</p>}
         <ErrorText error={error} />
@@ -223,13 +229,14 @@ export function ActivityNetworkPanel({ networkId }: { networkId: UUID }) {
           <p className="pp-hint">No work packages yet: add elements to the WBS first.</p>
         )}
         <div
-          className="pp-wbs-graph"
+          className={canEdit ? "pp-wbs-graph" : "pp-wbs-graph pp-wbs-readonly"}
           ref={graphAreaRef}
           onClickCapture={openMenu}
           onContextMenuCapture={openMenu}
-          onKeyDown={(e) =>
-            onDeleteKey(e, edgeSelection, () => deleteDependencies(selectedDependencies))
-          }
+          onKeyDown={(e) => {
+            if (canEdit)
+              onDeleteKey(e, edgeSelection, () => deleteDependencies(selectedDependencies));
+          }}
         >
           {data && (
             <Graph
@@ -257,6 +264,7 @@ export function ActivityNetworkPanel({ networkId }: { networkId: UUID }) {
       {!selectedElement && selectedDependencies.length > 0 && (
         <WBSDependencyForm
           dependencies={selectedDependencies}
+          canEdit={canEdit}
           elements={elements}
           busy={busy}
           onSelectElement={select}
@@ -275,6 +283,7 @@ export function ActivityNetworkPanel({ networkId }: { networkId: UUID }) {
           element={selectedElement}
           elements={elements}
           dependencies={dependencies}
+          canEdit={canEdit}
           busy={busy}
           onSave={(input) =>
             void change(async () => {

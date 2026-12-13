@@ -99,16 +99,15 @@ describe.each(serviceBackends)("Products on $name", (backend) => {
   });
 
   it("links WBS elements as inputs and outputs, shown with their codes", async () => {
-    const wbs = await f.services.wbs.createWBSProject(
-      f.project.id,
-      { name: "Product", description: "", projectNumber: 1 },
-      f.admin.user.id,
-    );
-    const wp = await f.services.wbs.createElement(
-      wbs.id,
-      { wbsProjectId: wbs.id, title: "Review" },
-      f.admin.user.id,
-    );
+    const wbs = await f.services.wbs.createWBSProject(f.admin, f.project.id, {
+      name: "Product",
+      description: "",
+      projectNumber: 1,
+    });
+    const wp = await f.services.wbs.createElement(f.admin, wbs.id, {
+      wbsProjectId: wbs.id,
+      title: "Review",
+    });
     const link = await f.services.products.addLink(f.alice, report.id, {
       direction: "INPUT",
       configurationId: rev("Rev B"),
@@ -124,7 +123,7 @@ describe.each(serviceBackends)("Products on $name", (backend) => {
       codes: [{ wbsProjectId: wbs.id, wbsName: "Product", code: "1" }],
     });
     // Deleting the work package removes its links.
-    const cascade = await f.services.wbs.deleteElement(wp.id, f.admin.user.id);
+    const cascade = await f.services.wbs.deleteElement(f.admin, wp.id);
     expect(cascade.removedProductLinks).toBe(1);
     expect(await storage.query("productLink", { productId: report.id })).toEqual([]);
   });

@@ -5,10 +5,11 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { WBSElement, WBSNode, WBSProject } from "@planning/shared";
-import { ConflictError } from "../domain/errors.js";
+import { ConflictError, ForbiddenError } from "../domain/errors.js";
 import { MemoryMailer } from "../mail/Mailer.js";
 import type { StorageAdapter } from "../storage/StorageAdapter.js";
 import { serviceBackends } from "../testing/backends.js";
+import { createFixture } from "../testing/fixture.js";
 import { Services } from "./Services.js";
 import type { ServiceContext } from "./support.js";
 
@@ -50,25 +51,22 @@ describe.each(serviceBackends)("WBS on $name", (backend) => {
   afterEach(async () => cleanup());
 
   const newWBS = (name: string, projectNumber: number) =>
-    services.wbs.createWBSProject(
-      projectId,
-      { name, description: "", projectNumber },
-      admin.user.id,
-    );
+    services.wbs.createWBSProject(admin, projectId, { name, description: "", projectNumber });
   const add = (
     wbs: WBSProject,
     title: string,
     parentId: string | null = null,
     isWorkPackage = true,
   ) =>
-    services.wbs.createElement(
-      wbs.id,
-      { wbsProjectId: wbs.id, isWorkPackage, parentId, title },
-      admin.user.id,
-    );
+    services.wbs.createElement(admin, wbs.id, {
+      wbsProjectId: wbs.id,
+      isWorkPackage,
+      parentId,
+      title,
+    });
   const summary = (wbs: WBSProject, title: string, parentId: string | null = null) =>
     add(wbs, title, parentId, false);
-  const tree = (wbs: WBSProject) => services.wbs.getElementTree(wbs.id);
+  const tree = (wbs: WBSProject) => services.wbs.getElementTree(admin, wbs.id);
   const node = async (wbs: WBSProject, id: string) =>
     (await tree(wbs)).find((n) => n.id === id) as WBSNode;
   const placed = (n: WBSNode | undefined) => n && [n.parentId, n.calculatedWBSCode];
@@ -96,11 +94,11 @@ describe.each(serviceBackends)("WBS on $name", (backend) => {
     await expect(add(org, "Sub", wp.id)).rejects.toThrow(/only summary elements/);
     await expect(add(product, "Sub", dept.id)).rejects.toThrow(/not in this WBS/);
     await expect(
-      services.wbs.updateElement(
-        dept.id,
-        { version: dept.version, wbsProjectId: product.id, title: "X" },
-        admin.user.id,
-      ),
+      services.wbs.updateElement(admin, dept.id, {
+        version: dept.version,
+        wbsProjectId: product.id,
+        title: "X",
+      }),
     ).rejects.toThrow(/own WBS/);
   });
 
@@ -110,24 +108,20 @@ describe.each(serviceBackends)("WBS on $name", (backend) => {
     const wp = await add(org, "Welding", dept.id);
     await add(product, "Painting", frame.id);
     const inProduct = await node(product, wp.id);
-    await services.wbs.updateElement(
-      wp.id,
-      {
-        version: wp.version,
-        wbsProjectId: product.id,
-        placementVersion: inProduct.placementVersion,
-        parentId: frame.id,
-      },
-      admin.user.id,
-    );
+    await services.wbs.updateElement(admin, wp.id, {
+      version: wp.version,
+      wbsProjectId: product.id,
+      placementVersion: inProduct.placementVersion,
+      parentId: frame.id,
+    });
     expect(placed(await node(product, wp.id))).toEqual([frame.id, "1.2"]);
     expect(placed(await node(org, wp.id))).toEqual([dept.id, "1.1"]);
     // Title and description are the element's, the same in every WBS.
-    await services.wbs.updateElement(
-      wp.id,
-      { version: wp.version, wbsProjectId: org.id, title: "Welding work" },
-      admin.user.id,
-    );
+    await services.wbs.updateElement(admin, wp.id, {
+      version: wp.version,
+      wbsProjectId: org.id,
+      title: "Welding work",
+    });
     expect((await node(product, wp.id)).title).toBe("Welding work");
   });
 
@@ -138,31 +132,34 @@ describe.each(serviceBackends)("WBS on $name", (backend) => {
       Object.fromEntries((await tree(org)).map((n) => [n.title, n.calculatedWBSCode]));
     const place = async (id: string, to: { parentId?: string | null; sortOrder?: number }) => {
       const { version, placementVersion } = await node(org, id);
-      return services.wbs.updateElement(id, { version, placementVersion, ...to }, admin.user.id);
+      return services.wbs.updateElement(admin, id, { version, placementVersion, ...to });
     };
     expect(await codes()).toEqual({ First: "1", Top: "2", Work: "2.1" });
     await place(top.id, { sortOrder: 1 });
     expect(await codes()).toEqual({ Top: "1", Work: "1.1", First: "2" });
     // A new element at a place moves the ones after it.
-    await services.wbs.createElement(
-      org.id,
-      { wbsProjectId: org.id, title: "New", parentId: top.id, sortOrder: 1 },
-      admin.user.id,
-    );
+    await services.wbs.createElement(admin, org.id, {
+      wbsProjectId: org.id,
+      title: "New",
+      parentId: top.id,
+      sortOrder: 1,
+    });
     expect(await codes()).toMatchObject({ New: "1.1", Work: "1.2" });
     expect(await place(wp.id, { parentId: null })).toMatchObject({ calculatedWBSCode: "3" });
     // A delete closes the gap. The other WBS has its own places.
-    await services.wbs.deleteElement(first.id, admin.user.id);
+    await services.wbs.deleteElement(admin, first.id);
     expect(await codes()).toEqual({ Top: "1", New: "1.1", Work: "2" });
     expect((await node(product, wp.id)).calculatedWBSCode).toBe("1");
   });
 
   it("has one master WBS: the first created, until another is chosen or it is deleted", async () => {
     const masters = async () =>
-      (await services.wbs.listWBSProjects(projectId)).filter((w) => w.isMaster).map((w) => w.name);
+      (await services.wbs.listWBSProjects(admin, projectId))
+        .filter((w) => w.isMaster)
+        .map((w) => w.name);
     const choose = async (wbs: WBSProject, isMaster: boolean) => {
-      const { version } = (await services.wbs.getWBSProject(wbs.id))!;
-      return services.wbs.updateWBSProject(wbs.id, { version, isMaster }, admin.user.id);
+      const { version } = (await services.wbs.getWBSProject(admin, wbs.id))!;
+      return services.wbs.updateWBSProject(admin, wbs.id, { version, isMaster });
     };
     expect(await masters()).toEqual(["Organisation"]);
     const seen: string[] = [];
@@ -173,10 +170,10 @@ describe.each(serviceBackends)("WBS on $name", (backend) => {
     await choose(org, false); // not the master: nothing to clear
     await expect(choose(product, false)).rejects.toThrow(/always has a master/);
     expect(await masters()).toEqual(["Product"]);
-    await services.wbs.deleteWBSProject(product.id, admin.user.id);
+    await services.wbs.deleteWBSProject(admin, product.id);
     expect(await masters()).toEqual(["Organisation"]);
     // Stored before there was a master.
-    const { isMaster: _, ...old } = (await services.wbs.getWBSProject(org.id))!;
+    const { isMaster: _, ...old } = (await services.wbs.getWBSProject(admin, org.id))!;
     await storage.save("wbsProject", old as WBSProject);
     expect(await services.wbs.chooseMasters()).toBe(1);
     expect(await services.wbs.chooseMasters()).toBe(0);
@@ -199,20 +196,18 @@ describe.each(serviceBackends)("WBS on $name", (backend) => {
     const first = await add(product, "Painting");
     expect(first).toMatchObject({ calculatedWBSCode: "3", masterWBSCode: "2" });
     const list = async () =>
-      (await services.wbs.listWorkPackages(projectId)).map((w) => [w.wbsCode, w.title]);
+      (await services.wbs.listWorkPackages(admin, projectId)).map((w) => [w.wbsCode, w.title]);
     expect(await list()).toEqual([
       ["1.1", "Welding"],
       ["2", "Painting"],
     ]);
-    expect((await services.wbs.getPlacements(wp.id)).map((n) => n.calculatedWBSCode)).toEqual([
-      "1.1",
-      "1",
-    ]);
-    await services.wbs.updateWBSProject(
-      product.id,
-      { version: product.version, isMaster: true },
-      admin.user.id,
-    );
+    expect(
+      (await services.wbs.getPlacements(admin, wp.id)).map((n) => n.calculatedWBSCode),
+    ).toEqual(["1.1", "1"]);
+    await services.wbs.updateWBSProject(admin, product.id, {
+      version: product.version,
+      isMaster: true,
+    });
     expect(await node(org, wp.id)).toMatchObject({ calculatedWBSCode: "1.1", masterWBSCode: "1" });
     expect(await list()).toEqual([
       ["1", "Welding"],
@@ -223,12 +218,12 @@ describe.each(serviceBackends)("WBS on $name", (backend) => {
   it("deletes a work package from every WBS, with its dependencies", async () => {
     const a = await add(org, "A");
     const b = await add(org, "B");
-    await services.wbs.linkElements(org.id, [a.id, b.id], admin.user.id);
-    await services.wbs.deleteElement(a.id, admin.user.id);
+    await services.wbs.linkElements(admin, org.id, [a.id, b.id]);
+    await services.wbs.deleteElement(admin, a.id);
     expect((await tree(org)).map((n) => n.id)).toEqual([b.id]);
     expect((await tree(product)).map((n) => n.id)).toEqual([b.id]);
-    expect(await services.wbs.listDependencies(product.id)).toEqual([]);
-    expect(await services.wbs.getPlacements(a.id)).toEqual([]);
+    expect(await services.wbs.listDependencies(admin, product.id)).toEqual([]);
+    expect(await services.wbs.getPlacements(admin, a.id)).toEqual([]);
   });
 
   it("deletes a summary element with the summaries below; its work packages become standalone", async () => {
@@ -236,9 +231,9 @@ describe.each(serviceBackends)("WBS on $name", (backend) => {
     const team = await summary(org, "Team", dept.id);
     const a = await add(org, "A", dept.id);
     const b = await add(org, "B", team.id);
-    const cascade = await services.wbs.deleteElement(dept.id, admin.user.id);
+    const cascade = await services.wbs.deleteElement(admin, dept.id);
     expect(cascade).toMatchObject({ deletedElements: 2, liftedWorkPackages: 2 });
-    expect(await services.wbs.getElement(team.id)).toBeNull();
+    expect(await services.wbs.getElement(admin, team.id)).toBeNull();
     expect((await tree(org)).map((n) => [n.title, n.parentId, n.calculatedWBSCode])).toEqual([
       ["B", null, "1"],
       ["A", null, "2"],
@@ -250,31 +245,33 @@ describe.each(serviceBackends)("WBS on $name", (backend) => {
   it("deletes a WBS with its summary elements but keeps the work packages", async () => {
     const dept = await summary(org, "Department");
     const wp = await add(org, "Welding", dept.id);
-    await services.wbs.deleteWBSProject(org.id, admin.user.id);
-    expect(await services.wbs.getElement(dept.id)).toBeNull();
+    await services.wbs.deleteWBSProject(admin, org.id);
+    expect(await services.wbs.getElement(admin, dept.id)).toBeNull();
     expect((await tree(product)).map((n) => n.id)).toEqual([wp.id]);
-    expect((await services.wbs.listWorkPackages(projectId)).map((e) => e.id)).toEqual([wp.id]);
+    expect((await services.wbs.listWorkPackages(admin, projectId)).map((e) => e.id)).toEqual([
+      wp.id,
+    ]);
   });
 
   it("refuses changes based on an old version", async () => {
     const el = await add(org, "A");
     await add(org, "B");
-    await services.wbs.updateElement(el.id, { version: el.version, title: "New" }, admin.user.id);
+    await services.wbs.updateElement(admin, el.id, { version: el.version, title: "New" });
     await expect(
-      services.wbs.updateElement(el.id, { version: el.version, title: "Old" }, admin.user.id),
+      services.wbs.updateElement(admin, el.id, { version: el.version, title: "Old" }),
     ).rejects.toBeInstanceOf(ConflictError);
     const current = await node(org, el.id);
-    await services.wbs.updateElement(
-      el.id,
-      { version: current.version, placementVersion: current.placementVersion, sortOrder: 2 },
-      admin.user.id,
-    );
+    await services.wbs.updateElement(admin, el.id, {
+      version: current.version,
+      placementVersion: current.placementVersion,
+      sortOrder: 2,
+    });
     await expect(
-      services.wbs.updateElement(
-        el.id,
-        { version: current.version, placementVersion: current.placementVersion, sortOrder: 1 },
-        admin.user.id,
-      ),
+      services.wbs.updateElement(admin, el.id, {
+        version: current.version,
+        placementVersion: current.placementVersion,
+        sortOrder: 1,
+      }),
     ).rejects.toBeInstanceOf(ConflictError);
   });
 
@@ -282,8 +279,8 @@ describe.each(serviceBackends)("WBS on $name", (backend) => {
     const seen: string[] = [];
     services.events.subscribe((e) => seen.push(`${e.entityType}:${e.action}:${e.projectId}`));
     const el = await add(org, "A");
-    await services.wbs.updateElement(el.id, { version: el.version, title: "New" }, admin.user.id);
-    await services.wbs.deleteElement(el.id, admin.user.id);
+    await services.wbs.updateElement(admin, el.id, { version: el.version, title: "New" });
+    await services.wbs.deleteElement(admin, el.id);
     expect(seen).toEqual([
       `wbsElement:create:${projectId}`,
       `wbsElement:update:${projectId}`,
@@ -293,37 +290,38 @@ describe.each(serviceBackends)("WBS on $name", (backend) => {
 
   describe("dependencies", () => {
     const pairs = async (wbs: WBSProject) =>
-      (await services.wbs.listDependencies(wbs.id))
+      (await services.wbs.listDependencies(admin, wbs.id))
         .map((d) => `${d.fromElementId}>${d.toElementId}:${d.linkType}`)
         .sort();
 
     it("are project-wide between work packages, and in one WBS with a summary element", async () => {
       const dept = await summary(org, "Department");
       const [a, b] = [await add(org, "A"), await add(org, "B")];
-      const [shared] = await services.wbs.linkElements(org.id, [a.id, b.id], admin.user.id);
-      const [own] = await services.wbs.linkElements(org.id, [dept.id, b.id], admin.user.id);
+      const [shared] = await services.wbs.linkElements(admin, org.id, [a.id, b.id]);
+      const [own] = await services.wbs.linkElements(admin, org.id, [dept.id, b.id]);
       expect(shared!.wbsProjectId).toBeNull();
       expect(own!.wbsProjectId).toBe(org.id);
       expect(await pairs(product)).toEqual([`${a.id}>${b.id}:FS`]);
       expect(await pairs(org)).toEqual([`${a.id}>${b.id}:FS`, `${dept.id}>${b.id}:FS`].sort());
       // A summary element of another WBS cannot be linked from this one.
       await expect(
-        services.wbs.addDependency(
-          product.id,
-          { fromElementId: dept.id, toElementId: a.id },
-          admin.user.id,
-        ),
+        services.wbs.addDependency(admin, product.id, {
+          fromElementId: dept.id,
+          toElementId: a.id,
+        }),
       ).rejects.toThrow(/in this WBS/);
     });
 
     it("links selected elements in order with Finish-to-Start, skipping existing pairs", async () => {
       const [a, b, c] = [await add(org, "A"), await add(org, "B"), await add(org, "C")];
-      await services.wbs.addDependency(
-        org.id,
-        { fromElementId: a.id, toElementId: b.id, linkType: "SS", lagValue: 2, lagUnit: "d" },
-        admin.user.id,
-      );
-      const created = await services.wbs.linkElements(org.id, [a.id, b.id, c.id], admin.user.id);
+      await services.wbs.addDependency(admin, org.id, {
+        fromElementId: a.id,
+        toElementId: b.id,
+        linkType: "SS",
+        lagValue: 2,
+        lagUnit: "d",
+      });
+      const created = await services.wbs.linkElements(admin, org.id, [a.id, b.id, c.id]);
       expect(created.map((d) => d.toElementId)).toEqual([c.id]);
       expect(await pairs(org)).toEqual([`${a.id}>${b.id}:SS`, `${b.id}>${c.id}:FS`].sort());
     });
@@ -333,54 +331,54 @@ describe.each(serviceBackends)("WBS on $name", (backend) => {
       const inside = await add(org, "Inside", dept.id);
       const other = await add(org, "Other");
       await expect(
-        services.wbs.addDependency(
-          org.id,
-          { fromElementId: dept.id, toElementId: inside.id },
-          admin.user.id,
-        ),
+        services.wbs.addDependency(admin, org.id, {
+          fromElementId: dept.id,
+          toElementId: inside.id,
+        }),
       ).rejects.toThrow(/same branch/);
-      await services.wbs.linkElements(org.id, [inside.id, other.id], admin.user.id);
+      await services.wbs.linkElements(admin, org.id, [inside.id, other.id]);
       await expect(
-        services.wbs.linkElements(org.id, [other.id, dept.id, inside.id], admin.user.id),
+        services.wbs.linkElements(admin, org.id, [other.id, dept.id, inside.id]),
       ).rejects.toThrow();
       expect(await pairs(org)).toEqual([`${inside.id}>${other.id}:FS`]);
       // A loop through another WBS's view is refused too.
       await expect(
-        services.wbs.linkElements(product.id, [other.id, inside.id], admin.user.id),
+        services.wbs.linkElements(admin, product.id, [other.id, inside.id]),
       ).rejects.toThrow(/loop/);
     });
 
     it("refuses to move an element into the branch of an element it is linked to", async () => {
       const dept = await summary(org, "Department");
       const wp = await add(org, "Welding");
-      await services.wbs.linkElements(org.id, [dept.id, wp.id], admin.user.id);
+      await services.wbs.linkElements(admin, org.id, [dept.id, wp.id]);
       const current = await node(org, wp.id);
       await expect(
-        services.wbs.updateElement(
-          wp.id,
-          { version: wp.version, placementVersion: current.placementVersion, parentId: dept.id },
-          admin.user.id,
-        ),
+        services.wbs.updateElement(admin, wp.id, {
+          version: wp.version,
+          placementVersion: current.placementVersion,
+          parentId: dept.id,
+        }),
       ).rejects.toThrow(/same branch/);
     });
 
     it("changes type and lag, and goes with its elements", async () => {
       const dept = await summary(org, "Department");
       const [a, b] = [await add(org, "A", dept.id), await add(org, "B")];
-      const [d] = await services.wbs.linkElements(org.id, [a.id, b.id], admin.user.id);
-      const changed = await services.wbs.updateDependency(
-        d!.id,
-        { version: d!.version, linkType: "FF", lagValue: -1, lagUnit: "w" },
-        admin.user.id,
-      );
+      const [d] = await services.wbs.linkElements(admin, org.id, [a.id, b.id]);
+      const changed = await services.wbs.updateDependency(admin, d!.id, {
+        version: d!.version,
+        linkType: "FF",
+        lagValue: -1,
+        lagUnit: "w",
+      });
       expect(changed).toMatchObject({ linkType: "FF", lagValue: -1, lagUnit: "w" });
       await expect(
-        services.wbs.updateDependency(d!.id, { version: d!.version }, admin.user.id),
+        services.wbs.updateDependency(admin, d!.id, { version: d!.version }),
       ).rejects.toBeInstanceOf(ConflictError);
       // Deleting the summary keeps its work packages and so their dependency.
-      await services.wbs.deleteElement(dept.id, admin.user.id);
+      await services.wbs.deleteElement(admin, dept.id);
       expect(await pairs(org)).toHaveLength(1);
-      await services.wbs.deleteElement(a.id, admin.user.id);
+      await services.wbs.deleteElement(admin, a.id);
       expect(await pairs(org)).toEqual([]);
     });
   });
@@ -418,11 +416,11 @@ describe.each(serviceBackends)("WBS on $name", (backend) => {
     await storage.save("wbsElement", legacy(top, "Top", null, "1", "1"));
     await storage.save("wbsElement", legacy(leaf, "Leaf", top, "1", "1.1"));
     await storage.save("wbsElement", legacy(other, "Other", null, "2", "2"));
-    const network = await services.activityNetwork.createNetwork(
-      projectId,
-      { name: "Net", description: "", wbsProjectId: org.id },
-      admin.user.id,
-    );
+    const network = await services.activityNetwork.createNetwork(admin, projectId, {
+      name: "Net",
+      description: "",
+      wbsProjectId: org.id,
+    });
     await storage.save("activityNetworkLink", {
       ...meta,
       id: crypto.randomUUID(),
@@ -450,10 +448,201 @@ describe.each(serviceBackends)("WBS on $name", (backend) => {
       ["Leaf", null, "1"],
       ["Other", null, "2"],
     ]);
-    expect(await services.activityNetwork.getNetworkDependencies(network.id)).toMatchObject([
+    expect(await services.activityNetwork.getNetworkDependencies(admin, network.id)).toMatchObject([
       { fromElementId: leaf, toElementId: other, linkType: "SS", wbsProjectId: null },
     ]);
     expect(await storage.query("activityNetworkLink", {})).toEqual([]);
-    expect((await services.wbs.getElement(leaf))?.code).toBeUndefined();
+    expect((await services.wbs.getElement(admin, leaf))?.code).toBeUndefined();
+  });
+});
+
+describe.each(serviceBackends)("WBS access on $name", (backend) => {
+  let storage: StorageAdapter;
+  let cleanup: () => Promise<void>;
+  beforeEach(async () => ({ storage, cleanup } = await backend.create()));
+  afterEach(async () => cleanup());
+
+  it("lets members read, editors of any plan change, and nobody else in", async () => {
+    const f = await createFixture(storage);
+    const { wbs, activityNetwork } = f.services;
+    const projectId = f.project.id;
+    const newWBS = { name: "House", description: "", projectNumber: 1 };
+    const house = await wbs.createWBSProject(f.alice, projectId, newWBS);
+    const add = (ctx: ServiceContext, title: string) =>
+      wbs.createElement(ctx, house.id, { wbsProjectId: house.id, title });
+    const [dig, pour] = [await add(f.alice, "Dig"), await add(f.bob, "Pour")];
+    const [link] = await wbs.linkElements(f.alice, house.id, [dig.id, pour.id]);
+    const newNet = { name: "Order", description: "", wbsProjectId: house.id };
+    const net = await activityNetwork.createNetwork(f.alice, projectId, newNet);
+
+    const reads: ((ctx: ServiceContext) => Promise<unknown>)[] = [
+      (c) => wbs.listWBSProjects(c, projectId),
+      (c) => wbs.getWBSProject(c, house.id),
+      (c) => wbs.getElementTree(c, house.id),
+      (c) => wbs.getElement(c, dig.id),
+      (c) => wbs.getPlacements(c, dig.id),
+      (c) => wbs.listWorkPackages(c, projectId),
+      (c) => wbs.listDependencies(c, house.id),
+      (c) => activityNetwork.listNetworks(c, projectId),
+      (c) => activityNetwork.getNetwork(c, net.id),
+      (c) => activityNetwork.getNetworkDependencies(c, net.id),
+    ];
+    const changes: ((ctx: ServiceContext) => Promise<unknown>)[] = [
+      (c) => wbs.createWBSProject(c, projectId, newWBS),
+      (c) => wbs.updateWBSProject(c, house.id, { version: house.version, name: "X" }),
+      (c) => add(c, "X"),
+      (c) => wbs.updateElement(c, dig.id, { version: dig.version, title: "X" }),
+      (c) => wbs.addDependency(c, house.id, { fromElementId: dig.id, toElementId: pour.id }),
+      (c) => wbs.linkElements(c, house.id, [dig.id, pour.id]),
+      (c) => wbs.updateDependency(c, link!.id, { version: link!.version, linkType: "SS" }),
+      (c) => wbs.deleteDependency(c, link!.id),
+      (c) => wbs.deleteElement(c, dig.id),
+      (c) => activityNetwork.createNetwork(c, projectId, newNet),
+      (c) => activityNetwork.updateNetwork(c, net.id, { version: net.version, name: "X" }),
+      (c) => activityNetwork.deleteNetwork(c, net.id),
+      (c) => wbs.deleteWBSProject(c, house.id),
+    ];
+    for (const read of reads) {
+      await expect(read(f.carol), String(read)).resolves.toBeTruthy();
+      await expect(read(f.outsider), String(read)).rejects.toThrow(ForbiddenError);
+    }
+    for (const change of changes)
+      for (const ctx of [f.carol, f.outsider])
+        await expect(change(ctx), String(change)).rejects.toThrow(ForbiddenError);
+    // Nothing was changed.
+    expect(await wbs.getElementTree(f.carol, house.id)).toMatchObject([
+      { title: "Dig", version: dig.version },
+      { title: "Pour" },
+    ]);
+    expect(await wbs.listDependencies(f.carol, house.id)).toEqual([link]);
+    expect(await activityNetwork.listNetworks(f.carol, projectId)).toEqual([net]);
+  });
+
+  it("logs every change, in the transaction of the change", async () => {
+    const f = await createFixture(storage);
+    const { wbs, activityNetwork, audit } = f.services;
+    const ctx = f.alice;
+    const projectId = f.project.id;
+    const log = async () =>
+      (await audit.list(ctx, projectId))
+        .filter((e) => /wbs|network/.test(e.action))
+        .map((e) => [e.action, e.details] as const);
+    const house = await wbs.createWBSProject(ctx, projectId, {
+      name: "House",
+      description: "",
+      projectNumber: 1,
+    });
+    const add = (title: string, isWorkPackage: boolean) =>
+      wbs.createElement(ctx, house.id, { wbsProjectId: house.id, title, isWorkPackage });
+    const ground = await add("Ground", false);
+    const dig = await add("Dig", true);
+    const pour = await add("Pour", true);
+    const before = (await log()).length;
+
+    const renamed = await wbs.updateElement(ctx, dig.id, { version: dig.version, title: "Dig up" });
+    await wbs.updateElement(ctx, dig.id, { version: renamed.version, parentId: ground.id });
+    await wbs.updateElement(ctx, dig.id, { version: renamed.version }); // changes nothing
+    const [link] = await wbs.linkElements(ctx, house.id, [dig.id, pour.id]);
+    const lagged = await wbs.updateDependency(ctx, link!.id, {
+      version: link!.version,
+      lagValue: 2,
+      lagUnit: "d",
+    });
+    // Refused changes are not logged.
+    await expect(
+      wbs.updateDependency(ctx, link!.id, { version: link!.version, lagValue: 9 }),
+    ).rejects.toThrow(ConflictError);
+    await expect(
+      wbs.addDependency(ctx, house.id, { fromElementId: pour.id, toElementId: dig.id }),
+    ).rejects.toThrow();
+    await wbs.deleteDependency(ctx, lagged.id);
+    await wbs.addDependency(ctx, house.id, { fromElementId: pour.id, toElementId: dig.id });
+    await wbs.deleteElement(ctx, ground.id);
+    await wbs.deleteElement(ctx, dig.id);
+    await activityNetwork.createNetwork(ctx, projectId, {
+      name: "Order",
+      description: "",
+      wbsProjectId: house.id,
+    });
+
+    const all = await log();
+    expect(all[0]).toEqual([
+      "create_wbs_project",
+      { name: "House", projectNumber: 1, isMaster: true },
+    ]);
+    const between = { fromTitle: "Dig up", toTitle: "Pour", linkType: "FS" };
+    expect(all.slice(before)).toMatchObject([
+      ["update_wbs_element", { title: "Dig up", changes: { title: "Dig up" } }],
+      ["update_wbs_element", { title: "Dig up", changes: { parentId: ground.id } }],
+      ["create_wbs_dependency", between],
+      ["update_wbs_dependency", { ...between, lagValue: 2, lagUnit: "d" }],
+      ["delete_wbs_dependency", between],
+      ["create_wbs_dependency", { fromTitle: "Pour", toTitle: "Dig up" }],
+      ["delete_wbs_element", { title: "Ground", deletedElements: 1, liftedWorkPackages: 1 }],
+      ["delete_wbs_element", { title: "Dig up", isWorkPackage: true, removedLinks: 1 }],
+      ["create_activity_network", { name: "Order", wbsProjectId: house.id }],
+    ]);
+  });
+
+  it("refuses an activity network change based on an old version", async () => {
+    const f = await createFixture(storage);
+    const { activityNetwork } = f.services;
+    const net = await activityNetwork.createNetwork(f.alice, f.project.id, {
+      name: "Order",
+      description: "",
+      wbsProjectId: null,
+    });
+    const rename = (name: string) =>
+      activityNetwork.updateNetwork(f.alice, net.id, { version: net.version, name });
+    await rename("First");
+    await expect(rename("Second")).rejects.toBeInstanceOf(ConflictError);
+  });
+
+  it("links a task only to a work package the user can read", async () => {
+    const f = await createFixture(storage);
+    const { wbs, items, projects } = f.services;
+    const wbsIn = async (projectId: string) => {
+      const w = await wbs.createWBSProject(f.admin, projectId, {
+        name: "W",
+        description: "",
+        projectNumber: 1,
+      });
+      const add = (title: string, isWorkPackage: boolean) =>
+        wbs.createElement(f.admin, w.id, { wbsProjectId: w.id, title, isWorkPackage });
+      return { summary: await add("Summary", false), work: await add("Work", true) };
+    };
+    const own = await wbsIn(f.project.id);
+    const secret = await projects.create(f.admin, {
+      name: "Secret",
+      projectType: "",
+      description: "",
+      parentProjectId: null,
+    });
+    const other = await wbsIn(secret.id);
+    const create = (wbsWorkPackageId: string) =>
+      items.create(f.alice, {
+        planId: f.planA.id,
+        parentId: null,
+        name: "Task",
+        start: "2026-01-05T00:00:00.000Z",
+        duration: 1,
+        granularity: "days",
+        notes: "",
+        ownership: "INTERNAL",
+        wbsWorkPackageId,
+      });
+    const task = await create(own.work.id);
+    expect(task.wbsWorkPackageId).toBe(own.work.id);
+    const update = (wbsWorkPackageId: string | null) =>
+      items.update(f.alice, task.id, { version: task.version, wbsWorkPackageId });
+    const link = (id: string) => items.linkTaskToWorkPackage(f.alice, task.id, id);
+    for (const attempt of [create, update, link]) {
+      await expect(attempt(own.summary.id)).rejects.toThrow(/not to a summary element/);
+      await expect(attempt(other.work.id)).rejects.toThrow(ForbiddenError);
+      await expect(attempt(crypto.randomUUID())).rejects.toThrow(/not found/i);
+    }
+    expect((await items.get(f.alice, task.id)).wbsWorkPackageId).toBe(own.work.id);
+    await update(null);
+    expect((await items.get(f.alice, task.id)).wbsWorkPackageId ?? null).toBeNull();
   });
 });

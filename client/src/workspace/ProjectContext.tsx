@@ -18,6 +18,11 @@ interface ProjectData {
   project: Project;
   plans: Plan[];
   users: PublicUser[];
+  /**
+   * Whether the user may change the project's WBSes, activity networks and
+   * products. Only decides what is shown; the server checks every change.
+   */
+  canEditContent: boolean;
   reloadPlans(): Promise<void>;
   /** E.g. after inviting a user from the Project panel. */
   reloadUsers(): Promise<void>;
@@ -32,6 +37,7 @@ const Ctx = createContext<ProjectData | null>(null);
 export function ProjectProvider({ project, children }: { project: Project; children: ReactNode }) {
   const [plans, setPlans] = useState<Plan[]>([]);
   const [users, setUsers] = useState<PublicUser[]>([]);
+  const [canEditContent, setCanEditContent] = useState(false);
   const listeners = useRef(new Set<(c: Change) => void>());
   const connectionRef = useRef<RealtimeConnection | null>(null);
 
@@ -43,6 +49,7 @@ export function ProjectProvider({ project, children }: { project: Project; child
   const reloadUsers = useCallback(async () => setUsers(await api.users.list()), []);
 
   useEffect(() => {
+    let current = true;
     void reloadPlans();
     void reloadUsers();
     const connection = new RealtimeConnection(project.id);
@@ -50,6 +57,8 @@ export function ProjectProvider({ project, children }: { project: Project; child
     // Subproject plans can be opened in this workspace: keep them live too.
     void api.projects.list().then(
       (all) => {
+        if (!current) return;
+        setCanEditContent(all.find((p) => p.id === project.id)?.canEditContent ?? false);
         for (const id of descendantIds(all, project.id)) connection.watch(id);
       },
       () => undefined,
@@ -59,6 +68,7 @@ export function ProjectProvider({ project, children }: { project: Project; child
       for (const l of listeners.current) l(change);
     });
     return () => {
+      current = false;
       off();
       connection.close();
     };
@@ -74,8 +84,17 @@ export function ProjectProvider({ project, children }: { project: Project; child
   }, []);
 
   const value = useMemo(
-    () => ({ project, plans, users, reloadPlans, reloadUsers, onChange, watchProject }),
-    [project, plans, users, reloadPlans, reloadUsers, onChange, watchProject],
+    () => ({
+      project,
+      plans,
+      users,
+      canEditContent,
+      reloadPlans,
+      reloadUsers,
+      onChange,
+      watchProject,
+    }),
+    [project, plans, users, canEditContent, reloadPlans, reloadUsers, onChange, watchProject],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

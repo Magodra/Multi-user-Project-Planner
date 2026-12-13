@@ -137,9 +137,12 @@ export interface ProposedChange {
   description: string;
 }
 
-/** A project in the projects list, with whether the current user may edit it. */
+/** A project in the projects list, with what the current user may do. */
 export interface ProjectSummary extends Project {
+  /** Administer the project: its details, members and subprojects. */
   canEdit: boolean;
+  /** Change its WBSes, activity networks and products: editors of any of its plans. */
+  canEditContent: boolean;
 }
 
 /** A reference resolved with the owner's live values. */

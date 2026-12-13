@@ -433,13 +433,13 @@ export class ReportService {
         if (!e.wbsProjectId) return missing("No WBS has been chosen.");
         const wbs = await this.storage.get("wbsProject", e.wbsProjectId);
         if (wbs?.projectId !== projectId) return missing("This WBS does not exist.");
-        const nodes = await this.sources.wbs.getElementTree(wbs.id);
+        const nodes = await this.sources.wbs.getElementTree(ctx, wbs.id);
         const title = reportElementTitle(e, wbs.name);
         const description = wbs.description ? [note(wbs.description)] : [];
         if (e.kind === "wbsGraph") {
           if (nodes.length === 0) return { title, blocks: [...description, note("No elements.")] };
           const dependencies = e.dependencies
-            ? await this.sources.wbs.listDependencies(wbs.id)
+            ? await this.sources.wbs.listDependencies(ctx, wbs.id)
             : [];
           const drawing = wbsDrawing(
             title,
@@ -511,12 +511,12 @@ export class ReportService {
       }
       case "activityNetwork": {
         if (!e.activityNetworkId) return missing("No activity network has been chosen.");
-        const network = await this.sources.activityNetwork.getNetwork(e.activityNetworkId);
+        const network = await this.storage.get("activityNetwork", e.activityNetworkId);
         if (network?.projectId !== projectId)
           return missing("This activity network does not exist.");
         const title = reportElementTitle(e, network.name);
         const blocks = network.description ? [note(network.description)] : [];
-        const drawing = await this.network(title, network, width);
+        const drawing = await this.network(ctx, title, network, width);
         return { title, blocks: [...blocks, drawing] };
       }
       case "productList":
@@ -775,16 +775,23 @@ export class ReportService {
   }
 
   /** What the Activity Network panel shows: the work packages, and the summary elements with links. */
-  private async network(label: string, network: ActivityNetwork, width: number): Promise<Block> {
+  private async network(
+    ctx: ServiceContext,
+    label: string,
+    network: ActivityNetwork,
+    width: number,
+  ): Promise<Block> {
     const wbsIds = network.wbsProjectId
       ? [network.wbsProjectId]
-      : masterFirst(await this.sources.wbs.listWBSProjects(network.projectId)).map((w) => w.id);
-    const dependencies = await this.sources.activityNetwork.getNetworkDependencies(network.id);
+      : masterFirst(await this.sources.wbs.listWBSProjects(ctx, network.projectId)).map(
+          (w) => w.id,
+        );
+    const dependencies = await this.sources.activityNetwork.getNetworkDependencies(ctx, network.id);
     const linked = new Set(dependencies.flatMap((d) => [d.fromElementId, d.toElementId]));
     // Work packages are in every WBS: each once, with its code in the master.
     const nodes = new Map<string, NetworkNode>();
     for (const id of wbsIds)
-      for (const n of await this.sources.wbs.getElementTree(id))
+      for (const n of await this.sources.wbs.getElementTree(ctx, id))
         if (!nodes.has(n.id) && (n.isWorkPackage || linked.has(n.id)))
           nodes.set(n.id, {
             id: n.id,

@@ -22,6 +22,8 @@ import {
   createWBSProjectInput,
   createWBSElementInput,
   updateWBSElementInput,
+  updateWBSProjectInput,
+  updateActivityNetworkInput,
   createActivityNetworkInput,
   createWBSDependencyInput,
   updateWBSDependencyInput,
@@ -30,10 +32,13 @@ import {
   updateProductInput,
   createProductLinkInput,
   updateProductLinkInput,
+  createProductViewInput,
+  updateProductViewInput,
   PRODUCT_TYPES,
+  type Product,
   productMatches,
 } from "@planning/shared";
-import { AppError } from "../domain/errors.js";
+import { AppError, ValidationError } from "../domain/errors.js";
 import { withoutPictures } from "../domain/reports.js";
 import type { Services } from "../services/Services.js";
 import type { ServiceContext } from "../services/support.js";
@@ -57,14 +62,19 @@ export const MCP_TOOL_NAMES = [
   "list_wbs_projects",
   "get_wbs_project",
   "create_wbs_project",
+  "update_wbs_project",
+  "delete_wbs_project",
   "list_wbs_elements",
   "list_work_packages",
   "get_wbs_element",
   "create_wbs_element",
   "update_wbs_element",
+  "delete_wbs_element",
   "list_activity_networks",
   "get_activity_network",
   "create_activity_network",
+  "update_activity_network",
+  "delete_activity_network",
   "list_wbs_dependencies",
   "add_wbs_dependency",
   "link_wbs_elements",
@@ -78,6 +88,12 @@ export const MCP_TOOL_NAMES = [
   "link_product",
   "update_product_link",
   "unlink_product",
+  "list_product_links",
+  "list_product_views",
+  "get_product_view",
+  "create_product_view",
+  "update_product_view",
+  "delete_product_view",
 ] as const;
 
 function ok(value: unknown): CallToolResult {
@@ -146,7 +162,7 @@ export function createMcpServer(services: Services, ctx: ServiceContext): McpSer
     {
       title: "Create task",
       description:
-        "Create a task. Duration 0 makes a milestone; adding subtasks makes the parent an activity.",
+        "Create a task. Duration 0 makes a milestone; adding subtasks makes the parent an activity. wbsWorkPackageId links it to a WBS work package.",
       inputSchema: createTaskInput.shape,
     },
     (args) => run(() => services.items.create(ctx, createTaskInput.parse(args))),
@@ -157,7 +173,7 @@ export function createMcpServer(services: Services, ctx: ServiceContext): McpSer
     {
       title: "Update task",
       description:
-        "Update a task's name, notes, schedule or ownership. Requires the current version (optimistic locking). A schedule change to a task used under AGREEMENT in other plans is not applied: it creates a change request those plans must approve.",
+        "Update a task's name, notes, schedule or ownership, or its link to a WBS work package (wbsWorkPackageId, null = none). Requires the current version (optimistic locking). A schedule change to a task used under AGREEMENT in other plans is not applied: it creates a change request those plans must approve.",
       inputSchema: { itemId: id, ...updateTaskInput.shape },
     },
     ({ itemId, ...rest }) =>
@@ -296,10 +312,11 @@ export function createMcpServer(services: Services, ctx: ServiceContext): McpSer
     "list_wbs_projects",
     {
       title: "List WBS projects",
-      description: "WBS projects in a project.",
+      description:
+        "WBS projects in a project. isMaster marks the master WBS, whose codes name the work packages outside a WBS.",
       inputSchema: { projectId: id },
     },
-    ({ projectId }) => run(() => services.wbs.listWBSProjects(projectId)),
+    ({ projectId }) => run(() => services.wbs.listWBSProjects(ctx, projectId)),
   );
 
   server.registerTool(
@@ -311,8 +328,8 @@ export function createMcpServer(services: Services, ctx: ServiceContext): McpSer
     },
     ({ wbsProjectId }) =>
       run(async () => ({
-        project: await services.wbs.getWBSProject(wbsProjectId),
-        elements: await services.wbs.getElementTree(wbsProjectId),
+        project: await services.wbs.getWBSProject(ctx, wbsProjectId),
+        elements: await services.wbs.getElementTree(ctx, wbsProjectId),
       })),
   );
 
@@ -324,9 +341,32 @@ export function createMcpServer(services: Services, ctx: ServiceContext): McpSer
       inputSchema: { projectId: id, ...createWBSProjectInput.shape },
     },
     ({ projectId, ...rest }) =>
+      run(() => services.wbs.createWBSProject(ctx, projectId, createWBSProjectInput.parse(rest))),
+  );
+
+  server.registerTool(
+    "update_wbs_project",
+    {
+      title: "Update WBS project",
+      description:
+        "Change a WBS's name, description or project number, or make it the project's master WBS (isMaster true; the current master is replaced, and cannot be unmarked itself). Requires the current version.",
+      inputSchema: { wbsProjectId: id, ...updateWBSProjectInput.shape },
+    },
+    ({ wbsProjectId, ...rest }) =>
       run(() =>
-        services.wbs.createWBSProject(projectId, createWBSProjectInput.parse(rest), ctx.user.id),
+        services.wbs.updateWBSProject(ctx, wbsProjectId, updateWBSProjectInput.parse(rest)),
       ),
+  );
+
+  server.registerTool(
+    "delete_wbs_project",
+    {
+      title: "Delete WBS project",
+      description:
+        "Delete a WBS permanently, with its summary elements, their dependencies and its activity networks. Work packages stay in the project's other WBSes. Returns what was removed.",
+      inputSchema: { wbsProjectId: id },
+    },
+    ({ wbsProjectId }) => run(() => services.wbs.deleteWBSProject(ctx, wbsProjectId)),
   );
 
   server.registerTool(
@@ -337,7 +377,7 @@ export function createMcpServer(services: Services, ctx: ServiceContext): McpSer
         "The nodes of one WBS: its summary elements and every work package of the project, each with its place in this WBS (parentId, sortOrder) and its code there (calculatedWBSCode), which follows from the place. Outside a WBS, refer to a work package by its code in the project's master WBS: masterWBSCode, or calculatedWBSCode when that is null. Work packages are shared by all WBSes of a project; each WBS arranges them in its own hierarchy.",
       inputSchema: { wbsProjectId: id },
     },
-    ({ wbsProjectId }) => run(() => services.wbs.getElementTree(wbsProjectId)),
+    ({ wbsProjectId }) => run(() => services.wbs.getElementTree(ctx, wbsProjectId)),
   );
 
   server.registerTool(
@@ -348,7 +388,7 @@ export function createMcpServer(services: Services, ctx: ServiceContext): McpSer
         "The project's work packages, shared by all its WBSes, with their code in the master WBS (wbsCode). Tasks link to these.",
       inputSchema: { projectId: id },
     },
-    ({ projectId }) => run(() => services.wbs.listWorkPackages(projectId)),
+    ({ projectId }) => run(() => services.wbs.listWorkPackages(ctx, projectId)),
   );
 
   server.registerTool(
@@ -361,8 +401,8 @@ export function createMcpServer(services: Services, ctx: ServiceContext): McpSer
     },
     ({ elementId }) =>
       run(async () => ({
-        element: await services.wbs.getElement(elementId),
-        placements: await services.wbs.getPlacements(elementId),
+        element: await services.wbs.getElement(ctx, elementId),
+        placements: await services.wbs.getPlacements(ctx, elementId),
       })),
   );
 
@@ -377,7 +417,7 @@ export function createMcpServer(services: Services, ctx: ServiceContext): McpSer
     (args) =>
       run(() => {
         const input = createWBSElementInput.parse(args);
-        return services.wbs.createElement(input.wbsProjectId, input, ctx.user.id, ctx.origin);
+        return services.wbs.createElement(ctx, input.wbsProjectId, input);
       }),
   );
 
@@ -390,9 +430,18 @@ export function createMcpServer(services: Services, ctx: ServiceContext): McpSer
       inputSchema: { elementId: id, ...updateWBSElementInput.shape },
     },
     ({ elementId, ...rest }) =>
-      run(() =>
-        services.wbs.updateElement(elementId, updateWBSElementInput.parse(rest), ctx.user.id),
-      ),
+      run(() => services.wbs.updateElement(ctx, elementId, updateWBSElementInput.parse(rest))),
+  );
+
+  server.registerTool(
+    "delete_wbs_element",
+    {
+      title: "Delete WBS element",
+      description:
+        "Delete a WBS element permanently. A work package is deleted from every WBS of the project: tasks linked to it are unlinked, and its dependencies and product links removed. A summary element is deleted with the summary elements below it; work packages below it stay, at the top level of its WBS. Returns what was removed.",
+      inputSchema: { elementId: id },
+    },
+    ({ elementId }) => run(() => services.wbs.deleteElement(ctx, elementId)),
   );
 
   server.registerTool(
@@ -402,7 +451,7 @@ export function createMcpServer(services: Services, ctx: ServiceContext): McpSer
       description: "Activity networks in a project.",
       inputSchema: { projectId: id },
     },
-    ({ projectId }) => run(() => services.activityNetwork.listNetworks(projectId)),
+    ({ projectId }) => run(() => services.activityNetwork.listNetworks(ctx, projectId)),
   );
 
   server.registerTool(
@@ -415,8 +464,8 @@ export function createMcpServer(services: Services, ctx: ServiceContext): McpSer
     },
     ({ networkId }) =>
       run(async () => ({
-        network: await services.activityNetwork.getNetwork(networkId),
-        dependencies: await services.activityNetwork.getNetworkDependencies(networkId),
+        network: await services.activityNetwork.getNetwork(ctx, networkId),
+        dependencies: await services.activityNetwork.getNetworkDependencies(ctx, networkId),
       })),
   );
 
@@ -430,11 +479,44 @@ export function createMcpServer(services: Services, ctx: ServiceContext): McpSer
     ({ projectId, ...rest }) =>
       run(() =>
         services.activityNetwork.createNetwork(
+          ctx,
           projectId,
           createActivityNetworkInput.parse(rest),
-          ctx.user.id,
         ),
       ),
+  );
+
+  server.registerTool(
+    "update_activity_network",
+    {
+      title: "Update activity network",
+      description:
+        "Change an activity network's name or description. Requires the current version.",
+      inputSchema: { networkId: id, ...updateActivityNetworkInput.omit({ viewState: true }).shape },
+    },
+    ({ networkId, ...rest }) =>
+      run(() =>
+        services.activityNetwork.updateNetwork(
+          ctx,
+          networkId,
+          updateActivityNetworkInput.parse(rest),
+        ),
+      ),
+  );
+
+  server.registerTool(
+    "delete_activity_network",
+    {
+      title: "Delete activity network",
+      description:
+        "Delete an activity network. The work packages and their dependencies stay: they belong to the WBS.",
+      inputSchema: { networkId: id },
+    },
+    ({ networkId }) =>
+      run(async () => {
+        await services.activityNetwork.deleteNetwork(ctx, networkId);
+        return { deleted: networkId };
+      }),
   );
 
   server.registerTool(
@@ -445,7 +527,7 @@ export function createMcpServer(services: Services, ctx: ServiceContext): McpSer
         "Dependencies between the elements of a WBS (fromElementId = predecessor, toElementId = successor). Activity networks of the WBS show them.",
       inputSchema: { wbsProjectId: id },
     },
-    ({ wbsProjectId }) => run(() => services.wbs.listDependencies(wbsProjectId)),
+    ({ wbsProjectId }) => run(() => services.wbs.listDependencies(ctx, wbsProjectId)),
   );
 
   server.registerTool(
@@ -458,7 +540,7 @@ export function createMcpServer(services: Services, ctx: ServiceContext): McpSer
     },
     ({ wbsProjectId, ...rest }) =>
       run(() =>
-        services.wbs.addDependency(wbsProjectId, createWBSDependencyInput.parse(rest), ctx.user.id),
+        services.wbs.addDependency(ctx, wbsProjectId, createWBSDependencyInput.parse(rest)),
       ),
   );
 
@@ -471,7 +553,7 @@ export function createMcpServer(services: Services, ctx: ServiceContext): McpSer
       inputSchema: { wbsProjectId: id, ...linkWBSElementsInput.shape },
     },
     ({ wbsProjectId, elementIds }) =>
-      run(() => services.wbs.linkElements(wbsProjectId, elementIds, ctx.user.id)),
+      run(() => services.wbs.linkElements(ctx, wbsProjectId, elementIds)),
   );
 
   server.registerTool(
@@ -483,11 +565,7 @@ export function createMcpServer(services: Services, ctx: ServiceContext): McpSer
     },
     ({ dependencyId, ...rest }) =>
       run(() =>
-        services.wbs.updateDependency(
-          dependencyId,
-          updateWBSDependencyInput.parse(rest),
-          ctx.user.id,
-        ),
+        services.wbs.updateDependency(ctx, dependencyId, updateWBSDependencyInput.parse(rest)),
       ),
   );
 
@@ -500,7 +578,7 @@ export function createMcpServer(services: Services, ctx: ServiceContext): McpSer
     },
     ({ dependencyId }) =>
       run(async () => {
-        await services.wbs.deleteDependency(dependencyId);
+        await services.wbs.deleteDependency(ctx, dependencyId);
         return { deleted: dependencyId };
       }),
   );
@@ -512,27 +590,31 @@ export function createMcpServer(services: Services, ctx: ServiceContext): McpSer
     {
       title: "List products",
       description:
-        "Products of a project (documents, products, parts, software, drawings), each with its configuration identifiers. With details=true, each configuration identifier also lists the tasks and WBS elements producing (OUTPUT) and using (INPUT) it, and its creation date: the end of the producing task, a span (with multipleOutputTasks) when several tasks produce it. Optional filters: productType, source.",
+        "Products of a project (documents, products, parts, software, drawings), each with its configuration identifiers. With details=true, each configuration identifier also lists the tasks and WBS elements producing (OUTPUT) and using (INPUT) it, and its creation date: the end of the producing task, a span (with multipleOutputTasks) when several tasks produce it. Optional filters: productType, source, and viewId (the products of a saved product view).",
       inputSchema: {
         projectId: id,
         productType: z.enum(PRODUCT_TYPES).optional(),
         source: z.string().optional(),
+        viewId: id.optional(),
         details: z.boolean().optional(),
       },
     },
-    ({ projectId, productType, source, details }) =>
+    ({ projectId, productType, source, viewId, details }) =>
       run(async () => {
         const filter = {
           productTypes: productType ? [productType] : [],
           sources: source ? [source] : [],
         };
+        const view = viewId ? await services.products.getView(ctx, viewId) : null;
+        if (view && view.projectId !== projectId)
+          throw new ValidationError("The product view belongs to another project");
+        const matches = (p: Product) =>
+          productMatches(p, filter) && (!view || productMatches(p, view.filter));
         if (details)
           return (await services.products.overview(ctx, projectId)).filter((o) =>
-            productMatches(o.product, filter),
+            matches(o.product),
           );
-        return (await services.products.list(ctx, projectId)).filter((p) =>
-          productMatches(p, filter),
-        );
+        return (await services.products.list(ctx, projectId)).filter(matches);
       }),
   );
 
@@ -540,10 +622,17 @@ export function createMcpServer(services: Services, ctx: ServiceContext): McpSer
     "get_product",
     {
       title: "Get product",
-      description: "One product with its configuration identifiers.",
-      inputSchema: { productId: id },
+      description:
+        "One product with its configuration identifiers. With details=true, also what produces and uses each of them and when it is created, as in list_products.",
+      inputSchema: { productId: id, details: z.boolean().optional() },
     },
-    ({ productId }) => run(() => services.products.get(ctx, productId)),
+    ({ productId, details }) =>
+      run(async () => {
+        const product = await services.products.get(ctx, productId);
+        if (!details) return product;
+        const overview = await services.products.overview(ctx, product.projectId);
+        return overview.find((o) => o.product.id === productId);
+      }),
   );
 
   server.registerTool(
@@ -621,6 +710,82 @@ export function createMcpServer(services: Services, ctx: ServiceContext): McpSer
       }),
   );
 
+  server.registerTool(
+    "list_product_links",
+    {
+      title: "List product links",
+      description:
+        "The products a task (taskId) or a WBS element (wbsElementId; give one of the two) uses (INPUT) and produces (OUTPUT), with the link ids and versions for update_product_link and unlink_product. For the links of one product, use get_product with details=true.",
+      inputSchema: { taskId: id.optional(), wbsElementId: id.optional() },
+    },
+    ({ taskId, wbsElementId }) =>
+      run(async () => {
+        if (taskId && !wbsElementId) return services.products.linksOfTask(ctx, taskId);
+        if (wbsElementId && !taskId) return services.products.linksOfElement(ctx, wbsElementId);
+        throw new ValidationError("Give either wbsElementId or taskId");
+      }),
+  );
+
+  server.registerTool(
+    "list_product_views",
+    {
+      title: "List product views",
+      description:
+        "The saved product views of a project: named filters on product types and sources (empty = any). list_products with viewId returns a view's products.",
+      inputSchema: { projectId: id },
+    },
+    ({ projectId }) => run(() => services.products.listViews(ctx, projectId)),
+  );
+
+  server.registerTool(
+    "get_product_view",
+    {
+      title: "Get product view",
+      description: "One saved product view with its filter.",
+      inputSchema: { viewId: id },
+    },
+    ({ viewId }) => run(() => services.products.getView(ctx, viewId)),
+  );
+
+  server.registerTool(
+    "create_product_view",
+    {
+      title: "Create product view",
+      description:
+        'Save a named filter on the products of a project, e.g. "GFI documents": filter.productTypes and filter.sources (empty = any).',
+      inputSchema: { projectId: id, ...createProductViewInput.shape },
+    },
+    ({ projectId, ...rest }) =>
+      run(() => services.products.createView(ctx, projectId, createProductViewInput.parse(rest))),
+  );
+
+  server.registerTool(
+    "update_product_view",
+    {
+      title: "Update product view",
+      description:
+        "Change a product view's name, description or filter (`filter` replaces the whole filter). Requires the current version.",
+      inputSchema: { viewId: id, ...updateProductViewInput.shape },
+    },
+    ({ viewId, ...rest }) =>
+      run(() => services.products.updateView(ctx, viewId, updateProductViewInput.parse(rest))),
+  );
+
+  server.registerTool(
+    "delete_product_view",
+    {
+      title: "Delete product view",
+      description:
+        "Delete a saved product view, also from the project's reports. Its products stay.",
+      inputSchema: { viewId: id },
+    },
+    ({ viewId }) =>
+      run(async () => {
+        await services.products.deleteView(ctx, viewId);
+        return { deleted: viewId };
+      }),
+  );
+
   // --- resources -------------------------------------------------------------
 
   server.registerResource(
@@ -678,8 +843,8 @@ export function createMcpServer(services: Services, ctx: ServiceContext): McpSer
     async (uri, vars) => {
       const wbsProjectId = param(vars.wbsProjectId);
       return json(uri, {
-        project: await services.wbs.getWBSProject(wbsProjectId),
-        elements: await services.wbs.getElementTree(wbsProjectId),
+        project: await services.wbs.getWBSProject(ctx, wbsProjectId),
+        elements: await services.wbs.getElementTree(ctx, wbsProjectId),
       });
     },
   );
@@ -706,8 +871,8 @@ export function createMcpServer(services: Services, ctx: ServiceContext): McpSer
     async (uri, vars) => {
       const networkId = param(vars.networkId);
       return json(uri, {
-        network: await services.activityNetwork.getNetwork(networkId),
-        dependencies: await services.activityNetwork.getNetworkDependencies(networkId),
+        network: await services.activityNetwork.getNetwork(ctx, networkId),
+        dependencies: await services.activityNetwork.getNetworkDependencies(ctx, networkId),
       });
     },
   );

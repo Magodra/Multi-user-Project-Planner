@@ -365,10 +365,10 @@ What you can do depends on your role in the project or plan:
 | ---------- | ------------------------------------------------------------------- |
 | VIEWER     | Read the project and its plans                                      |
 | APPROVER   | Read, and decide approvals assigned to the role                     |
-| EDITOR     | Also edit plans, create baselines and change requests               |
+| EDITOR     | Also edit plans and WBSes, create baselines and change requests     |
 | PLAN_OWNER | Also manage plans (link types, deleting plans); approves by default |
 | ADMIN      | Everything in the project, including members and subprojects        |
 
-A role can be given for the whole project or for one plan. Your administrator can also give roles through your directory groups.
+A role can be given for the whole project or for one plan. WBSes, activity networks and products belong to the project: anyone who edits at least one of its plans can change them. Others see them without the buttons for changing them. Your administrator can also give roles through your directory groups.
 
 Project administrators add people on the **Users** page (the tab next to **Projects**) or in the **Members** panel. With local passwords they can also invite new users there by email. See [Server administration](admin-guide.md#the-users-page).

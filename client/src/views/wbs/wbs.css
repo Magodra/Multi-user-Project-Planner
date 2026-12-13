@@ -120,6 +120,10 @@
   cursor: pointer;
   opacity: 0;
 }
+/* Users who may only read have no node menu. */
+.pp-wbs-readonly .pp-wbs-node-menu {
+  display: none;
+}
 .grv-node:hover .pp-wbs-node-menu,
 .grv-node--selected .pp-wbs-node-menu,
 .pp-wbs-node-menu:focus-visible {
