@@ -6,7 +6,6 @@ import {
   indent,
   moveInOrder,
   networkGraphData,
-  nextCode,
   outdent,
   rootNodeId,
   toGraphData,
@@ -21,11 +20,11 @@ const el = (id: string, parentId: string | null, code: string, sortOrder = 0): W
     isWorkPackage: id !== "a",
     placementVersion: 1,
     parentId,
-    code,
     sortOrder,
     title: `T${id}`,
     description: "",
     calculatedWBSCode: code,
+    masterWBSCode: null,
     version: 1,
   }) as WBSNode;
 
@@ -43,6 +42,14 @@ describe("toGraphData", () => {
       ["c", "a", "package"],
       ["b", rootNodeId(wbs), "package"],
     ]);
+  });
+
+  it("shows a work package's master WBS code in brackets", () => {
+    const data = toGraphData(wbs, [
+      el("a", null, "1", 1),
+      { ...el("b", null, "2", 2), masterWBSCode: "1.3" },
+    ]);
+    expect(data.nodes.map((n) => n.code)).toEqual(["3", "1", "2 (1.3)"]);
   });
 });
 
@@ -88,69 +95,48 @@ describe("dependencies in the graphs", () => {
 });
 
 describe("tree changes", () => {
-  const tree = [el("a", null, "1"), el("b", null, "2"), el("c", null, "3"), el("a1", "a", "1")];
+  const tree = [
+    el("a", null, "1", 1),
+    el("b", null, "2", 2),
+    el("c", null, "3", 3),
+    el("a1", "a", "1.1", 1),
+  ];
+  const [a, b, c, a1] = tree as [WBSNode, WBSNode, WBSNode, WBSNode];
 
-  it("numbers siblings when moving, also when they share a sortOrder", () => {
-    const changes = moveInOrder(tree, tree[2]!, -1);
-    expect(changes.map((p) => [p.element.id, p.sortOrder])).toEqual([
-      ["a", 1],
-      ["c", 2],
-      ["b", 3],
-    ]);
-    expect(moveInOrder(tree, tree[0]!, -1)).toEqual([]);
+  it("moves one place among the siblings", () => {
+    expect(moveInOrder(tree, c, -1)).toEqual({ parentId: null, sortOrder: 2 });
+    expect(moveInOrder(tree, a, 1)).toEqual({ parentId: null, sortOrder: 2 });
+    expect(moveInOrder(tree, a, -1)).toBeNull();
+    expect(moveInOrder(tree, a1, 1)).toBeNull();
   });
 
-  it("indents as the last child of the sibling above", () => {
-    const changes = indent(tree, tree[1]!);
-    expect(changes).toEqual([
-      expect.objectContaining({ element: tree[3], parentId: "a", sortOrder: 1 }),
-      expect.objectContaining({ element: tree[1], parentId: "a", sortOrder: 2 }),
-    ]);
-    expect(indent(tree, tree[0]!)).toEqual([]);
-    // Never under a work package: only summary elements have sub-elements.
-    expect(indent(tree, tree[2]!)).toEqual([]);
+  it("indents as the last child of the sibling above, if that is a summary element", () => {
+    expect(indent(tree, b)).toEqual({ parentId: "a", sortOrder: 2 });
+    expect(indent(tree, a)).toBeNull();
+    expect(indent(tree, c)).toBeNull();
   });
 
   it("takes the kind from the element, not from its children", () => {
-    const data = toGraphData(wbs, [el("a", null, "1"), el("b", null, "2")]);
+    const data = toGraphData(wbs, [el("a", null, "1", 1), el("b", null, "2", 2)]);
     expect(data.nodes.map((n) => n.kind)).toEqual(["root", "container", "package"]);
   });
 
-  it("outdents to right after the old parent, with a free code there", () => {
-    const changes = outdent(tree, tree[3]!);
-    const placed = changes.find((p) => p.element.id === "a1")!;
-    expect(placed).toMatchObject({ parentId: null, sortOrder: 2, code: "4" });
-    expect(outdent(tree, tree[0]!)).toEqual([]);
+  it("outdents to right after the old parent", () => {
+    expect(outdent(tree, a1)).toEqual({ parentId: null, sortOrder: 2 });
+    expect(outdent(tree, a)).toBeNull();
   });
 
   it("drops onto a summary element as its last child, onto a work package right after it", () => {
-    const [a, b, c, a1] = tree as [WBSNode, WBSNode, WBSNode, WBSNode];
-    const placeOf = (placements: ReturnType<typeof dropOn>) =>
-      placements.map((p) => [p.element.id, p.parentId, p.sortOrder, p.code]);
-    // c is coded 3 at the top level; under a, code 3 is free, so it keeps it.
-    expect(placeOf(dropOn(tree, c, "a"))).toEqual([
-      ["a1", "a", 1, undefined],
-      ["c", "a", 2, undefined],
-    ]);
-    expect(placeOf(dropOn(tree, c, "a1"))).toEqual(placeOf(dropOn(tree, c, "a")));
+    expect(dropOn(tree, c, "a")).toEqual({ parentId: "a", sortOrder: 2 });
+    expect(dropOn(tree, c, "a1")).toEqual({ parentId: "a", sortOrder: 2 });
     // Onto a work package under the same parent, it is a reorder: b right after c.
-    expect(dropOn(tree, b, "c").map((p) => [p.element.id, p.sortOrder])).toEqual([
-      ["a", 1],
-      ["c", 2],
-      ["b", 3],
-    ]);
-    // On the WBS itself: the last top-level element, with a free code.
-    expect(dropOn(tree, a1, null).find((p) => p.element === a1)).toMatchObject({
-      parentId: null,
-      sortOrder: 4,
-      code: "4",
-    });
-    expect(dropOn(tree, a, "a")).toEqual([]);
-    expect(dropOn(tree, a, "unknown")).toEqual([]);
-  });
-
-  it("suggests the next numeric code", () => {
-    expect(nextCode(tree, null)).toBe("4");
-    expect(nextCode(tree, "b")).toBe("1");
+    expect(dropOn(tree, b, "c")).toEqual({ parentId: null, sortOrder: 3 });
+    // On the WBS itself: the last top-level element.
+    expect(dropOn(tree, a1, null)).toEqual({ parentId: null, sortOrder: 4 });
+    // Already there, onto itself, or unknown.
+    expect(dropOn(tree, c, "b")).toBeNull();
+    expect(dropOn(tree, a1, "a")).toBeNull();
+    expect(dropOn(tree, a, "a")).toBeNull();
+    expect(dropOn(tree, a, "unknown")).toBeNull();
   });
 });

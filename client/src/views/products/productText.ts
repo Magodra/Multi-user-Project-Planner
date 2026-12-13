@@ -1,46 +1,18 @@
 /** Display text for products: type names, creation dates and link targets. */
 import {
   type ConfigurationSummary,
-  type ProductType,
+  PRODUCT_TYPE_LABELS,
   type ProductUseTarget,
   type ProductViewFilter,
   formatDateKey,
 } from "@planning/shared";
 
-export const PRODUCT_TYPE_LABELS: Record<ProductType, string> = {
-  DOCUMENT: "Document",
-  PRODUCT: "Product",
-  PART: "Part",
-  SOFTWARE: "Software",
-  DRAWING: "Drawing",
-};
-
-/** "2026-01-09", "2026-01-09 – 2026-02-13" (several producing tasks) or "" (none). */
-export function createdText(line: ConfigurationSummary): string {
-  if (!line.createdFrom || !line.createdTo) return "";
-  const from = formatDateKey(line.createdFrom);
-  const to = formatDateKey(line.createdTo);
-  return from === to ? from : `${from} – ${to}`;
-}
+export { PRODUCT_TYPE_LABELS, createdText, targetText } from "@planning/shared";
 
 /** How many tasks produce a configuration (for the warning). */
 export function outputTaskCount(line: ConfigurationSummary): number {
   return new Set(line.outputs.flatMap((u) => (u.target.kind === "task" ? [u.target.taskId] : [])))
     .size;
-}
-
-/** "Contract #4 Design", "1.2 Review" or "Hidden task". */
-export function targetText(target: ProductUseTarget): string {
-  switch (target.kind) {
-    case "task":
-      return `${target.planName} #${target.taskNumber} ${target.name}`;
-    case "wbsElement": {
-      const code = target.codes[0]?.code;
-      return code ? `${code} ${target.title}` : target.title;
-    }
-    case "hidden":
-      return "A task you cannot see";
-  }
 }
 
 /** Tooltip of a link target: the task's end, or the element's code in every WBS. */

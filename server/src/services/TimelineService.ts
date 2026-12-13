@@ -12,6 +12,7 @@ import type { StorageAdapter } from "../storage/StorageAdapter.js";
 import type { AccessService } from "./AccessService.js";
 import type { AuditService } from "./AuditService.js";
 import type { EventBus } from "./events.js";
+import { removeFromReports } from "./reports/ReportService.js";
 import { type ServiceContext, mustGet, newMeta, touch } from "./support.js";
 
 /** User-defined timelines. Entries reference plan items; dates are never copied. */
@@ -107,6 +108,7 @@ export class TimelineService {
     const t = await mustGet(this.storage, "timeline", timelineId);
     await this.access.require(ctx, t.projectId, null, "project.admin");
     await this.storage.transaction(async (tx) => {
+      await removeFromReports(tx, ctx.user.id, t.projectId, { timelineId });
       await tx.delete("timeline", t.id, t.version);
       await this.audit.record(tx, ctx, {
         projectId: t.projectId,

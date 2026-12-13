@@ -11,7 +11,7 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import type { GraphEvents, GraphView, Id } from "ar-graph-view";
 import { Graph } from "ar-graph-view/react";
 import "ar-graph-view/graphview.css";
-import type { UUID, WBSDependency, WBSNode } from "@planning/shared";
+import { type UUID, type WBSDependency, type WBSNode, masterFirst } from "@planning/shared";
 import { api } from "../../api/client";
 import { ErrorText } from "../../components/ui";
 import { useLive } from "../../workspace/ProjectContext";
@@ -48,10 +48,11 @@ export function ActivityNetworkPanel({ networkId }: { networkId: UUID }) {
     [networkId],
   );
 
-  // The network's WBS, or every WBS of the project for a project-wide network.
+  // The network's WBS, or every WBS of the project for a project-wide network: the master first,
+  // as each work package is shown once, with its code in the first.
   const scope = network?.wbsProjectId
     ? wbsProjects.filter((w) => w.id === network.wbsProjectId)
-    : wbsProjects;
+    : masterFirst(wbsProjects);
   const scopeKey = network ? scope.map((w) => w.id).join(",") : null;
 
   // Their elements and dependencies, reloaded when a WBS changes: new elements appear at once.
@@ -66,8 +67,7 @@ export function ActivityNetworkPanel({ networkId }: { networkId: UUID }) {
       const parts = await Promise.all(
         ids.map((id) => Promise.all([api.wbs.getElementTree(id), api.wbs.dependencies(id)])),
       );
-      // Work packages and project-wide dependencies are in every WBS: keep each once
-      // (a work package with its code in the first WBS).
+      // Work packages and project-wide dependencies are in every WBS: keep each once.
       return {
         elements: uniqueById(parts.flatMap(([elements]) => elements)),
         dependencies: uniqueById(parts.flatMap(([, dependencies]) => dependencies)),
@@ -271,7 +271,7 @@ export function ActivityNetworkPanel({ networkId }: { networkId: UUID }) {
       )}
       {selectedElement && (
         <WBSElementForm
-          key={`${selectedElement.id}:${selectedElement.version}:${selectedElement.placementVersion}`}
+          key={`${selectedElement.id}:${selectedElement.version}`}
           element={selectedElement}
           elements={elements}
           dependencies={dependencies}
@@ -281,7 +281,6 @@ export function ActivityNetworkPanel({ networkId }: { networkId: UUID }) {
               await api.wbs.updateElement(selectedElement.id, {
                 version: selectedElement.version,
                 wbsProjectId: selectedElement.wbsProjectId,
-                placementVersion: selectedElement.placementVersion,
                 ...input,
               });
             })

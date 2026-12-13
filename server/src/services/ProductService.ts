@@ -25,6 +25,7 @@ import {
   createProductInput,
   createProductLinkInput,
   createProductViewInput,
+  masterFirst,
   updateProductInput,
   updateProductViewInput,
 } from "@planning/shared";
@@ -42,6 +43,7 @@ import type { StorageAdapter } from "../storage/StorageAdapter.js";
 import type { AccessService } from "./AccessService.js";
 import type { AuditService } from "./AuditService.js";
 import { type EventBus, perProject } from "./events.js";
+import { removeFromReports } from "./reports/ReportService.js";
 import { type ServiceContext, mustGet, newMeta, touch } from "./support.js";
 import type { WBSService } from "./wbsService.js";
 
@@ -188,9 +190,7 @@ export class ProductService {
   /** Resolves link targets for display, with the WBS codes and plan names cached. */
   private async resolver(ctx: ServiceContext, projectId: string) {
     const codes = new Map<string, { wbsProjectId: string; wbsName: string; code: string }[]>();
-    for (const wbs of (await this.wbs.listWBSProjects(projectId)).sort(
-      (a, b) => a.projectNumber - b.projectNumber,
-    ))
+    for (const wbs of masterFirst(await this.wbs.listWBSProjects(projectId)))
       for (const node of await this.wbs.getElementTree(wbs.id)) {
         const list = codes.get(node.id) ?? [];
         list.push({ wbsProjectId: wbs.id, wbsName: wbs.name, code: node.calculatedWBSCode });
@@ -456,6 +456,7 @@ export class ProductService {
     const view = await mustGet(this.storage, "productView", viewId);
     await this.access.requireProjectEditor(ctx, view.projectId);
     await this.storage.transaction(async (tx) => {
+      await removeFromReports(tx, ctx.user.id, view.projectId, { viewId });
       await tx.delete("productView", view.id, view.version);
       await this.audit.record(tx, ctx, {
         projectId: view.projectId,

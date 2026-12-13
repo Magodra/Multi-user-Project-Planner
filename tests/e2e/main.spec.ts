@@ -204,6 +204,82 @@ test("drag a plan task into a timeline", async ({ page }, info) => {
   await expect(page.getByLabel("Timeline title")).toHaveValue("Roadmap");
 });
 
+test("set a timeline's scale and its start and end dates", async ({ page }, info) => {
+  await signIn(page);
+  const projectName = `Timeline span ${info.project.name} ${Date.now()}`;
+  await addProject(page, projectName);
+  await page.getByRole("link", { name: projectName }).click();
+  page.once("dialog", (d) => void d.accept("Roadmap"));
+  await page.locator(".pp-topbar summary", { hasText: "Timelines" }).click();
+  await page.getByRole("button", { name: "+ New timeline", exact: true }).click();
+  const scale = page.getByLabel("Scale", { exact: true });
+  const start = page.getByLabel("Start", { exact: true });
+  const end = page.getByLabel("End", { exact: true });
+  const saved = () =>
+    page.waitForResponse(
+      (r) => r.request().method() === "PATCH" && r.url().includes("/api/timelines/"),
+    );
+  const ticks = page.locator(".tlv-timeline .tlv-scale");
+  await expect(ticks).toContainText("Feb");
+
+  // Each scale is drawn with its own labels.
+  for (const [unit, label] of [
+    ["weeks", /W\d+/],
+    ["years", /^\s*20\d\d\s*$/],
+    ["months", /Feb/],
+  ] as const) {
+    await scale.selectOption(unit);
+    await expect(ticks).toContainText(label);
+    await expect(scale).toHaveValue(unit);
+  }
+
+  // A chosen date is saved at once.
+  await start.fill("2026-03-01");
+  await expect(ticks).toContainText("Mar 2026");
+  await end.fill("2026-06-01");
+  await expect(ticks).toContainText("May");
+  await expect(ticks).not.toContainText("Jun");
+
+  // Hours fit a short span; a span of months is drawn in days instead of stopping halfway.
+  await start.fill("2026-05-30");
+  await scale.selectOption("hours");
+  await expect(ticks).toContainText("31 May 00:00");
+  await start.fill("2026-01-01");
+  await expect(ticks).not.toContainText("00:00");
+  await scale.selectOption("months");
+  await expect(ticks).toContainText("Jan 2026");
+
+  // A date changed with the keyboard is saved with Enter, not at each key.
+  const sent: unknown[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "PATCH") sent.push(r.postDataJSON());
+  });
+  await end.focus();
+  await end.press("ArrowUp"); // the first part: year, month or day, depending on the language
+  await end.press("ArrowUp");
+  await expect(end).not.toHaveValue("2026-06-01");
+  const typed = await end.inputValue();
+  expect(sent).toHaveLength(0);
+  await Promise.all([saved(), end.press("Enter")]);
+  await start.focus();
+  await expect(end).toHaveValue(typed);
+  expect(sent).toMatchObject([{ end: `${typed}T00:00:00.000Z` }]);
+
+  // A refused date gives the reason, and the stored date comes back.
+  await end.fill("2025-12-01");
+  await expect(page.getByText("Timeline end must be after start")).toBeVisible();
+  await expect(end).toHaveValue(typed);
+
+  // Stored: the same after opening the workspace again.
+  await page.getByRole("link", { name: "Projects", exact: true }).click();
+  await page.getByRole("link", { name: projectName }).click();
+  await page.locator(".pp-topbar summary", { hasText: "Timelines" }).click();
+  await page.getByRole("button", { name: "Roadmap", exact: true }).first().click();
+  await expect(start).toHaveValue("2026-01-01");
+  await expect(end).toHaveValue(typed);
+  await expect(scale).toHaveValue("months");
+});
+
 test("edit a project's details, parent and active state", async ({ page }, info) => {
   await signIn(page);
   const stamp = `${info.project.name} ${Date.now()}`;
@@ -1081,14 +1157,12 @@ test("WBS: create project, elements, and link tasks", async ({ page }) => {
     // Create WBS elements
     await page.getByRole("button", { name: "Create first element" }).click();
     await page.getByLabel("Title").fill("Planning");
-    await page.getByLabel("Code").fill("1.1");
     await page.getByLabel("Description").fill("Project planning");
     await page.getByRole("button", { name: "Save", exact: true }).click();
 
     // Add child element
     await page.getByRole("button", { name: "Add child element" }).first().click();
     await page.getByLabel("Title").fill("Requirements");
-    await page.getByLabel("Code").fill("1.1.1");
     await page.getByLabel("Description").fill("Gather requirements");
     await page.getByRole("button", { name: "Save", exact: true }).click();
 
@@ -1221,12 +1295,10 @@ test("build a WBS in the graph, edit elements in the form and link a task", asyn
     page.locator(".pp-wbs-graph .grv-label--top-left", { hasText: new RegExp(`^${code}$`) });
   await expect(codeLabel("2.1")).toBeVisible();
 
-  // A new code changes the full codes below.
+  // Codes follow from the hierarchy: they cannot be edited.
   await node("Build").click();
   await expect(heading).toContainText("Build");
-  await form.getByLabel("Code", { exact: true }).fill("5");
-  await form.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(codeLabel("5.1")).toBeVisible();
+  await expect(form.getByLabel("Code", { exact: true })).toHaveCount(0);
 
   // Structure changes are made from the node's menu (or the form's move buttons): move Build above Design.
   await expect(form.getByRole("button", { name: /^Move up/ })).toBeEnabled();
@@ -1238,17 +1310,12 @@ test("build a WBS in the graph, edit elements in the form and link a task", asyn
     await page.getByRole("menuitem", { name: item, exact: true }).click();
   };
   await nodeMenu("Build", "Move up");
-  await expect(heading).toContainText("Build");
+  await expect(heading).toHaveText("1 Build");
+  await expect(codeLabel("1.1")).toBeVisible();
   await node("Build").getByRole("button", { name: "Menu: Build" }).click();
   await expect(page.getByRole("menuitem", { name: "Move up", exact: true })).toBeDisabled();
   await expect(page.getByRole("menuitem", { name: "Move down", exact: true })).toBeEnabled();
   await page.keyboard.press("Escape");
-  // A duplicate code is refused in the form.
-  await form.getByLabel("Code", { exact: true }).fill("1");
-  await expect(form.getByText("Another element at this level has this code.")).toBeVisible();
-  await expect(form.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
-  await form.getByRole("button", { name: "Reset", exact: true }).click();
-
   // Drag the task from the plan's task list onto the work package.
   await page
     .getByRole("tab", { name: "Tasks: Delivery" })
@@ -1354,8 +1421,8 @@ test("build a WBS in the graph, edit elements in the form and link a task", asyn
   await edgeLabel(wbsPanel, "FS+2d").click();
   const depForm = wbsPanel.getByRole("complementary", { name: "Dependency" });
   await expect(depForm).toContainText("Predecessor");
-  await expect(depForm.getByRole("button", { name: "5.1 Frame" })).toBeVisible();
-  await expect(depForm.getByRole("button", { name: "5.2 Paint" })).toBeVisible();
+  await expect(depForm.getByRole("button", { name: "1.1 Frame" })).toBeVisible();
+  await expect(depForm.getByRole("button", { name: "1.2 Paint" })).toBeVisible();
   await depForm.getByLabel(/^Type: /).selectOption("SS");
   await expect(edgeLabel(netPanel, "SS+2d")).toBeVisible();
   await expect(depForm).toBeVisible(); // still selected after the redraw
@@ -1369,6 +1436,7 @@ test("build a WBS in the graph, edit elements in the form and link a task", asyn
   await wbsPanel.locator(".grv-node", { hasText: "Paint" }).click({ modifiers: ["Control"] });
   await wbsPanel.getByRole("button", { name: "Link", exact: true }).click();
   await expect(edgeLabel(netPanel, "FS")).toBeVisible();
+  await netPanel.getByRole("button", { name: "Fit", exact: true }).click();
   await edgeLabel(netPanel, "FS").click();
   await expect(netPanel.getByRole("complementary", { name: "Dependency" })).toBeVisible();
   await page.keyboard.press("Delete");
@@ -1390,7 +1458,11 @@ test("build a WBS in the graph, edit elements in the form and link a task", asyn
   await expect(teamsForm.locator("h3")).toContainText("New work package");
   await teamsForm.getByLabel("Title", { exact: true }).fill("Inspect");
   await teamsForm.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(teamsForm.locator("h3")).toHaveText("4 Inspect");
+  // Teams is not the master WBS: work packages also have their code in Crane, the first created.
+  await expect(teamsForm.locator("h3")).toHaveText("4 (3) Inspect");
+  await expect(
+    teamsPanel.locator(".grv-label--top-left", { hasText: /^2 \(1\.1\)$/ }),
+  ).toBeVisible();
   await page.getByRole("tab", { name: "Crane", exact: true }).click();
   await expect(wbsPanel.locator(".grv-node", { hasText: "Inspect" })).toBeVisible();
 
@@ -1409,10 +1481,10 @@ test("build a WBS in the graph, edit elements in the form and link a task", asyn
   };
   // Onto a summary element: it becomes a sub-element.
   await dragOnto("Inspect", "Build");
-  await expect(wbsForm.locator("h3")).toHaveText(/^5\.\d+ Inspect$/);
+  await expect(wbsForm.locator("h3")).toHaveText(/^1\.\d+ Inspect$/);
   // Onto a work package: right after it, under the same parent.
   await dragOnto("Design review", "Paint");
-  await expect(wbsForm.locator("h3")).toHaveText(/^5\.\d+ Design review$/);
+  await expect(wbsForm.locator("h3")).toHaveText(/^1\.\d+ Design review$/);
   // A node dragged aside (not onto another) only moves on screen; Reset layout puts it back.
   await wbsPanel.getByRole("button", { name: "Fit", exact: true }).click();
   const paint = wbsPanel.locator(".grv-node", { hasText: "Paint" });
@@ -1428,7 +1500,7 @@ test("build a WBS in the graph, edit elements in the form and link a task", asyn
     .toBe(Math.round(before.y));
   // Each WBS keeps its own hierarchy: Teams still has Inspect at the top level.
   await page.getByRole("tab", { name: "Teams", exact: true }).click();
-  await expect(teamsForm.locator("h3")).toHaveText("4 Inspect");
+  await expect(teamsForm.locator("h3")).toHaveText("4 (1.4) Inspect");
 
   // The WBS itself is edited in the same side form as its elements; the tab follows its name.
   await teamsPanel.locator(".grv-node", { hasText: "Teams" }).click();
@@ -1437,15 +1509,23 @@ test("build a WBS in the graph, edit elements in the form and link a task", asyn
   await rootForm.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("tab", { name: "Teams by org", exact: true })).toBeVisible();
   await expect(rootForm.locator("h3")).toContainText("Teams by org");
+  // Making it the master WBS clears Crane's mark: now Crane shows both codes.
+  const master = rootForm.getByLabel("Master WBS", { exact: true });
+  await expect(master).not.toBeChecked();
+  await master.check();
+  await rootForm.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(master).toBeChecked();
+  await expect(master).toBeDisabled();
+  await expect(teamsPanel.locator(".grv-label--top-left", { hasText: /\(/ })).toHaveCount(0);
   // A summary element's form adds sub-elements; a work package's does not.
   await page.getByRole("tab", { name: "Crane", exact: true }).click();
   await wbsPanel.locator(".grv-node", { hasText: "Inspect" }).click();
-  await expect(wbsForm.locator("h3")).toContainText("Inspect");
+  await expect(wbsForm.locator("h3")).toHaveText("1.4 (4) Inspect");
   await expect(wbsForm.getByRole("button", { name: "+ Summary", exact: true })).toHaveCount(0);
   await wbsPanel.getByRole("button", { name: "Fit", exact: true }).click();
   await wbsPanel.locator(".grv-node", { hasText: "Build" }).click();
   await wbsForm.getByRole("button", { name: "+ Summary", exact: true }).click();
-  await expect(wbsForm.locator("h3")).toHaveText(/^5\.\d+ New summary element$/);
+  await expect(wbsForm.locator("h3")).toHaveText(/^1\.\d+ New summary element$/);
   // The form's move buttons: ← one level up (after its parent), → back under the summary above.
   const moveButton = (name: RegExp) =>
     wbsForm.getByRole("group", { name: "Move" }).getByRole("button", { name });
@@ -1454,7 +1534,7 @@ test("build a WBS in the graph, edit elements in the form and link a task", asyn
   await expect(wbsForm.locator("h3")).toHaveText(/^\d+ New summary element$/);
   await expect(moveButton(/^Move left/)).toBeDisabled(); // at the top level
   await moveButton(/^Move right/).click();
-  await expect(wbsForm.locator("h3")).toHaveText(/^5\.\d+ New summary element$/);
+  await expect(wbsForm.locator("h3")).toHaveText(/^1\.\d+ New summary element$/);
   await moveButton(/^Move up/).click();
   await expect(moveButton(/^Move down/)).toBeEnabled();
 
@@ -1854,4 +1934,208 @@ test("metrics: add, remove, widen and drag widgets in the Project panel", async 
   await metrics.getByRole("button", { name: "Project statistics", exact: true }).click();
   await expect.poll(order).toEqual(["Task size", "WBS size", "Product size", "Project statistics"]);
   await expect(metrics.locator("summary")).toHaveCount(0);
+});
+
+test("reports: build one from elements, preview it and export PDF and CSV", async ({
+  page,
+}, info) => {
+  await signIn(page);
+  const projectName = `Reports ${info.project.name} ${Date.now()}`;
+  await addProject(page, projectName);
+  await page.getByRole("link", { name: projectName }).click();
+  await addPlan(page, "Site plan");
+  await page.getByRole("button", { name: "Site plan", exact: true }).click();
+  await page.getByRole("button", { name: "+ Task", exact: true }).click();
+  await page.getByRole("dialog").getByLabel("Name", { exact: true }).fill("Dig trench");
+  await page.getByRole("dialog").getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.locator(".gantt_row", { hasText: "Dig trench" })).toBeVisible();
+
+  // The dialog asks for a name only, then edit mode opens.
+  await page.locator(".pp-topbar").getByRole("button", { name: "Reports", exact: true }).click();
+  await page.getByRole("button", { name: "+ Report", exact: true }).click();
+  await page.getByRole("dialog").getByLabel("Report name").fill("Weekly");
+  await page.getByRole("dialog").getByRole("button", { name: "Create", exact: true }).click();
+  const available = page.getByLabel("Available elements");
+  const content = page.getByRole("region", { name: "Report content" });
+  const choice = (name: string) => available.getByRole("button", { name, exact: true });
+  const card = (name: string) => content.getByRole("article", { name, exact: true });
+  const order = () =>
+    content.getByRole("article").evaluateAll((els) => els.map((e) => e.ariaLabel));
+  await expect(content).toContainText("The report is empty");
+
+  // A report with only a list can be exported as CSV.
+  await choice("Task list").scrollIntoViewIfNeeded(); // the available elements scroll
+  await dragWithMouse(page, choice("Task list"), content);
+  await expect.poll(order).toEqual(["Task list"]);
+  await page.waitForTimeout(100); // dnd-kit ignores clicks right after a drag
+  const toolbar = page.locator(".pp-report-editor > .pp-toolbar");
+  const csv = page.waitForEvent("download");
+  await toolbar.getByRole("button", { name: "CSV", exact: true }).click();
+  const file = await csv;
+  expect(file.suggestedFilename()).toBe("Weekly.csv");
+  const { readFile } = await import("node:fs/promises");
+  expect(await readFile(await file.path(), "utf8")).toContain("Site plan,1,Dig trench,1,Task,");
+
+  // Dropped on the upper part of an element, a new one goes before it.
+  const list = (await card("Task list").boundingBox())!;
+  await choice("Plan").scrollIntoViewIfNeeded();
+  const from = (await choice("Plan").boundingBox())!;
+  await page.mouse.move(from.x + 20, from.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 40, from.y + 8, { steps: 4 });
+  await page.mouse.move(list.x + 60, list.y + 6, { steps: 10 });
+  await expect(content.locator(".pp-report-drop")).toHaveCount(1);
+  await page.mouse.up();
+  await expect.poll(order).toEqual(["Plan: Site plan", "Task list"]);
+  // With more than the list, the list itself has the CSV export.
+  await expect(toolbar.getByRole("button", { name: "CSV", exact: true })).toHaveCount(0);
+  await expect(card("Task list").getByRole("button", { name: "CSV", exact: true })).toBeVisible();
+
+  // Click to add, move with the keyboard, change settings, and see it in the preview.
+  await page.waitForTimeout(100); // dnd-kit ignores clicks right after a drag
+  await choice("Project statistics").click();
+  await expect.poll(order).toEqual(["Plan: Site plan", "Task list", "Project statistics"]);
+  const handle = (name: string) => card(name).getByRole("button", { name, exact: true });
+  await handle("Project statistics").press("ArrowUp");
+  await expect.poll(order).toEqual(["Plan: Site plan", "Project statistics", "Task list"]);
+  await toolbar.getByRole("button", { name: "Preview", exact: true }).click();
+  const preview = page.frameLocator('iframe[title="Report preview"]');
+  const headings = preview.locator("h2");
+  await expect(headings).toHaveText(["Plan: Site plan", "Project statistics", "Task list"]);
+  await expect(preview.locator("svg")).toContainText("Dig trench");
+  await card("Task list").getByRole("button", { name: "Settings", exact: true }).click();
+  await card("Task list").getByLabel("Heading").fill("Everything");
+  await card("Task list").getByLabel("Heading").press("Enter");
+  await expect(headings).toHaveText(["Plan: Site plan", "Project statistics", "Everything"]);
+  await content.getByRole("button", { name: "Remove Project statistics", exact: true }).click();
+  await expect(headings).toHaveText(["Plan: Site plan", "Everything"]);
+
+  // Nothing to choose from yet; a new WBS can be chosen at once.
+  await choice("WBS").click();
+  await expect(card("WBS").getByLabel("WBS", { exact: true })).toContainText(
+    "None in this project",
+  );
+  await expect(card("WBS").getByLabel("Dependencies between the elements")).not.toBeChecked();
+  await card("WBS").getByLabel("Caption").fill("Figure 1");
+  await card("WBS").getByLabel("Caption").press("Enter");
+  await content.getByRole("button", { name: "Remove WBS", exact: true }).click();
+  await choice("WBS list").click();
+  await expect(card("WBS list").getByRole("button", { name: "CSV", exact: true })).toBeVisible();
+  await content.getByRole("button", { name: "Remove WBS list", exact: true }).click();
+  await choice("Member list").click();
+  await expect(headings).toHaveText(["Plan: Site plan", "Everything", "Member list"]);
+  await expect(preview.locator("table").last()).toBeVisible();
+  await content.getByRole("button", { name: "Remove Member list", exact: true }).click();
+  await expect(headings).toHaveText(["Plan: Site plan", "Everything"]);
+
+  // It is saved; PDF from the list of reports.
+  await page.getByRole("button", { name: "← Reports", exact: true }).click();
+  const saved = page.locator(".pp-card", { hasText: "Weekly" });
+  await expect(saved).toContainText("2 elements");
+  await expect(saved.getByRole("button", { name: "CSV", exact: true })).toHaveCount(0);
+  const pdf = page.waitForEvent("download");
+  await saved.getByRole("button", { name: "PDF", exact: true }).click();
+  expect((await pdf).suggestedFilename()).toBe("Weekly.pdf");
+  await saved.getByRole("button", { name: "Edit", exact: true }).click();
+  await expect.poll(order).toEqual(["Plan: Site plan", "Everything"]);
+
+  // With several plans, the plan is chosen in the element's settings.
+  await page.getByRole("button", { name: "← Reports", exact: true }).click();
+  await page.locator(".pp-topbar").getByRole("button", { name: "Project", exact: true }).click();
+  await addPlan(page, "Second plan");
+  await page.locator(".pp-topbar").getByRole("button", { name: "Reports", exact: true }).click();
+  await saved.getByRole("button", { name: "Edit", exact: true }).click();
+  await choice("Plan").click();
+  await expect.poll(order).toEqual(["Plan: Site plan", "Everything", "Plan"]);
+  await card("Plan").getByLabel("Plan", { exact: true }).selectOption("Second plan");
+  await expect.poll(order).toEqual(["Plan: Site plan", "Everything", "Plan: Second plan"]);
+});
+
+test("reports: headings, text, a picture and page setup", async ({ page }, info) => {
+  await signIn(page);
+  const projectName = `Report pages ${info.project.name} ${Date.now()}`;
+  await addProject(page, projectName);
+  await page.getByRole("link", { name: projectName }).click();
+  await page.locator(".pp-topbar").getByRole("button", { name: "Reports", exact: true }).click();
+  await page.getByRole("button", { name: "+ Report", exact: true }).click();
+  await page.getByRole("dialog").getByLabel("Report name").fill("Monthly");
+  await page.getByRole("dialog").getByRole("button", { name: "Create", exact: true }).click();
+  const available = page.getByLabel("Available elements");
+  const content = page.getByRole("region", { name: "Report content" });
+  const add = (name: string) => available.getByRole("button", { name, exact: true }).click();
+  const last = content.getByRole("article").last();
+
+  // The settings of an added element are open.
+  await add("Picture");
+  const chooser = page.waitForEvent("filechooser");
+  await last.getByRole("button", { name: "Choose picture…", exact: true }).click();
+  // A PNG of one pixel; the client converts it to JPEG.
+  await (
+    await chooser
+  ).setFiles({
+    name: "site.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+      "base64",
+    ),
+  });
+  await expect(last.getByAltText("Chosen picture")).toBeVisible();
+  await last.getByLabel("Width").selectOption("50%");
+  await last.getByLabel("Caption").fill("The site on $date");
+  await last.getByLabel("Caption").press("Enter");
+
+  await add("Page break");
+  await last.getByLabel("Page size").selectOption("A4");
+  await last.getByLabel("Orientation").selectOption("Portrait");
+  await add("Header and footer");
+  const header = last.getByRole("group", { name: "Header" });
+  await header.getByLabel("Left").fill("$project $span");
+  await header.getByLabel("Center").fill("on $date");
+  await last.getByLabel("Page size").selectOption("A5");
+  await add("Index");
+  await add("Heading");
+  await last.getByRole("textbox", { name: "Heading", exact: true }).fill("Progress");
+  await last.getByRole("textbox", { name: "Heading", exact: true }).press("Enter");
+  await add("Text");
+  await last
+    .getByRole("textbox", { name: "Text", exact: true })
+    .fill("All is well in $project.\nMore next month.");
+  await add("No front page");
+  await expect
+    .poll(() => content.getByRole("article").evaluateAll((els) => els.map((e) => e.ariaLabel)))
+    .toEqual([
+      "Picture: The site on $date",
+      "Page break: A4 portrait",
+      "Header and footer: A5",
+      "Index",
+      "Progress",
+      "Text: All is well in $project.",
+      "No front page",
+    ]);
+
+  const toolbar = page.locator(".pp-report-editor > .pp-toolbar");
+  await toolbar.getByRole("button", { name: "Preview", exact: true }).click();
+  const preview = page.frameLocator('iframe[title="Report preview"]');
+  await expect(preview.getByText(`All is well in ${projectName}.`)).toBeVisible();
+  await expect(preview.getByText("New page: A5 portrait")).toBeVisible();
+  await expect(preview.getByRole("link", { name: "Progress", exact: true })).toBeVisible();
+  const date = new Date().toISOString().slice(0, 10);
+  const areas = preview.locator(".areas");
+  await expect(areas.first()).toContainText(`${projectName} on ${date}`);
+  // The footer is the last line of the report.
+  await expect(preview.locator("body > :last-child")).toContainText("Page # of #");
+  await expect(preview.locator("figcaption")).toHaveText(`The site on ${date}`);
+  expect(
+    await preview.getByAltText("The site").evaluate((img: HTMLImageElement) => img.naturalWidth),
+  ).toBe(1);
+
+  const download = page.waitForEvent("download");
+  await toolbar.getByRole("button", { name: "PDF", exact: true }).click();
+  const { readFile } = await import("node:fs/promises");
+  const pdf = await readFile(await (await download).path(), "latin1");
+  expect(pdf).toContain("/Subtype /Image /Width 1 /Height 1");
+  expect(pdf).toContain(`(${projectName} on ${date}) Tj`);
+  expect(pdf).toContain(`(The site on ${date}) Tj`);
+  expect(pdf).toContain("(Page 3 of 3) Tj");
 });

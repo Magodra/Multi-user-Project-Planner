@@ -5,6 +5,7 @@ import {
   addWorkingLag,
   durationBetween,
   fromDisplayDate,
+  isoWeek,
   toDisplayDate,
   makeSchedule,
   snapToGranularity,
@@ -144,5 +145,15 @@ describe("addWorkingLag", () => {
 
   it("keeps months as calendar units", () => {
     expect(addWorkingLag(at("10"), 1, "months")).toBe("2026-02-10T00:00:00.000Z");
+  });
+});
+
+describe("isoWeek", () => {
+  it("numbers weeks from Monday, week 1 having the first Thursday of the year", () => {
+    const week = (date: string) => isoWeek(`${date}T12:00:00.000Z`);
+    expect(["2026-01-01", "2026-01-04", "2026-01-05", "2026-12-31"].map(week)).toEqual([
+      1, 1, 2, 53,
+    ]);
+    expect(["2027-01-03", "2027-01-04", "2024-12-30"].map(week)).toEqual([53, 1, 1]);
   });
 });

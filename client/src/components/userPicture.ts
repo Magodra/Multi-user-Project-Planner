@@ -10,14 +10,17 @@ export function initials(name: string): string {
   return ends.map((w) => [...w][0]!.toUpperCase()).join("");
 }
 
-/** The middle square of an image file, scaled down, as a JPEG data URL. */
-export async function pictureFromFile(file: File): Promise<string> {
-  let image: ImageBitmap;
+export async function readImage(file: File): Promise<ImageBitmap> {
   try {
-    image = await createImageBitmap(file);
+    return await createImageBitmap(file);
   } catch {
     throw new Error("This file could not be read as an image. Use a JPEG, PNG or WebP file.");
   }
+}
+
+/** The middle square of an image file, scaled down, as a JPEG data URL. */
+export async function pictureFromFile(file: File): Promise<string> {
+  const image = await readImage(file);
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = PICTURE_SIZE;
   const g = canvas.getContext("2d")!;

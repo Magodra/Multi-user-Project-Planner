@@ -1,5 +1,6 @@
 /** Business rules end-to-end through the services, on both backends (CLAUDE.md §11). */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { TaskListElement } from "@planning/shared";
 import {
   ConflictError,
   ForbiddenError,
@@ -10,6 +11,19 @@ import type { StorageAdapter } from "../storage/StorageAdapter.js";
 import { serviceBackends } from "../testing/backends.js";
 import { type Fixture, MONDAY, createFixture } from "../testing/fixture.js";
 import { findTrackBaseline } from "./lookups.js";
+
+/** A report element listing a plan's tasks (null = every plan's). */
+const taskList = (id: string, planId: string | null): TaskListElement => ({
+  id,
+  kind: "taskList",
+  title: "",
+  planId,
+  baselineIds: [],
+  rangeStart: null,
+  rangeEnd: null,
+  kinds: [],
+  nameContains: "",
+});
 
 describe.each(serviceBackends)("services on $name", (backend) => {
   let storage: StorageAdapter;
@@ -213,13 +227,7 @@ describe.each(serviceBackends)("services on $name", (backend) => {
       });
       const def = await f.services.reports.create(f.alice, f.project.id, {
         name: "Status",
-        planIds: [f.planA.id, f.planB.id],
-        timelineIds: [],
-        baselineIds: [],
-        rangeStart: null,
-        rangeEnd: null,
-        granularity: "days",
-        filter: {},
+        elements: [taskList("a", f.planA.id), taskList("b", f.planB.id), taskList("all", null)],
       });
 
       // Only the plan's owners (and admins) may delete it.
@@ -236,7 +244,10 @@ describe.each(serviceBackends)("services on $name", (backend) => {
         await storage.query("baseline", { projectId: f.project.id, planId: f.planA.id }),
       ).toEqual([]);
       expect((await storage.get("timeline", tl.id))?.entries).toEqual([]);
-      expect((await storage.get("reportDefinition", def.id))?.planIds).toEqual([f.planB.id]);
+      expect((await f.services.reports.get(f.bob, def.id)).elements.map((e) => e.id)).toEqual([
+        "b",
+        "all",
+      ]);
       const audit = await f.services.audit.list(f.admin, f.project.id, f.planA.id);
       expect(audit.map((e) => e.action)).toContain("delete");
     });
@@ -1583,7 +1594,7 @@ describe.each(serviceBackends)("services on $name", (backend) => {
     });
   });
 
-  describe("timelines and reports", () => {
+  describe("timelines", () => {
     it("stores timeline entries as references", async () => {
       const t = await f.task("T");
       const tl = await f.services.timelines.create(f.alice, f.project.id, {
@@ -1684,57 +1695,6 @@ describe.each(serviceBackends)("services on $name", (backend) => {
       expect((await storage.get("timeline", tl.id))?.entries.map((e) => e.itemId)).not.toContain(
         foreign.id,
       );
-    });
-
-    it("generates deterministic reports in all formats", async () => {
-      const parent = await f.task("Phase");
-      await f.task("Step", { parentId: parent.id });
-      await acceptToCurrent(f.planA.id, []);
-      const current = (await track(f.planA.id, "CURRENT"))!;
-      const def = await f.services.reports.create(f.alice, f.project.id, {
-        name: "Status",
-        planIds: [f.planA.id],
-        timelineIds: [],
-        baselineIds: [current.id],
-        rangeStart: null,
-        rangeEnd: null,
-        granularity: "days",
-        filter: {},
-      });
-      const html1 = await f.services.reports.run(f.alice, def.id, {
-        format: "html",
-        asOfBaselineId: null,
-      });
-      const html2 = await f.services.reports.run(f.alice, def.id, {
-        format: "html",
-        asOfBaselineId: null,
-      });
-      expect(html1.body).toBe(html2.body);
-      expect(html1.body).toContain("Phase");
-      const csv = await f.services.reports.run(f.alice, def.id, {
-        format: "csv",
-        asOfBaselineId: null,
-      });
-      expect(csv.body.split("\r\n")[1]).toContain("Contract,Live data,Phase,0,activity");
-      const pdf = await f.services.reports.run(f.alice, def.id, {
-        format: "pdf",
-        asOfBaselineId: null,
-      });
-      expect(Buffer.from(pdf.body, "base64").subarray(0, 8).toString()).toBe("%PDF-1.4");
-      expect(pdf.body).toBe(
-        (await f.services.reports.run(f.alice, def.id, { format: "pdf", asOfBaselineId: null }))
-          .body,
-      );
-      const filtered = await f.services.reports.update(f.alice, def.id, {
-        ...def,
-        filter: { kinds: ["task"] },
-        version: def.version,
-      });
-      const onlyTasks = await f.services.reports.run(f.alice, filtered.id, {
-        format: "csv",
-        asOfBaselineId: null,
-      });
-      expect(onlyTasks.body).not.toContain("Phase");
     });
   });
 });

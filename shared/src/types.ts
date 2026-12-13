@@ -299,21 +299,6 @@ export interface Workspace extends Versioned {
   viewState: WorkspaceViewState | null;
 }
 
-export type ReportFormat = "html" | "pdf" | "csv";
-
-export interface ReportDefinition extends Versioned {
-  projectId: UUID;
-  name: string;
-  planIds: UUID[];
-  timelineIds: UUID[];
-  /** Baselines to compare against (overlay columns). */
-  baselineIds: UUID[];
-  rangeStart: IsoDateTime | null;
-  rangeEnd: IsoDateTime | null;
-  granularity: Granularity;
-  filter: { nameContains?: string; kinds?: ItemKind[] };
-}
-
 export interface User extends Versioned {
   username: string;
   displayName: string;

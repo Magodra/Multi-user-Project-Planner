@@ -106,7 +106,7 @@ describe.each(serviceBackends)("Products on $name", (backend) => {
     );
     const wp = await f.services.wbs.createElement(
       wbs.id,
-      { wbsProjectId: wbs.id, title: "Review", code: "3" },
+      { wbsProjectId: wbs.id, title: "Review" },
       f.admin.user.id,
     );
     const link = await f.services.products.addLink(f.alice, report.id, {
@@ -121,7 +121,7 @@ describe.each(serviceBackends)("Products on $name", (backend) => {
       elementId: wp.id,
       title: "Review",
       isWorkPackage: true,
-      codes: [{ wbsProjectId: wbs.id, wbsName: "Product", code: "3" }],
+      codes: [{ wbsProjectId: wbs.id, wbsName: "Product", code: "1" }],
     });
     // Deleting the work package removes its links.
     const cascade = await f.services.wbs.deleteElement(wp.id, f.admin.user.id);

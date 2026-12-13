@@ -8,8 +8,8 @@
  * - Work packages (WBSElement with isWorkPackage) belong to the project and
  *   exist in every WBS and activity network. Tasks link to them.
  * - Summary elements belong to one WBS and arrange the work packages there.
- * - Where an element sits in a WBS (parent, order, code) is its WBSPlacement in
- *   that WBS. A work package not placed under a summary element is standalone
+ * - Where an element sits in a WBS (parent, order) is its WBSPlacement in that
+ *   WBS; its code there follows from its place. A work package not placed under a summary element is standalone
  *   at the WBS's top level.
  */
 
@@ -27,6 +27,12 @@ export interface WBSProject extends Versioned {
   projectNumber: number;
   /** Position among other WBSProjects in this project */
   sortOrder: number;
+  /**
+   * The project's master WBS: its codes identify the work packages wherever
+   * they are named outside a WBS. Exactly one per project (the first created,
+   * until another is chosen).
+   */
+  isMaster: boolean;
 }
 
 /** A WBS element's content and kind. Its place in each WBS is a WBSPlacement. */
@@ -57,12 +63,10 @@ export interface WBSPlacement extends Versioned {
   elementId: UUID;
   /** The summary element above it in this WBS; null = top level. */
   parentId: UUID | null;
-  /** Code among its siblings in this WBS, e.g. "2". Unique among siblings. */
-  code: string;
-  /** Full code in this WBS, e.g. "1.2.3": the codes above it joined with dots. */
-  calculatedWBSCode: string;
-  /** Position among its siblings. */
+  /** Orders the siblings; gaps and, in older data, equal values are fine. */
   sortOrder: number;
+  /** Legacy, from when users set codes: only orders siblings with the same sortOrder. */
+  code?: string;
 }
 
 /** An element as placed in one WBS (`wbsProjectId`): what the WBS APIs return. */
@@ -77,12 +81,20 @@ export interface WBSNode {
   isWorkPackage: boolean;
   /** The element's version (title, description). */
   version: number;
-  /** The placement's version (parent, order, code); 0 = not stored yet (standalone). */
+  /** The placement's version (parent, order); 0 = not stored yet (standalone). */
   placementVersion: number;
   parentId: UUID | null;
-  code: string;
-  calculatedWBSCode: string;
+  /** The place among its siblings: 1, 2, 3… */
   sortOrder: number;
+  /** The code in this WBS, e.g. "1.2.3": the place of each element from the top down. */
+  calculatedWBSCode: string;
+  /** A work package's code in the master WBS; null in the master itself and for summary elements. */
+  masterWBSCode: string | null;
+}
+
+/** A work package outside any WBS, with its code in the project's master WBS (null: no WBS). */
+export interface WorkPackage extends WBSElement {
+  wbsCode: string | null;
 }
 
 /**

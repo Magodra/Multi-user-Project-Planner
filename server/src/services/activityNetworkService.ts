@@ -14,6 +14,7 @@ import type {
 } from "@planning/shared";
 import { ValidationError } from "../domain/errors.js";
 import type { StorageAdapter } from "../storage/StorageAdapter.js";
+import { removeFromReports } from "./reports/ReportService.js";
 
 /** Activity network CRUD. Access control is enforced by callers (requires project.edit). */
 export class ActivityNetworkService {
@@ -97,14 +98,17 @@ export class ActivityNetworkService {
     return saved;
   }
 
-  async deleteNetwork(id: UUID, _userId: UUID): Promise<void> {
+  async deleteNetwork(id: UUID, userId: UUID): Promise<void> {
     const network = await this.getNetwork(id);
     if (!network) {
       throw new ValidationError("Activity network not found", "not_found");
     }
 
     // Its dependencies belong to the WBS and stay.
-    await this.storage.delete("activityNetwork", id, network.version);
+    await this.storage.transaction(async (tx) => {
+      await removeFromReports(tx, userId, network.projectId, { activityNetworkId: id });
+      await tx.delete("activityNetwork", id, network.version);
+    });
     this.emit(network.projectId, "activityNetwork", id, "delete");
   }
 

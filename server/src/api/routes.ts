@@ -22,7 +22,8 @@ import {
   proposeTaskChangeInput,
   reorderTaskInput,
   changeTaskLevelInput,
-  reportDefinitionInput,
+  createReportInput,
+  updateReportInput,
   runReportInput,
   saveWorkspaceInput,
   userPreferencesSchema,
@@ -536,9 +537,7 @@ export function apiRoutes(s: Services, publicUrl?: string): Router {
     async (req, res) =>
       void res
         .status(201)
-        .json(
-          await s.reports.create(ctxOf(req), p(req, "id"), reportDefinitionInput.parse(req.body)),
-        ),
+        .json(await s.reports.create(ctxOf(req), p(req, "id"), createReportInput.parse(req.body))),
   );
   r.get(
     "/reports/:id",
@@ -548,11 +547,7 @@ export function apiRoutes(s: Services, publicUrl?: string): Router {
     "/reports/:id",
     async (req, res) =>
       void res.json(
-        await s.reports.update(
-          ctxOf(req),
-          p(req, "id"),
-          reportDefinitionInput.extend(version.shape).parse(req.body),
-        ),
+        await s.reports.update(ctxOf(req), p(req, "id"), updateReportInput.parse(req.body)),
       ),
   );
   r.delete("/reports/:id", async (req, res) => {

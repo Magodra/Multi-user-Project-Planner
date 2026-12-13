@@ -217,11 +217,11 @@ Open proposals appear here too. In the picture below, Sensor installation has a 
 
 ![The calendar for September 2026](images/tutorial/21-calendar.png)
 
-**Reports** saves a report setup that you can run again at any time. Choose **+ Report**, give it a name, tick the plans and choose **Save report**.
+**Reports** keeps reports that you can run again at any time. Choose **+ Report**, give it a name and choose **Create**. Then drag elements from the list on the left into the report: a plan, a timeline, lists of tasks or products, and more. In the **Settings** of a plan or timeline, choose which one to show.
 
-![The new report form](images/tutorial/22-report-form.png)
+![Dragging a task list into the report](images/tutorial/22-report-form.png)
 
-Then choose **Preview**, **PDF** or **CSV**. The same setup and the same data always give the same result.
+Then choose **Preview** to see it, or **PDF** to export it. Lists can also be exported as **CSV**.
 
 ![A report preview](images/tutorial/23-report.png)
 

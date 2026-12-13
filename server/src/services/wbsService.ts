@@ -3,9 +3,11 @@
  *
  * A project can have several WBSes, each a different hierarchy over the same
  * work. Work packages belong to the project and are in every WBS; summary
- * elements belong to one WBS. Where an element sits in a WBS (parent, order,
- * code) is its placement there (`wbsPlacement`). A new work package is placed
- * where it was added and standalone at the top level of every other WBS.
+ * elements belong to one WBS. Where an element sits in a WBS (parent, order)
+ * is its placement there (`wbsPlacement`); its code follows from that and is
+ * never stored. A new work package is placed where it was added and standalone
+ * at the top level of every other WBS. One WBS of a project is the master: its
+ * codes name the work packages outside a WBS.
  *
  * Access control is enforced by callers (requires project.edit).
  */
@@ -25,24 +27,23 @@ import type {
   WBSNode,
   WBSPlacement,
   WBSProject,
+  WorkPackage,
 } from "@planning/shared";
-import { ValidationError } from "../domain/errors.js";
+import { masterFirst } from "@planning/shared";
+import { ConflictError, ValidationError } from "../domain/errors.js";
 import { assertMoveKeepsDependencies, assertWBSDependency } from "../domain/wbsDependencies.js";
 import {
-  assertCodeFree,
   assertParent,
   buildNodes,
   byCreation,
   descendants,
-  fullCode,
-  nextCode,
-  nextSortOrder,
-  toNode,
+  siblingsWith,
 } from "../domain/wbsTree.js";
 import type { StorageAdapter } from "../storage/StorageAdapter.js";
 import type { AuditService } from "./AuditService.js";
 import type { EventBus } from "./events.js";
 import { removeProductLinks } from "./ProductService.js";
+import { removeFromReports } from "./reports/ReportService.js";
 import { timeOrderedId } from "./support.js";
 
 export class WBSService {
@@ -74,6 +75,7 @@ export class WBSService {
   ): Promise<WBSProject> {
     const saved = await this.storage.transaction(async (tx) => {
       const now = new Date().toISOString();
+      const others = await tx.query("wbsProject", { projectId });
       const wbs = await tx.save("wbsProject", {
         id: crypto.randomUUID(),
         version: 0,
@@ -86,13 +88,14 @@ export class WBSService {
         description: input.description || "",
         projectNumber: input.projectNumber,
         sortOrder: 0,
+        isMaster: others.length === 0,
       });
       // Every work package of the project is in the new WBS, standalone at the top level.
       const packages = byCreation(
         (await tx.query("wbsElement", { projectId })).filter((e) => e.isWorkPackage),
       );
       for (const [i, wp] of packages.entries())
-        await tx.save("wbsPlacement", newPlacement(wbs, wp.id, null, String(i + 1), i + 1, userId));
+        await tx.save("wbsPlacement", newPlacement(wbs, wp.id, null, i + 1, userId));
       return wbs;
     });
     this.emit(saved.projectId, "wbsProject", saved.id, "create");
@@ -108,27 +111,44 @@ export class WBSService {
     input: UpdateWBSProjectInput,
     userId: UUID,
   ): Promise<WBSProject> {
-    const existing = await mustWBS(this.storage, id);
-    const saved = await this.storage.save("wbsProject", {
-      ...existing,
-      name: input.name ?? existing.name,
-      description: input.description ?? existing.description,
-      projectNumber: input.projectNumber ?? existing.projectNumber,
-      sortOrder: input.sortOrder ?? existing.sortOrder,
-      // The client's version, so a concurrent change fails with ConflictError.
-      version: input.version,
-      updatedAt: new Date().toISOString(),
-      updatedBy: userId,
+    const { saved, replaced } = await this.storage.transaction(async (tx) => {
+      const existing = await mustWBS(tx, id);
+      if (input.isMaster === false && existing.isMaster)
+        throw new ValidationError(
+          "A project always has a master WBS: make another WBS the master instead",
+        );
+      const now = new Date().toISOString();
+      const replaced = input.isMaster
+        ? (await tx.query("wbsProject", { projectId: existing.projectId })).filter(
+            (w) => w.isMaster && w.id !== id,
+          )
+        : [];
+      for (const w of replaced)
+        await tx.save("wbsProject", { ...w, isMaster: false, updatedAt: now, updatedBy: userId });
+      const saved = await tx.save("wbsProject", {
+        ...existing,
+        name: input.name ?? existing.name,
+        description: input.description ?? existing.description,
+        projectNumber: input.projectNumber ?? existing.projectNumber,
+        sortOrder: input.sortOrder ?? existing.sortOrder,
+        isMaster: input.isMaster ?? existing.isMaster,
+        // The client's version, so a concurrent change fails with ConflictError.
+        version: input.version,
+        updatedAt: now,
+        updatedBy: userId,
+      });
+      return { saved, replaced };
     });
-    this.emit(saved.projectId, "wbsProject", saved.id, "update");
+    for (const w of [...replaced, saved]) this.emit(w.projectId, "wbsProject", w.id, "update");
     return saved;
   }
 
   /**
    * Delete a WBS: its summary elements, its placements, its own dependencies
-   * and activity networks. Work packages stay: they are in the other WBSes.
+   * and activity networks. Work packages stay: they are in the other WBSes. If
+   * it was the master, the first created of the others becomes the master.
    */
-  async deleteWBSProject(id: UUID, _userId: UUID): Promise<WBSDeleteCascadeInfo> {
+  async deleteWBSProject(id: UUID, userId: UUID): Promise<WBSDeleteCascadeInfo> {
     const wbs = await mustWBS(this.storage, id);
     const cascade = emptyCascade();
     await this.storage.transaction(async (tx) => {
@@ -151,9 +171,13 @@ export class WBSService {
           await tx.delete("wbsDependency", d.id, d.version);
           cascade.removedLinks += 1;
         }
-      for (const n of await tx.query("activityNetwork", { wbsProjectId: id }))
+      for (const n of await tx.query("activityNetwork", { wbsProjectId: id })) {
+        await removeFromReports(tx, userId, wbs.projectId, { activityNetworkId: n.id });
         await tx.delete("activityNetwork", n.id, n.version);
+      }
+      await removeFromReports(tx, userId, wbs.projectId, { wbsProjectId: id });
       await tx.delete("wbsProject", wbs.id, wbs.version);
+      await ensureMaster(tx, wbs.projectId);
     });
     this.emit(wbs.projectId, "wbsProject", wbs.id, "delete");
     return cascade;
@@ -172,29 +196,45 @@ export class WBSService {
    * project, at their placements there. The tree follows from `parentId`.
    */
   async getElementTree(wbsProjectId: UUID): Promise<WBSNode[]> {
-    return nodesOf(this.storage, await mustWBS(this.storage, wbsProjectId));
+    return nodesWithMaster(this.storage, await mustWBS(this.storage, wbsProjectId));
   }
 
   async getElement(id: UUID): Promise<WBSElement | null> {
     return this.storage.get("wbsElement", id);
   }
 
-  /** An element's placements: one for a summary element, one per WBS for a work package. */
-  async getPlacements(elementId: UUID): Promise<WBSPlacement[]> {
-    return this.storage.query("wbsPlacement", { elementId });
+  /**
+   * Where an element is, with its code there: in its own WBS for a summary
+   * element, in every WBS for a work package (the master first).
+   */
+  async getPlacements(elementId: UUID): Promise<WBSNode[]> {
+    const element = await this.getElement(elementId);
+    if (!element) return [];
+    const result: WBSNode[] = [];
+    for (const wbs of masterFirst(await this.listWBSProjects(element.projectId))) {
+      if (element.wbsProjectId && element.wbsProjectId !== wbs.id) continue;
+      const node = (await this.getElementTree(wbs.id)).find((n) => n.id === elementId);
+      if (node) result.push(node);
+    }
+    return result;
   }
 
-  /** The project's work packages (shared by all its WBSes), in creation order. */
-  async listWorkPackages(projectId: UUID): Promise<WBSElement[]> {
-    return byCreation(
+  /** The project's work packages (shared by all its WBSes), in the order and with the codes of the master WBS. */
+  async listWorkPackages(projectId: UUID): Promise<WorkPackage[]> {
+    const packages = byCreation(
       (await this.storage.query("wbsElement", { projectId })).filter((e) => e.isWorkPackage),
     );
+    const codes = await masterCodes(this.storage, projectId);
+    const order = [...codes.keys()];
+    return packages
+      .map((e) => ({ ...e, wbsCode: codes.get(e.id) ?? null }))
+      .sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
   }
 
   /**
    * A new element in WBS `wbsProjectId`, under `parentId` (a summary element of
-   * that WBS) or at the top level. A work package is also added to every other
-   * WBS of the project, standalone at the top level with the next free code.
+   * that WBS) or at the top level, at place `sortOrder` or last. A work package is
+   * also added to every other WBS of the project, last at the top level.
    */
   async createElement(
     wbsProjectId: UUID,
@@ -207,7 +247,6 @@ export class WBSService {
       const nodes = await nodesOf(tx, wbs);
       const parentId = input.parentId ?? null;
       assertParent(nodes, parentId, null);
-      assertCodeFree(nodes, parentId, input.code, null);
       const isWorkPackage = input.isWorkPackage ?? true;
       const now = new Date().toISOString();
       const element = await tx.save("wbsElement", {
@@ -224,28 +263,18 @@ export class WBSService {
         description: input.description || "",
         isWorkPackage,
       });
-      const placement = await tx.save(
-        "wbsPlacement",
-        newPlacement(
-          wbs,
-          element.id,
-          parentId,
-          input.code,
-          input.sortOrder ?? nextSortOrder(nodes, parentId),
-          userId,
-          fullCode(nodes, parentId, input.code),
-        ),
-      );
+      const order = siblingsWith(nodes, parentId, element.id, input.sortOrder);
+      await saveOrder(tx, wbs, parentId, order, userId);
       if (isWorkPackage)
-        for (const other of await tx.query("wbsProject", { projectId: wbs.projectId })) {
-          if (other.id === wbs.id) continue;
-          const others = (await nodesOf(tx, other)).filter((n) => n.id !== element.id);
-          const code = nextCode(others, null);
-          await tx.save(
-            "wbsPlacement",
-            newPlacement(other, element.id, null, code, nextSortOrder(others, null), userId),
-          );
-        }
+        for (const other of await tx.query("wbsProject", { projectId: wbs.projectId }))
+          if (other.id !== wbs.id)
+            await saveOrder(
+              tx,
+              other,
+              null,
+              siblingsWith(await nodesOf(tx, other), null, element.id),
+              userId,
+            );
       await this.auditService.record(
         tx,
         { user: { id: userId }, origin },
@@ -257,7 +286,7 @@ export class WBSService {
           details: { title: element.title, isWorkPackage },
         },
       );
-      return toNode(element, placement);
+      return mustNode(tx, wbs, element.id);
     });
     this.emit(node.projectId, "wbsElement", node.id, "create");
     return node;
@@ -265,9 +294,9 @@ export class WBSService {
 
   /**
    * Change an element's content (title, description) and/or its placement in
-   * one WBS (parent, order, code). The WBS is `input.wbsProjectId`, by default
-   * a summary element's own WBS or, for a work package, the project's first.
-   * A new code or parent updates the full codes below it in that WBS.
+   * one WBS (parent, order). The WBS is `input.wbsProjectId`, by default a
+   * summary element's own WBS or, for a work package, the project's master.
+   * Codes follow from the places, so a move can change others' codes too.
    */
   async updateElement(id: UUID, input: UpdateWBSElementInput, userId: UUID): Promise<WBSNode> {
     const node = await this.storage.transaction(async (tx) => {
@@ -279,17 +308,16 @@ export class WBSService {
         input.wbsProjectId !== element.wbsProjectId
       )
         throw new ValidationError("A summary element is only in its own WBS");
-      const wbs = await mustWBS(
-        tx,
-        input.wbsProjectId ?? element.wbsProjectId ?? (await firstWBS(tx, element.projectId)),
-      );
+      const wbsId =
+        input.wbsProjectId ?? element.wbsProjectId ?? (await masterOf(tx, element.projectId))?.id;
+      if (!wbsId) throw new ValidationError("The project has no WBS");
+      const wbs = await mustWBS(tx, wbsId);
       const nodes = await nodesOf(tx, wbs);
       const current = nodes.find((n) => n.id === id);
       if (!current) throw new ValidationError("The element is not in this WBS");
 
-      let saved = element;
       if (input.title !== undefined || input.description !== undefined)
-        saved = await tx.save("wbsElement", {
+        await tx.save("wbsElement", {
           ...element,
           title: input.title ?? element.title,
           description: input.description ?? element.description,
@@ -298,55 +326,23 @@ export class WBSService {
           updatedBy: userId,
         });
 
-      const stored = (await tx.query("wbsPlacement", { elementId: id })).find(
-        (p) => p.wbsProjectId === wbs.id,
-      );
-      let placement = stored;
-      if (
-        input.parentId !== undefined ||
-        input.code !== undefined ||
-        input.sortOrder !== undefined
-      ) {
+      if (input.parentId !== undefined || input.sortOrder !== undefined) {
+        if (
+          input.placementVersion !== undefined &&
+          input.placementVersion !== current.placementVersion
+        )
+          throw new ConflictError("The element has been moved by someone else");
         const parentId = input.parentId !== undefined ? input.parentId : current.parentId;
-        const code = input.code ?? current.code;
-        if (parentId !== current.parentId) {
+        const moved = parentId !== current.parentId;
+        if (moved) {
           assertParent(nodes, parentId, id);
-          const moved = nodes.map((n) => (n.id === id ? { ...n, parentId } : n));
-          assertMoveKeepsDependencies(moved, await visibleDependencies(tx, wbs));
+          const after = nodes.map((n) => (n.id === id ? { ...n, parentId } : n));
+          assertMoveKeepsDependencies(after, await visibleDependencies(tx, wbs));
         }
-        if (parentId !== current.parentId || code !== current.code)
-          assertCodeFree(nodes, parentId, code, id);
-        const fields = {
-          parentId,
-          code,
-          calculatedWBSCode: fullCode(nodes, parentId, code),
-          sortOrder: input.sortOrder ?? current.sortOrder,
-        };
-        placement = stored
-          ? await tx.save("wbsPlacement", {
-              ...stored,
-              ...fields,
-              version: input.placementVersion ?? stored.version,
-              updatedAt: new Date().toISOString(),
-              updatedBy: userId,
-            })
-          : await tx.save("wbsPlacement", {
-              ...newPlacement(wbs, id, parentId, code, fields.sortOrder, userId),
-              calculatedWBSCode: fields.calculatedWBSCode,
-            });
-        if (placement.calculatedWBSCode !== current.calculatedWBSCode) {
-          const after = nodes.map((n) => (n.id === id ? { ...n, ...fields } : n));
-          await recode(tx, after, id, userId);
-        }
+        const place = input.sortOrder ?? (moved ? undefined : current.sortOrder);
+        await saveOrder(tx, wbs, parentId, siblingsWith(nodes, parentId, id, place), userId);
       }
-      return placement
-        ? toNode(saved, placement)
-        : {
-            ...current,
-            title: saved.title,
-            description: saved.description ?? "",
-            version: saved.version,
-          };
+      return mustNode(tx, wbs, id);
     });
     this.emit(node.projectId, "wbsElement", node.id, "update");
     return node;
@@ -402,7 +398,7 @@ export class WBSService {
       const nodes = await nodesOf(tx, wbs);
       const below = descendants(nodes, id);
       const doomed = [nodes.find((n) => n.id === id)!, ...below.filter((n) => !n.isWorkPackage)];
-      const lifted = below.filter((n) => n.isWorkPackage);
+      const lifted = nodes.filter((n) => n.isWorkPackage && below.includes(n));
       const placements = await tx.query("wbsPlacement", { wbsProjectId: wbs.id });
       cascade.removedProductLinks = await removeProductLinks(tx, {
         elementIds: doomed.map((n) => n.id),
@@ -415,25 +411,16 @@ export class WBSService {
         if (e) await tx.delete("wbsElement", e.id, e.version);
         cascade.deletedElements += 1;
       }
-      // The work packages below become standalone at the top level.
-      const gone = new Set([...doomed, ...lifted].map((n) => n.id));
-      const remaining = nodes.filter((n) => !gone.has(n.id));
-      for (const wp of lifted) {
-        const code = nextCode(remaining, null);
-        const sortOrder = nextSortOrder(remaining, null);
-        const p = placements.find((x) => x.elementId === wp.id);
-        if (p)
-          await tx.save("wbsPlacement", {
-            ...p,
-            parentId: null,
-            code,
-            calculatedWBSCode: code,
-            sortOrder,
-            updatedAt: new Date().toISOString(),
-            updatedBy: userId,
-          });
-        remaining.push({ ...wp, parentId: null, code, calculatedWBSCode: code, sortOrder });
-      }
+      // The work packages below become standalone, last at the top level.
+      const gone = new Set(doomed.map((n) => n.id));
+      const top = nodes.filter((n) => n.parentId === null && !gone.has(n.id));
+      await saveOrder(
+        tx,
+        wbs,
+        null,
+        [...top, ...lifted].map((n) => n.id),
+        userId,
+      );
       cascade.liftedWorkPackages = lifted.length;
     });
     this.emit(element.projectId, "wbsElement", id, "delete");
@@ -595,7 +582,7 @@ export class WBSService {
       for (const e of byCreation(legacy)) {
         const wbs = e.wbsProjectId ? await tx.get("wbsProject", e.wbsProjectId) : null;
         const isWorkPackage = !legacy.some((c) => c.parentId === e.id);
-        const { parentId, code, calculatedWBSCode, sortOrder, wbsIndex: _, ...rest } = e;
+        const { parentId, code, calculatedWBSCode: _c, sortOrder, wbsIndex: _i, ...rest } = e;
         const element = await tx.save("wbsElement", {
           ...rest,
           projectId: wbs?.projectId ?? e.projectId,
@@ -605,8 +592,8 @@ export class WBSService {
         if (isWorkPackage) packages.push(element);
         if (!wbs) continue;
         const placement = await tx.save("wbsPlacement", {
-          ...newPlacement(wbs, e.id, parentId ?? null, code!, sortOrder ?? 0, e.updatedBy),
-          calculatedWBSCode: calculatedWBSCode ?? code!,
+          ...newPlacement(wbs, e.id, parentId ?? null, sortOrder ?? 0, e.updatedBy),
+          code: code!,
         });
         (await placementsIn(wbs.id)).push(placement);
       }
@@ -617,13 +604,10 @@ export class WBSService {
         for (const wbs of await tx.query("wbsProject", { projectId: wp.projectId })) {
           const list = await placementsIn(wbs.id);
           if (list.some((p) => p.elementId === wp.id)) continue;
-          const asNodes = list.map((p) => ({ ...p, id: p.elementId }));
-          const code = nextCode(asNodes, null);
+          const top = list.filter((p) => p.parentId === null).map((p) => p.sortOrder);
+          const last = Math.max(0, ...top);
           list.push(
-            await tx.save(
-              "wbsPlacement",
-              newPlacement(wbs, wp.id, null, code, nextSortOrder(asNodes, null), wp.updatedBy),
-            ),
+            await tx.save("wbsPlacement", newPlacement(wbs, wp.id, null, last + 1, wp.updatedBy)),
           );
         }
       const isPackage = new Set(packages.map((p) => p.id));
@@ -632,6 +616,16 @@ export class WBSService {
           if (d.wbsProjectId && isPackage.has(d.fromElementId) && isPackage.has(d.toElementId))
             await tx.save("wbsDependency", { ...d, wbsProjectId: null });
       return legacy.length;
+    });
+  }
+
+  /** Projects from before there was a master WBS: the first created becomes it. Returns how many. */
+  async chooseMasters(): Promise<number> {
+    return this.storage.transaction(async (tx) => {
+      let chosen = 0;
+      const projects = new Set((await tx.query("wbsProject", {})).map((w) => w.projectId));
+      for (const projectId of projects) if (await ensureMaster(tx, projectId)) chosen++;
+      return chosen;
     });
   }
 }
@@ -646,13 +640,66 @@ async function mustWBS(tx: StorageAdapter, id: UUID): Promise<WBSProject> {
   return wbs;
 }
 
-/** The project's first WBS (lowest number), for a work package changed without one. */
-async function firstWBS(tx: StorageAdapter, projectId: UUID): Promise<UUID> {
-  const [first] = (await tx.query("wbsProject", { projectId })).sort(
-    (a, b) => a.projectNumber - b.projectNumber,
+/** The project's master WBS (the first created, should none be marked); undefined without a WBS. */
+async function masterOf(tx: StorageAdapter, projectId: UUID): Promise<WBSProject | undefined> {
+  const all = byCreation(await tx.query("wbsProject", { projectId }));
+  return all.find((w) => w.isMaster) ?? all[0];
+}
+
+/** Make the project's first created WBS the master if it has none; whether that was needed. */
+async function ensureMaster(tx: StorageAdapter, projectId: UUID): Promise<boolean> {
+  const master = await masterOf(tx, projectId);
+  if (!master || master.isMaster) return false;
+  await tx.save("wbsProject", { ...master, isMaster: true });
+  return true;
+}
+
+/** Each element's code in the project's master WBS, in WBS order. */
+async function masterCodes(tx: StorageAdapter, projectId: UUID): Promise<Map<UUID, string>> {
+  const master = await masterOf(tx, projectId);
+  const nodes = master ? await nodesOf(tx, master) : [];
+  return new Map(nodes.map((n) => [n.id, n.calculatedWBSCode]));
+}
+
+/** The nodes of one WBS; unless it is the master, work packages also have their master code. */
+async function nodesWithMaster(tx: StorageAdapter, wbs: WBSProject): Promise<WBSNode[]> {
+  const nodes = await nodesOf(tx, wbs);
+  if ((await masterOf(tx, wbs.projectId))?.id === wbs.id) return nodes;
+  const codes = await masterCodes(tx, wbs.projectId);
+  return nodes.map((n) => (n.isWorkPackage ? { ...n, masterWBSCode: codes.get(n.id) ?? null } : n));
+}
+
+async function mustNode(tx: StorageAdapter, wbs: WBSProject, id: UUID): Promise<WBSNode> {
+  const node = (await nodesWithMaster(tx, wbs)).find((n) => n.id === id);
+  if (!node) throw new ValidationError("The element is not in this WBS");
+  return node;
+}
+
+/** Place the elements `ids` under `parentId` in this order; saves only those whose place changes. */
+async function saveOrder(
+  tx: StorageAdapter,
+  wbs: WBSProject,
+  parentId: UUID | null,
+  ids: UUID[],
+  userId: UUID,
+): Promise<void> {
+  const stored = new Map(
+    (await tx.query("wbsPlacement", { wbsProjectId: wbs.id })).map((p) => [p.elementId, p]),
   );
-  if (!first) throw new ValidationError("The project has no WBS");
-  return first.id;
+  for (const [i, id] of ids.entries()) {
+    const placement = stored.get(id);
+    const sortOrder = i + 1;
+    if (!placement)
+      await tx.save("wbsPlacement", newPlacement(wbs, id, parentId, sortOrder, userId));
+    else if (placement.parentId !== parentId || placement.sortOrder !== sortOrder)
+      await tx.save("wbsPlacement", {
+        ...placement,
+        parentId,
+        sortOrder,
+        updatedAt: new Date().toISOString(),
+        updatedBy: userId,
+      });
+  }
 }
 
 /** The nodes of one WBS: its summary elements and the project's work packages, as placed there. */
@@ -671,10 +718,8 @@ function newPlacement(
   wbs: WBSProject,
   elementId: UUID,
   parentId: UUID | null,
-  code: string,
   sortOrder: number,
   userId: UUID,
-  calculatedWBSCode = code,
 ): WBSPlacement {
   const now = new Date().toISOString();
   return {
@@ -688,29 +733,8 @@ function newPlacement(
     wbsProjectId: wbs.id,
     elementId,
     parentId,
-    code,
-    calculatedWBSCode,
     sortOrder,
   };
-}
-
-/** After a node's full code changed: update the full codes of every node below it. */
-async function recode(tx: StorageAdapter, nodes: WBSNode[], id: UUID, userId: UUID): Promise<void> {
-  const byId = new Map(nodes.map((n) => [n.id, { ...n }]));
-  const placements = await tx.query("wbsPlacement", { wbsProjectId: nodes[0]!.wbsProjectId });
-  for (const n of descendants(nodes, id)) {
-    const node = byId.get(n.id)!;
-    const parent = byId.get(node.parentId!)!;
-    node.calculatedWBSCode = `${parent.calculatedWBSCode}.${node.code}`;
-    const p = placements.find((x) => x.elementId === n.id);
-    if (p)
-      await tx.save("wbsPlacement", {
-        ...p,
-        calculatedWBSCode: node.calculatedWBSCode,
-        updatedAt: new Date().toISOString(),
-        updatedBy: userId,
-      });
-  }
 }
 
 /** The dependencies shown in a WBS: between work packages (project-wide) and its own. */

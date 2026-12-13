@@ -6,12 +6,15 @@ import { type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } fr
 import {
   type MetricPoint,
   type MetricRange,
+  addDays,
+  axisTicks,
+  countAt,
   formatForDisplay,
   fromDateInputValue,
   nowIso,
+  seriesOf,
   toDateInputValue,
 } from "@planning/shared";
-import { addDays, axisTicks, countAt, seriesOf } from "./metrics";
 
 const HEIGHT = 170;
 const MARGIN = { top: 14, right: 16, bottom: 22, left: 40 };

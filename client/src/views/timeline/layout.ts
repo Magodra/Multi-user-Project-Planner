@@ -3,13 +3,15 @@
  * Timeline is one view, each of its rows a timeline of that view.
  */
 import type { Id, Scale, TaskData, TimelineViewData } from "ar-timeline-view";
-import type {
-  Granularity,
-  PlanView,
-  Task,
-  Timeline,
-  TimelineEntry,
-  TimelineRow,
+import {
+  GRANULARITIES,
+  type Granularity,
+  type PlanView,
+  type Task,
+  type Timeline,
+  type TimelineEntry,
+  type TimelineRow,
+  scaleTicks,
 } from "@planning/shared";
 
 const SCALES: Record<Granularity, Scale> = {
@@ -19,6 +21,18 @@ const SCALES: Record<Granularity, Scale> = {
   months: "month",
   years: "year",
 };
+
+/** The library draws no more periods than this: the rest of the axis would be empty. */
+const MAX_PERIODS = 1000;
+
+/** The timeline's scale, or the next coarser one that can cover its whole span. */
+export function drawnScale({ scale, start, end }: Pick<Timeline, "scale" | "start" | "end">) {
+  return (
+    GRANULARITIES.slice(GRANULARITIES.indexOf(scale)).find(
+      (unit) => scaleTicks(start, end, unit, MAX_PERIODS + 1).length <= MAX_PERIODS,
+    ) ?? "years"
+  );
+}
 
 /** A pending change to a task, at the dates it proposes. */
 export interface TimelineProposal {
@@ -126,7 +140,7 @@ export function toViewData(
   return {
     view: {
       name: "",
-      scale: SCALES[timeline.scale],
+      scale: SCALES[drawnScale(timeline)],
       show_dates: false,
       compact_lines: true,
       selection: false,

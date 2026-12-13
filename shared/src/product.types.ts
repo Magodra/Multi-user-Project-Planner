@@ -89,7 +89,7 @@ export type ProductUseTarget =
       elementId: UUID;
       title: string;
       isWorkPackage: boolean;
-      /** Its full code in each WBS that shows it. */
+      /** Its full code in each WBS that shows it, the master WBS first. */
       codes: { wbsProjectId: UUID; wbsName: string; code: string }[];
     }
   /** A task the user cannot read (in another project of the tree). */

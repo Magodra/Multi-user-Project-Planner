@@ -191,7 +191,7 @@ export function ProjectStructure() {
                     >
                       {wbs.name}
                     </button>
-                    <span className="pp-hint">WBS</span>
+                    <span className="pp-hint">{wbs.isMaster ? "Master WBS" : "WBS"}</span>
                     <button
                       type="button"
                       className="pp-link pp-tree-edit"

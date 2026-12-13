@@ -8,13 +8,14 @@ import {
   fromDateTimeInputValue,
   nowIso,
   parsePredecessors,
+  predecessorText,
   startOfUnit,
   toDateInputValue,
   toDateTimeInputValue,
 } from "@planning/shared";
 import { api } from "../../api/client";
 import { Dialog, DialogTabs, ErrorText, Field, useAction } from "../../components/ui";
-import { otherPlanPredecessors, predecessorText } from "./predecessors";
+import { otherPlanPredecessors } from "./predecessors";
 import { PredecessorsField } from "./PredecessorsField";
 import { TaskApprovals } from "../approvals/TaskApprovals";
 import { TASK_DIALOG_TABS, TaskAuditLog, type TaskDialogTab } from "./TaskAuditLog";

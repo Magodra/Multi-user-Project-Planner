@@ -11,6 +11,7 @@ import {
   type PlanView,
   formatForDisplay,
   parsePredecessors,
+  predecessorText,
   fromDateInputValue,
   fromDateTimeInputValue,
   toDateInputValue,
@@ -19,7 +20,7 @@ import {
 import { api } from "../../api/client";
 import { Dialog, DialogTabs, ErrorText, Field, useAction } from "../../components/ui";
 import { TaskApprovals } from "../approvals/TaskApprovals";
-import { otherPlanPredecessors, predecessorText } from "./predecessors";
+import { otherPlanPredecessors } from "./predecessors";
 import { PredecessorsField } from "./PredecessorsField";
 import { TASK_DIALOG_TABS, TaskAuditLog, type TaskDialogTab } from "./TaskAuditLog";
 

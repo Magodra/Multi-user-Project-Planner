@@ -1,6 +1,6 @@
 /**
  * Icons for the kinds of content in the workspace: used on Dockview tabs, the
- * workspace's top bar and the Project panel's structure tree. Inline SVG (no asset files, so the
+ * workspace's top bar, the Project panel's structure tree and the elements of a report. Inline SVG (no asset files, so the
  * single-file build works on file://), drawn in `currentColor` on a 16×16 grid.
  */
 import type { ReactNode, SVGProps } from "react";
@@ -16,7 +16,14 @@ export type ContentKind =
   | "report"
   | "project"
   | "members"
-  | "approvals";
+  | "approvals"
+  | "heading"
+  | "text"
+  | "picture"
+  | "index"
+  | "pageBreak"
+  | "headerFooter"
+  | "noFrontPage";
 
 type IconProps = Omit<SVGProps<SVGSVGElement>, "children"> & {
   /** Accessible name; without it the icon is decorative (aria-hidden). */
@@ -172,6 +179,75 @@ export function ApprovalsIcon(p: IconProps) {
   );
 }
 
+/** Heading: a large H. */
+export function HeadingIcon(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M4 2.5v11M12 2.5v11M4 8h8" strokeWidth={2} />
+    </Svg>
+  );
+}
+
+/** Text: lines of a paragraph. */
+export function TextIcon(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M2 3.5h12M2 6.5h12M2 9.5h12M2 12.5h7" />
+    </Svg>
+  );
+}
+
+/** Picture: a framed landscape. */
+export function PictureIcon(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <rect x="1.5" y="2.5" width="13" height="11" rx="1" />
+      <circle cx="5.2" cy="6" r="1.1" fill="currentColor" stroke="none" />
+      <path d="M2 12l3.5-3.5 2.5 2 3-3.5 3.5 4" />
+    </Svg>
+  );
+}
+
+/** Index: headings with their page numbers. */
+export function IndexIcon(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M2 3.5h7M4 6.5h5M4 9.5h5M2 12.5h7" />
+      <path d="M13 3.5h1M13 6.5h1M13 9.5h1M13 12.5h1" strokeWidth={1.8} />
+    </Svg>
+  );
+}
+
+/** Page break: the end of one page and the start of the next. */
+export function PageBreakIcon(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M3.5 1.5v4h9v-4M3.5 14.5v-4h9v4" />
+      <path d="M1 8h2.5M6.75 8h2.5M12.5 8H15" />
+    </Svg>
+  );
+}
+
+/** Header and footer: a page with its top and bottom filled. */
+export function HeaderFooterIcon(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <rect x="3" y="1.5" width="10" height="13" rx="0.8" />
+      <path d="M5 4h6M5 12h6" strokeWidth={1.8} />
+    </Svg>
+  );
+}
+
+/** No front page: a dashed page in front of another one. */
+export function NoFrontPageIcon(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M6 4.5h7.5v10H6z" />
+      <path d="M2.5 11.5v-10H10" strokeDasharray="1.6 2" />
+    </Svg>
+  );
+}
+
 const ICONS: Record<ContentKind, (p: IconProps) => ReactNode> = {
   plan: PlanIcon,
   timeline: TimelineIcon,
@@ -184,6 +260,13 @@ const ICONS: Record<ContentKind, (p: IconProps) => ReactNode> = {
   project: ProjectIcon,
   members: MembersIcon,
   approvals: ApprovalsIcon,
+  heading: HeadingIcon,
+  text: TextIcon,
+  picture: PictureIcon,
+  index: IndexIcon,
+  pageBreak: PageBreakIcon,
+  headerFooter: HeaderFooterIcon,
+  noFrontPage: NoFrontPageIcon,
 };
 
 /** The icon of a kind of content. */

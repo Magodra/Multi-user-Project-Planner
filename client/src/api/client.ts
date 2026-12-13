@@ -48,7 +48,7 @@ import type {
   ReorderTaskInput,
   ChangeTaskLevelInput,
   ReportDefinition,
-  ReportDefinitionInput,
+  UpdateReportInput,
   RoleAssignment,
   RunReportInput,
   SaveWorkspaceInput,
@@ -66,6 +66,7 @@ import type {
   UserPreferences,
   Workspace,
   WBSProject,
+  WorkPackage,
   WBSElement,
   WBSNode,
   ActivityNetwork,
@@ -289,11 +290,14 @@ export const api = {
   },
   reports: {
     list: (projectId: string) => get<ReportDefinition[]>(`/api/projects/${enc(projectId)}/reports`),
-    create: (projectId: string, input: ReportDefinitionInput) =>
-      post<ReportDefinition>(`/api/projects/${enc(projectId)}/reports`, input),
+    create: (projectId: string, name: string) =>
+      post<ReportDefinition>(`/api/projects/${enc(projectId)}/reports`, { name }),
+    get: (id: string) => get<ReportDefinition>(`/api/reports/${enc(id)}`),
+    update: (id: string, input: UpdateReportInput) =>
+      put<ReportDefinition>(`/api/reports/${enc(id)}`, input),
     delete: (id: string) => del(`/api/reports/${enc(id)}`),
     /** Returns the generated file. */
-    run: async (id: string, input: RunReportInput): Promise<Blob> => {
+    run: async (id: string, input: Partial<RunReportInput>): Promise<Blob> => {
       if (configError) throw new Error(configError);
       const res = await fetch(`${apiUrl}/api/reports/${enc(id)}/run`, {
         method: "POST",
@@ -329,7 +333,7 @@ export const api = {
     getElement: (id: UUID) => get<WBSElement>(`/api/wbs-elements/${enc(id)}`),
     /** The project's work packages, shared by all its WBSes. */
     workPackages: (projectId: UUID) =>
-      get<WBSElement[]>(`/api/projects/${enc(projectId)}/work-packages`),
+      get<WorkPackage[]>(`/api/projects/${enc(projectId)}/work-packages`),
     createElement: (input: CreateWBSElementInput) => post<WBSNode>("/api/wbs-elements", input),
     updateElement: (id: UUID, input: UpdateWBSElementInput) =>
       put<WBSNode>(`/api/wbs-elements/${enc(id)}`, input),

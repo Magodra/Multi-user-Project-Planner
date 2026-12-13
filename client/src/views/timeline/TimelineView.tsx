@@ -28,6 +28,7 @@ import {
   toDateInputValue,
 } from "@planning/shared";
 import { api } from "../../api/client";
+import { CommitInput } from "../../components/CommitInput";
 import { PENDING_BADGE } from "../../components/status";
 import { ErrorText, useAction } from "../../components/ui";
 import { useLive, useProject } from "../../workspace/ProjectContext";
@@ -307,35 +308,38 @@ export function TimelineView({ timelineId }: { timelineId: string }) {
   return (
     <div className="pp-panel pp-timeline" ref={setNodeRef}>
       <div className="pp-toolbar">
-        <input
+        <CommitInput
           name="timelineName"
           className="pp-title-input"
-          defaultValue={timeline.name}
-          onBlur={(e) => e.target.value !== timeline.name && save(() => ({ name: e.target.value }))}
+          value={timeline.name}
+          onCommit={(name) => save(() => ({ name }))}
+          required
           aria-label="Timeline title"
         />
-        <input
+        <CommitInput
           name="timelineStart"
           type="date"
           value={toDateInputValue(timeline.start)}
-          onChange={(e) =>
-            e.target.value && save(() => ({ start: fromDateInputValue(e.target.value) }))
-          }
+          onCommit={(date) => save(() => ({ start: fromDateInputValue(date) }))}
+          required
           aria-label="Start"
         />
-        <input
+        <CommitInput
           name="timelineEnd"
           type="date"
           value={toDateInputValue(timeline.end)}
-          onChange={(e) =>
-            e.target.value && save(() => ({ end: fromDateInputValue(e.target.value) }))
-          }
+          onCommit={(date) => save(() => ({ end: fromDateInputValue(date) }))}
+          required
           aria-label="End"
         />
         <select
           name="timelineScale"
           value={timeline.scale}
-          onChange={(e) => save(() => ({ scale: e.target.value as Granularity }))}
+          onChange={(e) => {
+            // Read now: React puts the old value back before the save runs.
+            const scale = e.target.value as Granularity;
+            void save(() => ({ scale }));
+          }}
           aria-label="Scale"
         >
           {GRANULARITIES.map((g) => (

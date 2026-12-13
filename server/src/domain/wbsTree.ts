@@ -9,9 +9,11 @@ import { ValidationError } from "./errors.js";
 export const MAX_WBS_DEPTH = 20;
 
 /**
- * The nodes of WBS `wbsProjectId`, in WBS order. A work package without a stored placement
- * there is standalone at the top level (placementVersion 0), numbered after
- * the top-level codes in use, in creation order.
+ * The nodes of WBS `wbsProjectId`, in WBS order (1, 1.1, 1.2, 2). Codes follow
+ * from the hierarchy: each element's place among its siblings, from the top
+ * down. A work package without a stored placement there is standalone, last at
+ * the top level (placementVersion 0), in creation order. `masterWBSCode` is
+ * left null: it takes another WBS to know it.
  */
 export function buildNodes(
   wbsProjectId: UUID,
@@ -19,62 +21,47 @@ export function buildNodes(
   placements: WBSPlacement[],
 ): WBSNode[] {
   const placed = new Map(placements.map((p) => [p.elementId, p]));
+  const shown = elements.filter((e) => e.isWorkPackage || placed.has(e.id));
+  const ids = new Set(shown.map((e) => e.id));
+  const children = new Map<UUID | null, WBSElement[]>();
+  for (const e of byCreation(shown).sort((a, b) =>
+    comparePlacements(placed.get(a.id), placed.get(b.id)),
+  )) {
+    const parentId = placed.get(e.id)?.parentId ?? null;
+    const key = parentId && ids.has(parentId) ? parentId : null;
+    children.set(key, [...(children.get(key) ?? []), e]);
+  }
   const nodes: WBSNode[] = [];
-  const unplaced: WBSElement[] = [];
-  for (const e of elements) {
-    const p = placed.get(e.id);
-    if (p) nodes.push(toNode(e, p));
-    else if (e.isWorkPackage) unplaced.push(e);
-  }
-  for (const e of byCreation(unplaced)) {
-    const code = nextCode(nodes, null);
-    nodes.push({
-      ...content(e),
-      wbsProjectId,
-      placementVersion: 0,
-      parentId: null,
-      code,
-      calculatedWBSCode: code,
-      sortOrder: nextSortOrder(nodes, null),
+  const visit = (parentId: UUID | null, prefix: string) =>
+    (children.get(parentId) ?? []).forEach((e, i) => {
+      const code = `${prefix}${i + 1}`;
+      nodes.push({
+        id: e.id,
+        projectId: e.projectId,
+        wbsProjectId,
+        title: e.title,
+        description: e.description ?? "",
+        isWorkPackage: e.isWorkPackage,
+        version: e.version,
+        placementVersion: placed.get(e.id)?.version ?? 0,
+        parentId,
+        sortOrder: i + 1,
+        calculatedWBSCode: code,
+        masterWBSCode: null,
+      });
+      visit(e.id, `${code}.`);
     });
-  }
-  // In WBS order: 1, 1.1, 1.2, 2, 10.
-  return nodes.sort((a, b) => compareCodes(a.calculatedWBSCode, b.calculatedWBSCode));
+  visit(null, "");
+  return nodes;
 }
 
-/** Compares full codes part by part, numbers numerically ("1.10" after "1.9"). */
-export function compareCodes(a: string, b: string): number {
-  const pa = a.split(".");
-  const pb = b.split(".");
-  for (let i = 0; i < Math.min(pa.length, pb.length); i++) {
-    const c = pa[i]!.localeCompare(pb[i]!, undefined, { numeric: true });
-    if (c !== 0) return c;
-  }
-  return pa.length - pb.length;
-}
-
-/** An element at its placement. */
-export function toNode(element: WBSElement, placement: WBSPlacement): WBSNode {
-  return {
-    ...content(element),
-    wbsProjectId: placement.wbsProjectId,
-    placementVersion: placement.version,
-    parentId: placement.parentId,
-    code: placement.code,
-    calculatedWBSCode: placement.calculatedWBSCode,
-    sortOrder: placement.sortOrder,
-  };
-}
-
-function content(e: WBSElement) {
-  return {
-    id: e.id,
-    projectId: e.projectId,
-    title: e.title,
-    description: e.description ?? "",
-    isWorkPackage: e.isWorkPackage,
-    version: e.version,
-  };
+/** Sibling order; elements without a placement come last. */
+function comparePlacements(a: WBSPlacement | undefined, b: WBSPlacement | undefined): number {
+  if (!a || !b) return Number(!a) - Number(!b);
+  return (
+    a.sortOrder - b.sortOrder ||
+    (a.code ?? "").localeCompare(b.code ?? "", undefined, { numeric: true })
+  );
 }
 
 export function byCreation<T extends { createdAt: string; id: string }>(list: T[]): T[] {
@@ -83,30 +70,19 @@ export function byCreation<T extends { createdAt: string; id: string }>(list: T[
   );
 }
 
-type Placed = Pick<WBSNode, "id" | "parentId" | "code" | "sortOrder">;
-
-/** The next numeric code under `parentId`: one above the highest number in use. */
-export function nextCode(nodes: Placed[], parentId: UUID | null): string {
-  const numbers = nodes
-    .filter((n) => n.parentId === parentId)
-    .map((n) => Number.parseInt(n.code, 10))
-    .filter((n) => Number.isFinite(n));
-  return String(Math.max(0, ...numbers) + 1);
-}
-
-/** A sortOrder after every node under `parentId`. */
-export function nextSortOrder(nodes: Placed[], parentId: UUID | null): number {
-  return Math.max(0, ...nodes.filter((n) => n.parentId === parentId).map((n) => n.sortOrder)) + 1;
-}
-
-/** The full code of a node with `code` under `parentId`: "1.2" + "." + code. */
-export function fullCode(
-  nodes: Pick<WBSNode, "id" | "calculatedWBSCode">[],
+/**
+ * The ids of the elements under `parentId` once `id` is at place `sortOrder`
+ * (1 = first) among them; without one it comes last.
+ */
+export function siblingsWith(
+  nodes: Pick<WBSNode, "id" | "parentId">[],
   parentId: UUID | null,
-  code: string,
-): string {
-  const parent = parentId ? nodes.find((n) => n.id === parentId) : undefined;
-  return parent ? `${parent.calculatedWBSCode}.${code}` : code;
+  id: UUID,
+  sortOrder = Infinity,
+): UUID[] {
+  const ids = nodes.filter((n) => n.parentId === parentId && n.id !== id).map((n) => n.id);
+  ids.splice(Math.min(Math.max(sortOrder, 1) - 1, ids.length), 0, id);
+  return ids;
 }
 
 /** Every node below `id`, at any depth. */
@@ -143,15 +119,4 @@ export function assertParent(
   for (let p: string | null = parentId; p; p = nodes.find((n) => n.id === p)?.parentId ?? null)
     if (++depth > MAX_WBS_DEPTH)
       throw new ValidationError(`A WBS can be at most ${MAX_WBS_DEPTH} levels deep`);
-}
-
-/** Throws if another node under `parentId` has `code`. */
-export function assertCodeFree(
-  nodes: Placed[],
-  parentId: UUID | null,
-  code: string,
-  nodeId: UUID | null,
-): void {
-  if (nodes.some((n) => n.parentId === parentId && n.id !== nodeId && n.code === code))
-    throw new ValidationError(`Code '${code}' is already used at this level of the WBS`);
 }

@@ -56,11 +56,11 @@ describe.each(serviceBackends)("Metrics on $name", (backend) => {
       { name: "B", description: "", projectNumber: 2 },
       user,
     );
-    const add = (title: string, code: string, isWorkPackage: boolean) =>
-      wbs.createElement(first.id, { wbsProjectId: first.id, title, code, isWorkPackage }, user);
-    const summary = await add("Phase", "1", false);
-    const a = await add("Dig", "2", true);
-    await add("Pour", "3", true);
+    const add = (title: string, isWorkPackage: boolean) =>
+      wbs.createElement(first.id, { wbsProjectId: first.id, title, isWorkPackage }, user);
+    const summary = await add("Phase", false);
+    const a = await add("Dig", true);
+    await add("Pour", true);
     await products.create(f.alice, f.project.id, { title: "Report", productType: "DOCUMENT" });
     onDay("2026-03-06");
     await wbs.deleteElement(a.id, user);

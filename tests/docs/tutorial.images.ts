@@ -566,11 +566,35 @@ test("tutorial pictures", async ({ page, request }) => {
   await menu("Reports");
   await page.getByRole("button", { name: "+ Report", exact: true }).click();
   await page.getByLabel("Report name").fill("Programme status");
-  await page.locator("fieldset label", { hasText: "Customer contract" }).locator("input").check();
-  await page.locator("fieldset label", { hasText: "Programme master" }).locator("input").check();
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  const available = page.getByLabel("Available elements");
+  const content = page.getByRole("region", { name: "Report content" });
+  for (const [kind, name] of [
+    ["Plan", "Programme master"],
+    ["Timeline", "Programme roadmap"],
+  ] as const) {
+    await available.getByRole("button", { name: kind, exact: true }).click();
+    const added = content.getByRole("article").last();
+    await added.getByLabel(kind, { exact: true }).selectOption(name);
+    await added.getByRole("button", { name: "Settings", exact: true }).click();
+  }
+  await expect(content.getByRole("article")).toHaveCount(2);
+  // Drag the task list in between them.
+  const from = (await available
+    .getByRole("button", { name: "Task list", exact: true })
+    .boundingBox())!;
+  const below = (await content.getByRole("article").nth(1).boundingBox())!;
+  await page.mouse.move(from.x + 30, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 60, from.y + from.height / 2, { steps: 4 });
+  await page.mouse.move(below.x + 160, below.y + 12, { steps: 12 });
   await shot("22-report-form");
-  await page.getByRole("button", { name: "Save report", exact: true }).click();
-  await page.getByRole("button", { name: "Preview", exact: true }).first().click();
-  await expect(page.getByTitle("Report preview")).toBeVisible();
+  await page.mouse.up();
+  await expect(content.getByRole("article")).toHaveCount(3);
+  await page.waitForTimeout(100); // dnd-kit ignores clicks right after a drag
+  await page.getByRole("button", { name: "Preview", exact: true }).click();
+  const preview = page.getByTitle("Report preview");
+  await expect(preview).toBeVisible();
+  await preview.scrollIntoViewIfNeeded();
   await shot("23-report");
 });

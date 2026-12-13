@@ -4,19 +4,18 @@
  * the graph, from the node's menu.
  */
 import { useEffect, useRef, useState } from "react";
-import type {
-  UpdateWBSDependencyInput,
-  WBSDependency,
-  WBSDependencyType,
-  WBSNode,
-  WBSLagUnit,
-  WBSProject,
+import {
+  type UpdateWBSDependencyInput,
+  type WBSDependency,
+  type WBSDependencyType,
+  type WBSNode,
+  type WBSLagUnit,
+  type WBSProject,
+  wbsCodeText,
 } from "@planning/shared";
 import { Field } from "../../components/ui";
 import { ProductLinksSection } from "../products/ProductLinksSection";
-import { childrenOf } from "./wbsGraph";
 
-const CODE_PATTERN = /^[A-Za-z0-9._-]+$/;
 const TYPES: { value: WBSDependencyType; text: string }[] = [
   { value: "FS", text: "FS: finish to start" },
   { value: "SS", text: "SS: start to start" },
@@ -72,7 +71,7 @@ export function WBSElementForm({
   /** Dependencies of the element's WBS (the form shows the element's own). */
   dependencies: WBSDependency[];
   busy: boolean;
-  onSave(input: { title: string; code: string; description: string }): void;
+  onSave(input: { title: string; description: string }): void;
   onClose(): void;
   /** Show another element (the other end of a dependency). */
   onSelectElement(id: string): void;
@@ -96,22 +95,12 @@ export function WBSElementForm({
     onFocused?.();
   }, [focusTitle, busy, onFocused]);
   const [title, setTitle] = useState(element.title);
-  const [code, setCode] = useState(element.code);
   const [description, setDescription] = useState(element.description ?? "");
 
-  const codeTaken = childrenOf(elements, element.parentId ?? null).some(
-    (e) => e.id !== element.id && e.code === code.trim(),
-  );
-  const codeError = !CODE_PATTERN.test(code.trim())
-    ? "Use letters, digits, dots, dashes and underscores."
-    : codeTaken
-      ? "Another element at this level has this code."
-      : null;
-  const changed =
-    title !== element.title || code !== element.code || description !== (element.description ?? "");
-  const canSave = changed && title.trim() !== "" && !codeError && !busy;
+  const changed = title !== element.title || description !== (element.description ?? "");
+  const canSave = changed && title.trim() !== "" && !busy;
   const save = () => {
-    if (canSave) onSave({ title: title.trim(), code: code.trim(), description });
+    if (canSave) onSave({ title: title.trim(), description });
   };
 
   const incoming = dependencies.filter((d) => d.toElementId === element.id);
@@ -140,7 +129,7 @@ export function WBSElementForm({
     <aside className="pp-wbs-form" aria-label="WBS element">
       <header>
         <h3>
-          <span className="pp-wbs-form-code">{element.calculatedWBSCode}</span> {element.title}
+          <span className="pp-wbs-form-code">{wbsCodeText(element)}</span> {element.title}
         </h3>
         <button type="button" className="pp-icon-button" aria-label="Close" onClick={onClose}>
           ×
@@ -167,8 +156,8 @@ export function WBSElementForm({
       )}
       <p className="pp-hint">
         {element.isWorkPackage
-          ? "Work package: in every WBS and activity network of the project. Title and description are shared; the code is this WBS's."
-          : "Summary element: in this WBS only."}
+          ? `Work package: in every WBS and activity network of the project. Title and description are shared; the code follows from its place in ${element.masterWBSCode ? "this WBS, with its code in the master WBS in brackets" : "the WBS"}.`
+          : "Summary element: in this WBS only. Its code follows from its place."}
       </p>
       <form
         onSubmit={(e) => {
@@ -186,10 +175,6 @@ export function WBSElementForm({
               onChange={(e) => setTitle(e.target.value)}
             />
           </Field>
-          <Field label="Code">
-            <input name="wbsElementCode" value={code} onChange={(e) => setCode(e.target.value)} />
-          </Field>
-          {code.trim() !== "" && codeError && <p className="pp-error">{codeError}</p>}
           <Field label="Description">
             <textarea
               name="wbsElementDescription"
@@ -207,7 +192,6 @@ export function WBSElementForm({
               disabled={!changed || busy}
               onClick={() => {
                 setTitle(element.title);
-                setCode(element.code);
                 setDescription(element.description ?? "");
               }}
             >
@@ -295,7 +279,12 @@ export function WBSProjectForm({
 }: {
   wbs: WBSProject;
   busy: boolean;
-  onSave(input: { name: string; projectNumber: number; description: string }): void;
+  onSave(input: {
+    name: string;
+    projectNumber: number;
+    description: string;
+    isMaster: boolean;
+  }): void;
   onDelete(): void;
   onAdd(isWorkPackage: boolean): void;
   onClose(): void;
@@ -303,6 +292,7 @@ export function WBSProjectForm({
   const [name, setName] = useState(wbs.name);
   const [projectNumber, setProjectNumber] = useState(String(wbs.projectNumber));
   const [description, setDescription] = useState(wbs.description ?? "");
+  const [isMaster, setIsMaster] = useState(wbs.isMaster);
   const number = Number.parseInt(projectNumber, 10);
   const numberError =
     Number.isInteger(number) && number > 0 && String(number) === projectNumber.trim()
@@ -311,10 +301,11 @@ export function WBSProjectForm({
   const changed =
     name !== wbs.name ||
     projectNumber !== String(wbs.projectNumber) ||
+    isMaster !== wbs.isMaster ||
     description !== (wbs.description ?? "");
   const canSave = changed && name.trim() !== "" && !numberError && !busy;
   const save = () => {
-    if (canSave) onSave({ name: name.trim(), projectNumber: number, description });
+    if (canSave) onSave({ name: name.trim(), projectNumber: number, description, isMaster });
   };
 
   return (
@@ -357,6 +348,22 @@ export function WBSProjectForm({
               onChange={(e) => setDescription(e.target.value)}
             />
           </Field>
+          <label className="pp-check">
+            <input
+              type="checkbox"
+              name="wbsIsMaster"
+              checked={isMaster}
+              // There is always one: it is replaced by choosing another.
+              disabled={wbs.isMaster}
+              onChange={(e) => setIsMaster(e.target.checked)}
+            />
+            Master WBS
+          </label>
+          <p className="pp-hint">
+            {wbs.isMaster
+              ? "Its codes name the work packages throughout the project. To change it, select another WBS as the master."
+              : "The codes of the master WBS name the work packages throughout the project. Selecting this one replaces the current master."}
+          </p>
           <div className="pp-row">
             <button type="submit" className="pp-primary" disabled={!canSave}>
               Save
@@ -368,6 +375,7 @@ export function WBSProjectForm({
                 setName(wbs.name);
                 setProjectNumber(String(wbs.projectNumber));
                 setDescription(wbs.description ?? "");
+                setIsMaster(wbs.isMaster);
               }}
             >
               Reset
@@ -424,7 +432,7 @@ function DependencyRow({
 }
 
 const elementName = (element: WBSNode | undefined) =>
-  element ? `${element.calculatedWBSCode} ${element.title}` : "(deleted element)";
+  element ? `${wbsCodeText(element)} ${element.title}` : "(deleted element)";
 
 /** An element's code and title; selects it. */
 function ElementLink({

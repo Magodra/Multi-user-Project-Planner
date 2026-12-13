@@ -68,7 +68,7 @@ The tabs at the left of the top bar show the open project. **Projects** goes bac
 
 The structure tree starts at the current project. Under each project you see its plans, then (for the current project) its WBSes, activity networks, **Products** and product views, then its timelines, then its subprojects. Click a WBS, an activity network, Products or a product view to open it; an activity network shows which WBS's codes it uses, a product view its filter. Projects, plans, WBSes, activity networks and product views show their description under their name.
 
-**Edit** on a row changes it in a dialog: a plan's name, type and description; a WBS's title and description (its project number is changed in the WBS panel, by clicking the WBS itself); an activity network's name and description, or **Delete activity network**, which keeps the work packages and dependencies; a product view's name, description and filter, or **Delete product view**, which keeps the products. Expand a subproject to see its plans.
+**Edit** on a row changes it in a dialog: a plan's name, type and description; a WBS's title and description (its project number, and whether it is the master WBS, are changed in the WBS panel, by clicking the WBS itself); an activity network's name and description, or **Delete activity network**, which keeps the work packages and dependencies; a product view's name, description and filter, or **Delete product view**, which keeps the products. Expand a subproject to see its plans.
 
 - Click a plan or timeline to open it, also when it belongs to a subproject. A subproject's panels are titled with the subproject's name.
 - **+ Project** at the top creates a subproject of the current project; choose another parent in the dialog to place it elsewhere. The button is shown to the project's administrators.
@@ -90,12 +90,16 @@ Arrange the widgets as you like: drag a widget by its title onto another to take
 
 ## Work breakdown structure (WBS)
 
-Open a WBS from **WBS** in the top bar, or create one with **+ New WBS…**. The WBS panel draws the structure from the top down: the WBS itself on top, then its elements, each with its full code in the upper left corner.
+Open a WBS from **WBS** in the top bar, or create one with **+ New WBS…**. The WBS panel draws the structure from the top down: the WBS itself on top, then its elements, each with its code in the upper left corner.
 
 A project can have several WBSes, each arranging the same work in its own way: one by organisation, another by product, and so on. There are two kinds of element:
 
-- **Work packages** are the units of work. They are shared: every work package of the project is in **every WBS** and in every activity network. A work package added in one WBS appears standalone at the top level of the others, ready to be placed there. Its title and description are the same everywhere; its place and code are set per WBS.
+- **Work packages** are the units of work. They are shared: every work package of the project is in **every WBS** and in every activity network. A work package added in one WBS appears standalone at the top level of the others, ready to be placed there. Its title and description are the same everywhere; its place, and so its code, differs per WBS.
 - **Summary elements** (shaded) group elements. They belong to one WBS only, and only they have sub-elements.
+
+**Codes** (such as `2.3.1`) follow from the hierarchy: each number is an element's place among its siblings, from the top down. They cannot be edited. When elements are added, moved or deleted, the codes of the elements after and below them change as well.
+
+One WBS of the project is the **master WBS**: to begin with, the first one created. Its codes name the work packages everywhere outside a WBS, such as in the task dialog, in products and in an activity network of every WBS. In the other WBSes a work package shows its own code there, followed by its master code in brackets: `2.1 (1.3)`. To choose another master, click that WBS itself (the top box), check **Master WBS** and save; the former master is cleared. If the master is deleted, the first created of the others takes over.
 
 - **⋯** on an element (shown when you point at it), or a right-click, opens its menu. All changes to the structure are made here:
   - **Add work package**, **Add summary element** (as sub-elements; summary elements only), **Add sibling**
@@ -105,11 +109,11 @@ A project can have several WBSes, each arranging the same work in its own way: o
 
   On the WBS itself the menu offers **Add work package** and **Add summary element**.
 
-- **Drag an element onto another** to build the hierarchy: hold it over the target until the target gets a dashed green outline, then let go. On a summary element it becomes its last sub-element; on the WBS itself it moves to the top level; on a work package it goes right after it, under the same parent. Sub-elements move along. An element dropped where its code is taken gets the next free one. Each WBS is arranged on its own: dragging in one WBS does not change the others.
-- A new element gets the next free code and is selected at once: its title is ready to type over in the form; press Enter to save it. **+ Work package** and **+ Summary** above the graph add one at the top level.
-- **Click an element** to edit it in the form beside the graph (below it in a narrow panel): title, code and description, then **Save**. The full code (such as `2.3.1`) is built from the codes above it and follows when a code changes. Codes must be unique among elements with the same parent.
+- **Drag an element onto another** to build the hierarchy: hold it over the target until the target gets a dashed green outline, then let go. On a summary element it becomes its last sub-element; on the WBS itself it moves to the top level; on a work package it goes right after it, under the same parent. Sub-elements move along. The codes follow. Each WBS is arranged on its own: dragging in one WBS does not change the others.
+- A new element comes last (**Add sibling**: right after the element) and is selected at once: its title is ready to type over in the form; press Enter to save it. **+ Work package** and **+ Summary** above the graph add one at the top level.
+- **Click an element** to edit it in the form beside the graph (below it in a narrow panel): title and description, then **Save**.
 - **Link a task** to a work package by dragging it from a plan's Task List onto the work package in the graph.
-- **Click the WBS itself** (the top box) to edit its title, number and description in the same form, then **Save**. There you also find **+ Work package** and **+ Summary** (top level) and **Delete WBS…**, which deletes the WBS with its summary elements; the work packages stay in the other WBSes.
+- **Click the WBS itself** (the top box) to edit its title, number and description, and to make it the master WBS, in the same form, then **Save**. There you also find **+ Work package** and **+ Summary** (top level) and **Delete WBS…**, which deletes the WBS with its summary elements; the work packages stay in the other WBSes.
 - A summary element's form has **+ Work package** and **+ Summary** too: they add a sub-element to it.
 - **Input products** and **Output products** in an element's form list the products it uses and produces (see [Products](#products)). Pick a product and, optionally, one of its configuration identifiers, then **Add input** or **Add output**; change the configuration in the list, or × to remove it.
 - The arrow buttons at the top of an element's form move it: **↑** / **↓** one place among its siblings, **←** one level up (right after its parent), **→** under the summary element above it. A button is greyed out where the move is not possible.
@@ -127,7 +131,7 @@ A dependency says that one element (the successor) follows another (the predeces
 
 ### Activity networks
 
-An **activity network** (top bar: **Activity networks**) shows the project's work packages and the dependencies between them, with the codes of one WBS (or, for a network of every WBS, those of the first). Summary elements that take part in a dependency are shown too. The network uses the WBS's dependencies, so a dependency added in the WBS appears in its networks and the other way round.
+An **activity network** (top bar: **Activity networks**) shows the project's work packages and the dependencies between them, with the codes of one WBS (for a network of every WBS, those of the master WBS). Summary elements that take part in a dependency are shown too. The network uses the WBS's dependencies, so a dependency added in the WBS appears in its networks and the other way round.
 
 - **Link**, and **Link to…** in a node's menu, add dependencies as in the WBS; click a dependency to change or delete it.
 - **Click an element** to edit it, and its dependencies, in the same form as in the WBS.
@@ -147,7 +151,7 @@ Everyone in the project sees its products. Anyone who edits the project's plans 
   - **Configuration**: the identifier with its description.
   - **Created**: the end date of the task that produces it (the last day of the task; a milestone's date).
   - **⚠ n tasks** when several tasks produce the same configuration identifier: usually a mistake. The creation date then spans the first to the last of their end dates.
-  - **Output of** and **Input to**: the tasks (plan, task ID and name) and WBS elements (code and title) producing and using it. Click one to open its plan or WBS; hover it for the task's end date or the element's code in each WBS.
+  - **Output of** and **Input to**: the tasks (plan, task ID and name) and WBS elements (title, and code in the master WBS, or for a summary element in its own) producing and using it. Click one to open its plan or WBS; hover it for the task's end date or the element's code in each WBS.
 
   Links without a configuration identifier are listed on a last line, **No configuration**. **Configurations** in the toolbar hides these lines, to see only the products, and shows them again.
 
@@ -276,7 +280,7 @@ If a recipient rejects an external task that is already in Current, the task sta
 
 A timeline is a picture of selected tasks over time, for example for a roadmap or a status report. It shows the tasks themselves, not copies, so it always reflects the plans.
 
-- **Create one** with **Timelines → + New timeline**. Set its name, start, end and scale.
+- **Create one** with **Timelines → + New timeline**. Set its name, start, end and scale. The timeline ends when the end date begins. A typed date is saved when you press Enter or leave the field. If the span is too long for the scale (more than 1,000 hours or days), the next coarser scale is drawn.
 - **Add tasks** by dragging them from a plan's **Task List** onto a row. A timeline can show tasks from any project you can read.
 - **Rows** have an editable name and can be moved up and down.
 - **Areas:** each row has three. Callouts above the timeline, bars on the timeline, and callouts below.
@@ -292,14 +296,66 @@ The calendar shows tasks as events and milestones as markers, by day, week, mont
 
 ## Reports
 
-Choose **+ Report** in the Reports panel to save a report definition. It sets:
+A report is built from elements: pieces of the project in the order you choose. Choose **+ Report** in the Reports panel, give the report a name, and it opens in edit mode.
 
-- the plans to include;
-- the time span;
-- the granularity;
-- a name filter.
+### Building a report
 
-Run a saved report at any time as **HTML**, **PDF** or **CSV**. The same definition and the same data always give the same result.
+The available elements are on the left. Drag one into the report, or click it to add it last:
+
+- **Text and pictures**: your own headings, texts and pictures.
+- **Pages**: an index, page breaks, headers and footers (see [Pages of the PDF](#pages-of-the-pdf)).
+- **Project content**: you choose in the element's settings which one it shows. If the project has only one, it is already chosen.
+  - **Plan**: a plan as its Gantt panel shows it: the task columns with predecessors, bars, dependencies (red when the successor is too early), proposed dates, compared baselines and the today line. The chart is fitted to the width of the page. Status badges are not shown.
+  - **WBS**: a work breakdown structure as a graph, arranged like its panel: the top level in a row and the elements below in columns. When the top level is wider than the page, it continues in another row. Its settings have a caption, shown below the graph, and **Dependencies between the elements**, which is off to begin with.
+  - **Timeline**: a timeline with its bars and callouts.
+  - **Activity network**: the work packages from left to right in the order of their dependencies. Those without dependencies are listed below. The arrangement is made for the report and does not follow the places in the panel. Long networks are scaled down to the page, so use a large page in landscape.
+- **Lists**: a **Task list** (the tasks of all plans, or of one), a **WBS list** (the elements of a WBS with codes and descriptions), a **Product list** (all products), each saved product view, and a **Member list** (the project's members with their roles, email and phone).
+- **Project metrics**: the widgets of the Project panel (Project statistics, WBS size, Task size, Product size).
+
+Drag an element by its title to move it, or use the up and down arrow keys on it. **×** removes it. **Settings** on an element changes:
+
+- its heading;
+- for plans, WBSes, timelines and activity networks, which one is shown;
+- for plans and task lists, the period and the baselines to compare with. A task list can also be limited to one plan, some kinds of tasks, or names containing a text;
+- for product lists, whether each configuration identifier has its own line;
+- for graphs, the period;
+- for a **Heading**, its text and level (1 is a chapter). The headings of other elements are on level 2;
+- for a **Text**, the text. Line breaks are kept;
+- for a **Picture**, the image file, its width, its position and a caption shown below it. Large images are scaled down when you choose them.
+
+Changes are saved at once. **Edit** in the list of reports opens a report again. When a plan, WBS, timeline, activity network or product view is deleted, it also disappears from the reports.
+
+### Pages of the PDF
+
+These elements set up the pages of the PDF. The preview is one long page and marks where they count: each header where it starts, and its footer after the last page it counts for, so normally at the end of the report.
+
+- **Page break** starts a new page. Its page size (A3, A4, A5, Letter or Legal) and orientation count until another page break, or a header and footer, changes them. Pages are A4 landscape to begin with. If the first page break has no content before it, it does not add a page but sets up the first one. To leave the first page with only the report's name, add two page breaks at the start.
+- **Index** lists the report's headings with their page numbers. Click a line to go to the heading.
+- **Header and footer** has a left, center and right area at the top and bottom of the page. It counts from the page break before it (or from the first page) until a page break followed by another header and footer. Its page size and orientation start on the same page. So for a front page without a header, add a page break after the front page and put the header and footer after it. Reports without this element have their name and the page number in the footer.
+- **No front page** is for reports whose front page is made elsewhere: page numbers start at 2, and the number of pages includes the front page.
+
+In headers and footers you can write variables:
+
+| Variable    | Shows                                                                                  |
+| ----------- | -------------------------------------------------------------------------------------- |
+| `$page`     | The page number                                                                        |
+| `$pages`    | The number of pages                                                                    |
+| `$date`     | The date the report was made                                                           |
+| `$report`   | The report's name                                                                      |
+| `$project`  | The project's name                                                                     |
+| `$baseline` | The baselines that the report's plans and task lists are compared with                 |
+| `$user`     | Who made the report                                                                    |
+| `$span`     | Nothing: it joins the area with the next one, for a text that is too long for one area |
+
+For example, `Page $page of $pages`. All except `$page`, `$pages` and `$span` also work in the headings, texts and captions you write.
+
+### Preview and export
+
+- **Preview** shows the report below; in edit mode it follows your changes.
+- **PDF** exports the whole report.
+- **CSV** is for lists. A report whose only content is one list can be exported as CSV as a whole; an index, page breaks, headers and footers do not matter. In other reports, each list has its own **CSV** button in edit mode.
+
+A report always shows the current data. The same report and the same data give the same result; only the graphs, which end today, the today line in plans, and the variables `$date` and `$user` can differ.
 
 ## Roles
 

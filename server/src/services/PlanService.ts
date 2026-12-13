@@ -28,6 +28,7 @@ import type { EventBus } from "./events.js";
 import { findTrackBaseline, getDefinition } from "./lookups.js";
 import { childCount } from "./workflow.js";
 import { removeProductLinks } from "./ProductService.js";
+import { removeFromReports } from "./reports/ReportService.js";
 import { type ServiceContext, mustGet, newMeta, touch } from "./support.js";
 
 export class PlanService {
@@ -234,13 +235,7 @@ export class PlanService {
         if (entries.length !== t.entries.length)
           await tx.save("timeline", touch(t, ctx, { entries }));
       }
-      for (const r of await tx.query("reportDefinition", { projectId })) {
-        if (r.planIds.includes(planId))
-          await tx.save(
-            "reportDefinition",
-            touch(r, ctx, { planIds: r.planIds.filter((id) => id !== planId) }),
-          );
-      }
+      await removeFromReports(tx, ctx.user.id, projectId, { planId });
       await tx.delete("plan", planId, version);
       await this.audit.record(tx, ctx, {
         projectId,

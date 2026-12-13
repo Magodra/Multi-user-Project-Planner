@@ -18,6 +18,7 @@ import {
 } from "@dnd-kit/core";
 import {
   METRIC_RANGES,
+  METRIC_TITLES,
   METRIC_WIDGET_KINDS,
   type MetricPoint,
   type MetricRange,
@@ -34,18 +35,11 @@ import { SizeChart } from "./SizeChart";
 import { moveTo } from "./metrics";
 import "./metrics.css";
 
-const RANGE_LABELS: Record<MetricRange, string> = {
+export const RANGE_LABELS: Record<MetricRange, string> = {
   month: "Last 30 days",
   quarter: "Last 3 months",
   year: "Last year",
   all: "All time",
-};
-
-const TITLES: Record<MetricWidgetKind, string> = {
-  statistics: "Project statistics",
-  wbsSize: "WBS size",
-  taskSize: "Task size",
-  productSize: "Product size",
 };
 
 /** The widgets with a graph: what they count. */
@@ -95,7 +89,7 @@ export function MetricsArea() {
                 type="button"
                 onClick={() => setMetricWidgets([...widgets, { kind, wide: false, range: "all" }])}
               >
-                {TITLES[kind]}
+                {METRIC_TITLES[kind]}
               </button>
             ))}
           </TopMenu>
@@ -182,7 +176,7 @@ function Widget({
   children: ReactNode;
 }) {
   const { kind, wide, range } = widget;
-  const title = TITLES[kind];
+  const title = METRIC_TITLES[kind];
   const drag = useDraggable({ id: kind, data: { index } });
   const drop = useDroppable({ id: kind });
   const from = drop.active?.data.current?.index as number | undefined;

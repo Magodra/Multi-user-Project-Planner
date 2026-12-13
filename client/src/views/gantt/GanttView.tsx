@@ -10,6 +10,7 @@ import {
   type Task,
   formatForDisplay,
   fromDisplayDate,
+  predecessorText,
   toDisplayDate,
   varianceInDays,
 } from "@planning/shared";
@@ -31,7 +32,6 @@ import { ItemDialog } from "./ItemDialog";
 import { describeDependencyIssue, lagText } from "./dependencyText";
 import { planRows, referenceName, siblingsOf, taskRecipients } from "./planRows";
 import { ReferenceDialog } from "./ReferenceDialog";
-import { predecessorText } from "./predecessors";
 import {
   SCALE_UNITS,
   type ScaleUnit,

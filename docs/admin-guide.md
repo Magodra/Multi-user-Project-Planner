@@ -537,4 +537,4 @@ An SSH command runs without the interactive part of `~/.bashrc`, where nvm and s
 - **One process:** sessions and live updates are kept in the server's memory. Run a single server process; a restart signs everyone out.
 - **No rate limiting** on password sign-in yet: protect the server with your reverse proxy or network rules if it is reachable from the internet.
 - **UTC calendars:** working calendars are evaluated in UTC; per-project time zones are not supported yet.
-- **Text-only PDFs:** PDF reports are text only.
+- **Characters in PDFs:** PDF reports use the built-in PDF fonts, which cover Western European letters. Other characters are shown without their accent, or as "?".

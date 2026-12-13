@@ -1,78 +1,160 @@
 /**
- * Reports (CLAUDE.md §8). A ReportDefinition is turned into a ReportModel
- * from a data snapshot, then rendered. Same definition + same data = same
- * output: nothing depends on the current time or on storage ordering.
+ * Reports (CLAUDE.md §8). A ReportDefinition's elements are turned into a
+ * ReportDocument, then rendered. Same definition + same data = same output:
+ * nothing depends on storage ordering. Only the metric graphs (they end
+ * today), the today line in plans and the variables $date and $user depend on
+ * when and by whom it is run.
  */
 import {
+  type ActivityNetwork,
+  type Baseline,
   type BaselineItem,
+  type CreateReportInput,
+  type HeaderFooterElement,
   type ItemKind,
+  METRIC_TITLES,
+  type MetricElement,
+  PRODUCT_TYPE_LABELS,
+  type NoFrontPageElement,
+  type PageBreakElement,
+  type PageOrientation,
+  type PageSize,
+  type MemberListElement,
+  type Plan,
+  type PlanElement,
+  type ProductListElement,
   type ReportDefinition,
-  type ReportDefinitionInput,
+  type ReportElement,
   type ReportResult,
   type RunReportInput,
+  type TaskListElement,
+  type UpdateReportInput,
+  addCalendarUnits,
   compareIso,
+  createdText,
+  csvElementOf,
+  dependencyLabel,
+  fillVariables,
   formatDateKey,
   getItemKinds,
+  isListElement,
+  masterFirst,
+  nowIso,
+  predecessorText,
+  productMatches,
+  reportElementTitle,
+  targetText,
   varianceInDays,
+  wbsCodeText,
 } from "@planning/shared";
 import { ConflictError, ValidationError } from "../../domain/errors.js";
+import { taskFinish } from "../../domain/products.js";
+import {
+  type ReportSource,
+  normalizeReport,
+  showsSource,
+  showsTasksOf,
+} from "../../domain/reports.js";
+import { normalizeTimelineEntries } from "../../domain/timelines.js";
 import type { StorageAdapter } from "../../storage/StorageAdapter.js";
 import type { AccessService } from "../AccessService.js";
+import type { ActivityNetworkService } from "../activityNetworkService.js";
 import type { AuditService } from "../AuditService.js";
 import type { BaselineService } from "../BaselineService.js";
+import type { EventBus } from "../events.js";
+import type { MetricsService } from "../MetricsService.js";
+import type { PlanService } from "../PlanService.js";
+import type { ProductService } from "../ProductService.js";
+import type { ProjectService } from "../ProjectService.js";
+import type { UserService } from "../UserService.js";
 import { type ServiceContext, mustGet, newMeta, touch } from "../support.js";
-import { PDF_COLUMNS, renderTextPdf } from "./pdf.js";
+import type { WBSService } from "../wbsService.js";
+import {
+  type Block,
+  type PageAreas,
+  type Part,
+  type ReportDocument,
+  type Section,
+  type TableCell,
+  type TableColumn,
+  figureWidth,
+  pageFormat,
+  readJpeg,
+} from "./document.js";
+import { type TimelineFigureItem, ganttDrawing, sizeDrawing, timelineDrawing } from "./figures.js";
+import { renderHtml } from "./html.js";
+import { type NetworkNode, networkDrawing } from "./network.js";
+import { renderPdf } from "./pdf.js";
+import { wbsDrawing } from "./wbsFigure.js";
 
-export interface ReportRow {
-  itemId: string;
+/** A task as reports show it, with its values in the compared baselines. */
+interface TaskRow {
+  plan: string;
+  number: string;
   name: string;
   depth: number;
   kind: ItemKind;
-  isReference: boolean;
-  start: string;
-  end: string;
-  duration: number;
-  granularity: string;
-  /** End date and end variance per compared baseline. */
-  compared: { baseline: string; end: string | null; varianceDays: number | null }[];
+  item: BaselineItem;
+  compared: (BaselineItem | null)[];
 }
 
-export interface ReportSection {
-  title: string;
-  source: string;
-  columns: string[];
-  rows: ReportRow[];
+/** Elements with content of their own; the others set up pages. */
+type ContentElement = Exclude<
+  ReportElement,
+  PageBreakElement | HeaderFooterElement | NoFrontPageElement
+>;
+
+/** A section without its level. */
+type Content = Omit<Section, "level">;
+
+/** One run of a report. */
+interface RunContext {
+  ctx: ServiceContext;
+  projectId: string;
+  asOf: Baseline | null;
+  now: string;
+  variables: Record<string, string>;
 }
 
-export interface TimelineSection {
-  title: string;
-  rows: { row: string; items: { name: string; start: string; end: string }[] }[];
-}
+/** On every page of a report without a header and footer element. */
+const DEFAULT_AREAS: PageAreas = {
+  header: { left: "", center: "", right: "" },
+  footer: { left: "$report $span", center: "", right: "Page $page of $pages" },
+};
 
-export interface ReportModel {
-  title: string;
-  range: { start: string | null; end: string | null };
-  plans: ReportSection[];
-  timelines: TimelineSection[];
-}
+const KIND_LABELS: Record<ItemKind, string> = {
+  task: "Task",
+  milestone: "Milestone",
+  activity: "Activity",
+};
 
 export class ReportService {
   constructor(
     private readonly storage: StorageAdapter,
     private readonly access: AccessService,
     private readonly audit: AuditService,
-    private readonly baselines: BaselineService,
+    private readonly events: EventBus,
+    private readonly sources: {
+      plans: PlanService;
+      baselines: BaselineService;
+      wbs: WBSService;
+      products: ProductService;
+      metrics: MetricsService;
+      activityNetwork: ActivityNetworkService;
+      projects: ProjectService;
+      users: UserService;
+    },
   ) {}
 
   async list(ctx: ServiceContext, projectId: string): Promise<ReportDefinition[]> {
     await this.access.require(ctx, projectId, null, "project.read");
-    return (await this.storage.query("reportDefinition", { projectId })).sort((a, b) =>
-      a.name.localeCompare(b.name),
-    );
+    return (await this.storage.query("reportDefinition", { projectId }))
+      .map(normalizeReport)
+      .sort((a, b) => a.name.localeCompare(b.name));
   }
 
   async get(ctx: ServiceContext, id: string): Promise<ReportDefinition> {
-    const def = await mustGet(this.storage, "reportDefinition", id);
+    const def = normalizeReport(await mustGet(this.storage, "reportDefinition", id));
     await this.access.require(ctx, def.projectId, null, "project.read");
     return def;
   }
@@ -80,188 +162,796 @@ export class ReportService {
   async create(
     ctx: ServiceContext,
     projectId: string,
-    input: ReportDefinitionInput,
+    input: CreateReportInput,
   ): Promise<ReportDefinition> {
     await this.access.require(ctx, projectId, null, "project.read");
-    const def: ReportDefinition = { ...newMeta(ctx), projectId, ...input };
-    return this.storage.transaction(async (tx) => {
-      const saved = await tx.save("reportDefinition", def);
-      await this.audit.record(tx, ctx, {
-        projectId,
-        entityType: "reportDefinition",
-        entityId: def.id,
-        action: "create",
-      });
-      return saved;
+    const { name, elements } = input;
+    const def: ReportDefinition = { ...newMeta(ctx), projectId, name, elements };
+    const saved = await this.storage.transaction(async (tx) => {
+      const r = await tx.save("reportDefinition", def);
+      await this.record(tx, ctx, def, "create");
+      return r;
     });
+    this.emit(def, "create");
+    return saved;
   }
 
   async update(
     ctx: ServiceContext,
     id: string,
-    input: ReportDefinitionInput & { version: number },
+    input: UpdateReportInput,
   ): Promise<ReportDefinition> {
-    const def = await mustGet(this.storage, "reportDefinition", id);
-    await this.access.require(ctx, def.projectId, null, "project.read");
+    const def = await this.get(ctx, id);
     if (def.version !== input.version)
       throw new ConflictError("Report was changed by someone else");
-    const { version: _v, ...changes } = input;
-    return this.storage.transaction(async (tx) => {
-      const saved = await tx.save("reportDefinition", touch(def, ctx, changes));
-      await this.audit.record(tx, ctx, {
-        projectId: def.projectId,
-        entityType: "reportDefinition",
-        entityId: id,
-        action: "update",
-      });
-      return saved;
+    const { name, elements } = input;
+    const saved = await this.storage.transaction(async (tx) => {
+      const r = await tx.save("reportDefinition", touch(def, ctx, { name, elements }));
+      await this.record(tx, ctx, r, "update");
+      return r;
     });
+    this.emit(def, "update");
+    return saved;
   }
 
   async delete(ctx: ServiceContext, id: string): Promise<void> {
-    const def = await mustGet(this.storage, "reportDefinition", id);
-    await this.access.require(ctx, def.projectId, null, "project.read");
-    await this.storage.delete("reportDefinition", id, def.version);
+    const def = await this.get(ctx, id);
+    await this.storage.transaction(async (tx) => {
+      await tx.delete("reportDefinition", id, def.version);
+      await this.record(tx, ctx, def, "delete");
+    });
+    this.emit(def, "delete");
   }
 
-  async run(ctx: ServiceContext, id: string, input: RunReportInput): Promise<ReportResult> {
+  private record(
+    tx: StorageAdapter,
+    ctx: ServiceContext,
+    def: ReportDefinition,
+    action: string,
+  ): Promise<void> {
+    return this.audit.record(tx, ctx, {
+      projectId: def.projectId,
+      entityType: "reportDefinition",
+      entityId: def.id,
+      action,
+      details: { name: def.name },
+    });
+  }
+
+  private emit(def: ReportDefinition, action: string): void {
+    this.events.emit({
+      projectId: def.projectId,
+      entityType: "reportDefinition",
+      entityId: def.id,
+      action,
+      planIds: [],
+    });
+  }
+
+  /**
+   * Run the report, or one of its elements (`elementId`). CSV is for lists: a
+   * list element, or a report whose only content is a list.
+   */
+  async run(
+    ctx: ServiceContext,
+    id: string,
+    input: RunReportInput,
+    now = nowIso(),
+  ): Promise<ReportResult> {
     const def = await this.get(ctx, id);
-    const model = await this.buildModel(ctx, def, input.asOfBaselineId);
-    const base = def.name.replace(/[^A-Za-z0-9_-]+/g, "_") || "report";
+    const element = input.elementId ? def.elements.find((e) => e.id === input.elementId) : null;
+    if (element === undefined) throw new ValidationError("The report has no such element");
+    const list = element ?? csvElementOf(def);
+    if (input.format === "csv" && !(list && isListElement(list)))
+      throw new ValidationError(
+        "Only lists can be exported as CSV: choose a list in the report, or use PDF",
+      );
+    const doc = await this.buildDocument(
+      ctx,
+      element ? { ...def, elements: [element] } : def,
+      input.asOfBaselineId,
+      now,
+    );
+    const sections = doc.parts.flatMap((p) => p.sections);
+    const name = element ? `${def.name} ${sections[0]?.title ?? ""}`.trim() : def.name;
+    const base = name.replace(/[^A-Za-z0-9_-]+/g, "_") || "report";
     switch (input.format) {
       case "html":
         return {
           contentType: "text/html; charset=utf-8",
           fileName: `${base}.html`,
-          body: renderHtml(model),
+          body: renderHtml(doc),
           encoding: "utf8",
         };
       case "csv":
         return {
           contentType: "text/csv; charset=utf-8",
           fileName: `${base}.csv`,
-          body: renderCsv(model),
+          body: renderCsv(sections.find((s) => s.csv)?.csv ?? []),
           encoding: "utf8",
         };
       case "pdf":
         return {
           contentType: "application/pdf",
           fileName: `${base}.pdf`,
-          body: renderTextPdf(model.title, renderTextLines(model)).toString("base64"),
+          body: renderPdf(doc).toString("base64"),
           encoding: "base64",
         };
     }
   }
 
-  async buildModel(
+  private async buildDocument(
     ctx: ServiceContext,
     def: ReportDefinition,
     asOfBaselineId: string | null,
-  ): Promise<ReportModel> {
-    const plans: ReportSection[] = [];
+    now: string,
+  ): Promise<ReportDocument> {
     const asOf = asOfBaselineId ? await mustGet(this.storage, "baseline", asOfBaselineId) : null;
-    if (asOf && !def.planIds.includes(asOf.planId))
+    if (
+      asOf &&
+      !(asOf.projectId === def.projectId && def.elements.some((e) => showsTasksOf(e, asOf.planId)))
+    )
       throw new ValidationError("Baseline is not from a plan in this report");
-    for (const planId of def.planIds) {
-      const plan = await mustGet(this.storage, "plan", planId);
-      await this.access.require(ctx, plan.projectId, planId, "plan.read");
-      const useBaseline = asOf?.planId === planId ? asOf : null;
-      const items = useBaseline
-        ? useBaseline.items
-        : await this.baselines.liveItems(this.storage, plan.projectId, planId);
-      const compared: { name: string; items: Map<string, BaselineItem> }[] = [];
-      for (const baselineId of def.baselineIds) {
-        const b = await this.storage.get("baseline", baselineId);
-        if (b && b.planId === planId)
-          compared.push({ name: b.name, items: new Map(b.items.map((i) => [i.itemId, i])) });
+    const variables = await this.variables(ctx, def, asOf, now);
+    const rc: RunContext = { ctx, projectId: def.projectId, asOf, now, variables };
+
+    let size: PageSize = "A4";
+    let orientation: PageOrientation = "landscape";
+    const newPart = (areas: PageAreas | null): Part => ({
+      format: pageFormat(size, orientation),
+      areas,
+      setsAreas: false,
+      sections: [],
+    });
+    const ownAreas = def.elements.some((e) => e.kind === "headerFooter");
+    let part = newPart(ownAreas ? null : DEFAULT_AREAS);
+    const parts = [part];
+    const contents = new Map<Part, ContentElement[]>([[part, []]]);
+    let hasPageBreak = false;
+    // The formats first: figures are as wide as the page they are on.
+    for (const e of def.elements) {
+      if (e.kind === "pageBreak" || e.kind === "headerFooter") {
+        size = e.size ?? size;
+        orientation = e.orientation ?? orientation;
       }
-      compared.sort((a, b) => a.name.localeCompare(b.name));
-      const kinds = getItemKinds(
-        items.map((i) => ({ id: i.itemId, duration: i.duration, parentId: i.parentId })),
-      );
-      const rows = orderHierarchically(items)
-        .filter(({ item }) => inRange(item, def.rangeStart, def.rangeEnd))
-        .filter(
-          ({ item }) =>
-            !def.filter.nameContains ||
-            item.name.toLowerCase().includes(def.filter.nameContains.toLowerCase()),
-        )
-        .filter(
-          ({ item }) =>
-            !def.filter.kinds?.length || def.filter.kinds.includes(kinds.get(item.itemId)!),
-        )
-        .map(({ item, depth }) => ({
-          itemId: item.itemId,
-          name: item.name,
-          depth,
-          kind: kinds.get(item.itemId)!,
-          isReference: item.isReference,
-          start: item.start,
-          end: item.end,
-          duration: item.duration,
-          granularity: item.granularity,
-          compared: compared.map((c) => {
-            const b = c.items.get(item.itemId);
-            return {
-              baseline: c.name,
-              end: b?.end ?? null,
-              varianceDays: b ? varianceInDays(item.end, b.end) : null,
-            };
-          }),
-        }));
-      plans.push({
-        title: plan.name,
-        source: useBaseline ? `Baseline: ${useBaseline.name}` : "Live data",
-        columns: compared.map((c) => c.name),
-        rows,
-      });
-    }
-    const timelines: TimelineSection[] = [];
-    for (const timelineId of def.timelineIds) {
-      const t = await this.storage.get("timeline", timelineId);
-      if (!t) continue;
-      const rows = [];
-      for (const row of t.rows) {
-        const items = [];
-        for (const e of t.entries.filter((x) => x.rowId === row.id)) {
-          const item = await this.storage.get("task", e.itemId);
-          if (item && (await this.access.canDo(ctx, item.projectId, item.planId, "plan.read"))) {
-            items.push({ name: item.name, start: item.start, end: item.end });
-          }
+      if (e.kind === "pageBreak") {
+        // With no content before it, the first page break sets up the first page.
+        if (!hasPageBreak && contents.get(part)!.length === 0)
+          part.format = pageFormat(size, orientation);
+        else {
+          parts.push((part = newPart(part.areas)));
+          contents.set(part, []);
         }
-        items.sort((a, b) => compareIso(a.start, b.start) || a.name.localeCompare(b.name));
-        rows.push({ row: row.name, items });
-      }
-      timelines.push({ title: t.name, rows });
+        hasPageBreak = true;
+      } else if (e.kind === "headerFooter") {
+        part.format = pageFormat(size, orientation);
+        part.areas = { header: e.header, footer: e.footer };
+        part.setsAreas = true;
+      } else if (e.kind !== "noFrontPage") contents.get(part)!.push(e);
     }
+    for (const [{ format, sections }, elements] of contents)
+      for (const e of elements) {
+        const { title, ...content } = await this.section(rc, e, figureWidth(format));
+        sections.push({
+          // Variables are for the user's own headings, not for names of plans.
+          title: e.title.trim() ? fillVariables(title, variables) : title,
+          level: e.kind === "heading" ? e.level : 2,
+          ...content,
+        });
+      }
     return {
       title: def.name,
-      range: { start: def.rangeStart, end: def.rangeEnd },
-      plans,
-      timelines,
+      parts,
+      variables,
+      firstPage: def.elements.some((e) => e.kind === "noFrontPage") ? 2 : 1,
+    };
+  }
+
+  /** The values of the variables users can write in headings, text, page headers and footers. */
+  private async variables(
+    ctx: ServiceContext,
+    def: ReportDefinition,
+    asOf: Baseline | null,
+    now: string,
+  ): Promise<Record<string, string>> {
+    const readable = new Set((await this.sources.plans.list(ctx, def.projectId)).map((p) => p.id));
+    const baselines = asOf ? [asOf] : [];
+    if (!asOf)
+      for (const e of def.elements)
+        if (e.kind === "plan" || e.kind === "taskList")
+          for (const id of e.baselineIds) {
+            const b = await this.storage.get("baseline", id);
+            if (b && b.planId === e.planId) baselines.push(b);
+          }
+    const names = baselines.filter((b) => readable.has(b.planId)).map((b) => b.name);
+    return {
+      date: formatDateKey(now),
+      // Also understood as "$data".
+      data: formatDateKey(now),
+      report: def.name,
+      project: (await mustGet(this.storage, "project", def.projectId)).name,
+      baseline: [...new Set(names)].join(", "),
+      user: ctx.user.displayName,
+    };
+  }
+
+  /**
+   * One element's content. Content is limited to the report's own project
+   * (whose read access is checked) and to plans the user can read; what is
+   * gone or not readable is said in the report.
+   */
+  private async section(rc: RunContext, e: ContentElement, width: number): Promise<Content> {
+    const { ctx, projectId, now, variables } = rc;
+    const missing = (text: string): Content => ({
+      title: reportElementTitle(e, null),
+      blocks: [note(text)],
+    });
+    switch (e.kind) {
+      case "heading":
+        return { title: reportElementTitle(e, null), blocks: [] };
+      case "text":
+        return {
+          title: reportElementTitle(e, null),
+          blocks: e.text.trim()
+            ? [{ type: "text", text: fillVariables(e.text.trimEnd(), variables) }]
+            : [],
+        };
+      case "picture": {
+        if (!e.image) return missing("No picture has been chosen.");
+        const image = readJpeg(e.image);
+        if (!image) return missing("This picture cannot be shown.");
+        const title = reportElementTitle(e, null);
+        const caption = captionText(e.caption, variables);
+        const alt = title || caption || "Picture";
+        return {
+          title,
+          blocks: [{ type: "picture", ...image, percent: e.width, align: e.align, alt, caption }],
+        };
+      }
+      case "index":
+        return {
+          title: reportElementTitle(e, null),
+          blocks: [{ type: "index", levels: e.levels }],
+        };
+      case "metric":
+        return {
+          title: reportElementTitle(e, null),
+          blocks: await this.metric(ctx, projectId, e, now, width),
+        };
+      case "plan":
+      case "taskList": {
+        if (e.kind === "plan" && !e.planId) return missing("No plan has been chosen.");
+        const readable = await this.sources.plans.list(ctx, projectId);
+        const plans = e.planId ? readable.filter((p) => p.id === e.planId) : readable;
+        if (e.planId && plans.length === 0)
+          return missing("This plan does not exist, or you do not have access to it.");
+        const title = reportElementTitle(e, e.planId ? plans[0]!.name : null);
+        return { title, ...(await this.tasks(e, title, plans, rc, width)) };
+      }
+      case "wbsList":
+      case "wbsGraph": {
+        if (!e.wbsProjectId) return missing("No WBS has been chosen.");
+        const wbs = await this.storage.get("wbsProject", e.wbsProjectId);
+        if (wbs?.projectId !== projectId) return missing("This WBS does not exist.");
+        const nodes = await this.sources.wbs.getElementTree(wbs.id);
+        const title = reportElementTitle(e, wbs.name);
+        const description = wbs.description ? [note(wbs.description)] : [];
+        if (e.kind === "wbsGraph") {
+          if (nodes.length === 0) return { title, blocks: [...description, note("No elements.")] };
+          const dependencies = e.dependencies
+            ? await this.sources.wbs.listDependencies(wbs.id)
+            : [];
+          const drawing = wbsDrawing(
+            title,
+            { code: String(wbs.projectNumber), title: wbs.name },
+            nodes.map((n) => ({
+              id: n.id,
+              parentId: n.parentId ?? null,
+              code: wbsCodeText(n),
+              title: n.title,
+              summary: !n.isWorkPackage,
+            })),
+            dependencies.map((d) => ({
+              from: d.fromElementId,
+              to: d.toElementId,
+              label: dependencyLabel(d),
+            })),
+            width,
+          );
+          return {
+            title,
+            blocks: [
+              ...description,
+              { type: "figure", drawing, caption: captionText(e.caption, variables) },
+            ],
+          };
+        }
+        const columns = ["Code", "Title", "Type", "Description"];
+        const rows = nodes.map((n): TableCell[] => [
+          cell(wbsCodeText(n)),
+          {
+            text: n.title,
+            // Full codes have one part per level.
+            indent: n.calculatedWBSCode.split(".").length - 1,
+            bold: !n.isWorkPackage,
+          },
+          cell(n.isWorkPackage ? "Work package" : "Summary"),
+          cell(n.description ?? ""),
+        ]);
+        return {
+          title,
+          blocks: [...description, table(columns, rows, "No elements.")],
+          csv: [columns, ...rows.map((r) => r.map((c) => c.text))],
+        };
+      }
+      case "timeline": {
+        if (!e.timelineId) return missing("No timeline has been chosen.");
+        const t = await this.storage.get("timeline", e.timelineId);
+        if (t?.projectId !== projectId) return missing("This timeline does not exist.");
+        const items: TimelineFigureItem[] = [];
+        for (const entry of normalizeTimelineEntries(t.entries)) {
+          // Entries can be tasks of other projects.
+          const task = await this.storage.get("task", entry.itemId);
+          if (!task || !(await this.access.canDo(ctx, task.projectId, task.planId, "plan.read")))
+            continue;
+          items.push({
+            rowId: entry.rowId,
+            placement: entry.placement,
+            line: entry.line,
+            name: task.name,
+            start: task.start,
+            end: task.end,
+            finish: taskFinish(task),
+          });
+        }
+        return {
+          title: reportElementTitle(e, t.name),
+          blocks: [{ type: "figure", drawing: timelineDrawing(t, items, width) }],
+        };
+      }
+      case "activityNetwork": {
+        if (!e.activityNetworkId) return missing("No activity network has been chosen.");
+        const network = await this.sources.activityNetwork.getNetwork(e.activityNetworkId);
+        if (network?.projectId !== projectId)
+          return missing("This activity network does not exist.");
+        const title = reportElementTitle(e, network.name);
+        const blocks = network.description ? [note(network.description)] : [];
+        const drawing = await this.network(title, network, width);
+        return { title, blocks: [...blocks, drawing] };
+      }
+      case "productList":
+        return this.products(ctx, projectId, e, missing);
+      case "memberList":
+        return this.members(ctx, projectId, e);
+    }
+  }
+
+  private async metric(
+    ctx: ServiceContext,
+    projectId: string,
+    e: MetricElement,
+    now: string,
+    width: number,
+  ): Promise<Block[]> {
+    const m = await this.sources.metrics.projectMetrics(ctx, projectId);
+    const graph = (history: typeof m.taskHistory, unit: string): Block[] =>
+      history.length > 0
+        ? [
+            {
+              type: "figure",
+              drawing: sizeDrawing(
+                METRIC_TITLES[e.metric],
+                history,
+                e.range,
+                formatDateKey(now),
+                width,
+              ),
+            },
+          ]
+        : [note(`No ${unit} yet.`)];
+    switch (e.metric) {
+      case "statistics":
+        return [
+          {
+            type: "stats",
+            items: [
+              { label: "Tasks", value: m.tasks },
+              { label: "Work packages", value: m.workPackages },
+              { label: "Products", value: m.products },
+            ],
+          },
+        ];
+      case "wbsSize":
+        return graph(m.workPackageHistory, "work packages");
+      case "taskSize":
+        return graph(m.taskHistory, "tasks");
+      case "productSize":
+        return graph(m.productHistory, "products");
+    }
+  }
+
+  private async tasks(
+    e: PlanElement | TaskListElement,
+    title: string,
+    plans: Plan[],
+    { ctx, asOf, now }: RunContext,
+    width: number,
+  ): Promise<Omit<Content, "title">> {
+    // Baselines belong to one plan, so only a single plan is compared.
+    const baselines: Baseline[] = [];
+    if (e.planId)
+      for (const id of e.baselineIds) {
+        const b = await this.storage.get("baseline", id);
+        if (b?.planId === e.planId) baselines.push(b);
+      }
+    const rows: TaskRow[] = [];
+    for (const plan of plans)
+      rows.push(...(await this.planRows(plan, asOf?.planId === plan.id ? asOf : null, baselines)));
+    const shown = rows.filter(
+      ({ item, kind }) =>
+        inPeriod(item, e.rangeStart, e.rangeEnd) &&
+        (e.kind === "plan" ||
+          ((e.kinds.length === 0 || e.kinds.includes(kind)) &&
+            item.name.toLowerCase().includes(e.nameContains.trim().toLowerCase()))),
+    );
+    const notes = [
+      asOf && plans.some((p) => p.id === asOf.planId) ? `As of baseline ${asOf.name}.` : "",
+      e.rangeStart || e.rangeEnd
+        ? `Period: ${e.rangeStart ? formatDateKey(e.rangeStart) : "…"} – ${e.rangeEnd ? formatDateKey(e.rangeEnd) : "…"}.`
+        : "",
+    ].filter(Boolean);
+    const intro = notes.length > 0 ? [note(notes.join(" "))] : [];
+
+    if (e.kind === "plan") {
+      if (shown.length === 0) return { blocks: [...intro, note("No tasks.")] };
+      const view = await this.sources.plans.getView(ctx, plans[0]!.id);
+      // Requests and dependency problems are about the live plan, not a baseline.
+      const live = asOf?.planId !== e.planId;
+      const violated = new Set(live ? view.dependencyIssues.map((i) => i.dependencyId) : []);
+      const pending = new Set(live ? view.pendingItemIds : []);
+      const own = new Map(view.items.map((t) => [t.id, t]));
+      const used = new Map(view.references.map((r) => [r.itemId, r]));
+      const drawing = ganttDrawing(
+        {
+          label: title,
+          rows: shown.map((r) => {
+            const { itemId, start, end, duration, granularity } = r.item;
+            const reference = used.get(itemId);
+            const rejected = (reference ?? own.get(itemId))?.agreementState === "REJECTED";
+            return {
+              id: itemId,
+              number: r.number,
+              name: r.name,
+              depth: r.depth,
+              kind: reference?.itemKind ?? r.kind,
+              start,
+              end,
+              duration: `${duration} ${granularity}`,
+              predecessors: predecessorText(view, itemId),
+              use: reference
+                ? "reference"
+                : own.get(itemId)?.ownership === "EXTERNAL"
+                  ? "external"
+                  : "internal",
+              state: pending.has(itemId) ? "pending" : live && rejected ? "rejected" : null,
+              proposals: live
+                ? view.proposedChanges
+                    .filter((p) => p.proposed.itemId === itemId)
+                    .map((p) => p.proposed)
+                : [],
+              baselines: r.compared,
+            };
+          }),
+          links: view.dependencies.map((d) => ({
+            from: d.fromItemId,
+            to: d.toItemId,
+            type: d.type,
+            violated: violated.has(d.id),
+          })),
+          baselineNames: baselines.map((b) => b.name),
+          range: { start: e.rangeStart, end: e.rangeEnd },
+          now,
+        },
+        width,
+      );
+      return { blocks: [...intro, { type: "figure", drawing }] };
+    }
+
+    const severalPlans = e.planId === null;
+    const varianceOf = (r: TaskRow, i: number) => {
+      const b = r.compared[i];
+      return b ? varianceInDays(r.item.end, b.end) : null;
+    };
+    return {
+      blocks: [
+        ...intro,
+        table(
+          [
+            ...(severalPlans ? ["Plan"] : []),
+            { title: "ID", align: "right" },
+            "Task",
+            "Kind",
+            "Start",
+            "End",
+            "Duration",
+            ...baselines.flatMap((b): (string | TableColumn)[] => [
+              `${b.name} end`,
+              { title: "Variance", align: "right" },
+            ]),
+          ],
+          shown.map((r) => [
+            ...(severalPlans ? [cell(r.plan)] : []),
+            cell(r.number),
+            { text: r.name, indent: r.depth, bold: r.kind === "activity" },
+            cell(KIND_LABELS[r.kind]),
+            cell(formatDateKey(r.item.start)),
+            cell(formatDateKey(taskFinish(r.item))),
+            cell(`${r.item.duration} ${r.item.granularity}`),
+            ...baselines.flatMap((_, i): TableCell[] => {
+              const b = r.compared[i];
+              const v = varianceOf(r, i);
+              return [
+                cell(b ? formatDateKey(taskFinish(b)) : ""),
+                {
+                  text: v === null ? "" : `${v > 0 ? "+" : ""}${v}d`,
+                  ...(v ? { tone: v > 0 ? "late" : "early" } : {}),
+                },
+              ];
+            }),
+          ]),
+          "No tasks.",
+        ),
+      ],
+      csv: [
+        [
+          "Plan",
+          "ID",
+          "Task",
+          "Level",
+          "Kind",
+          "Start",
+          "End",
+          "Duration",
+          "Unit",
+          ...baselines.flatMap((b) => [`${b.name} end`, `${b.name} variance (days)`]),
+        ],
+        ...shown.map((r) => [
+          r.plan,
+          r.number,
+          r.name,
+          r.depth + 1,
+          KIND_LABELS[r.kind],
+          formatDateKey(r.item.start),
+          formatDateKey(taskFinish(r.item)),
+          r.item.duration,
+          r.item.granularity,
+          ...baselines.flatMap((_, i) => {
+            const b = r.compared[i];
+            return [b ? formatDateKey(taskFinish(b)) : "", varianceOf(r, i) ?? ""];
+          }),
+        ]),
+      ],
+    };
+  }
+
+  /** A plan's tasks in the plan's order, live or as they were in a baseline. */
+  private async planRows(
+    plan: Plan,
+    asOf: Baseline | null,
+    baselines: Baseline[],
+  ): Promise<TaskRow[]> {
+    const items =
+      asOf?.items ??
+      (await this.sources.baselines.liveItems(this.storage, plan.projectId, plan.id));
+    const own = await this.storage.query("task", { projectId: plan.projectId, planId: plan.id });
+    const references = await this.storage.query("planItemReference", { planId: plan.id });
+    const placed = new Map<string, { taskNumber?: number; sortOrder?: number; owner?: string }>(
+      own.map((t) => [t.id, t]),
+    );
+    for (const r of references)
+      placed.set(r.itemId, {
+        taskNumber: r.taskNumber,
+        sortOrder: r.sortOrder,
+        owner: (await this.storage.get("plan", r.ownerPlanId))?.name ?? "another plan",
+      });
+    const kinds = getItemKinds(
+      items.map((i) => ({ id: i.itemId, duration: i.duration, parentId: i.parentId })),
+    );
+    const compared = baselines.map((b) => new Map(b.items.map((i) => [i.itemId, i])));
+    return inHierarchy(items, (id) => placed.get(id)?.sortOrder ?? Infinity).map(
+      ({ item, depth }) => {
+        const place = placed.get(item.itemId);
+        return {
+          plan: plan.name,
+          number: place?.taskNumber ? String(place.taskNumber) : "",
+          name: place?.owner ? `${item.name} (from ${place.owner})` : item.name,
+          depth,
+          kind: kinds.get(item.itemId)!,
+          item,
+          compared: compared.map((c) => c.get(item.itemId) ?? null),
+        };
+      },
+    );
+  }
+
+  /** What the Activity Network panel shows: the work packages, and the summary elements with links. */
+  private async network(label: string, network: ActivityNetwork, width: number): Promise<Block> {
+    const wbsIds = network.wbsProjectId
+      ? [network.wbsProjectId]
+      : masterFirst(await this.sources.wbs.listWBSProjects(network.projectId)).map((w) => w.id);
+    const dependencies = await this.sources.activityNetwork.getNetworkDependencies(network.id);
+    const linked = new Set(dependencies.flatMap((d) => [d.fromElementId, d.toElementId]));
+    // Work packages are in every WBS: each once, with its code in the master.
+    const nodes = new Map<string, NetworkNode>();
+    for (const id of wbsIds)
+      for (const n of await this.sources.wbs.getElementTree(id))
+        if (!nodes.has(n.id) && (n.isWorkPackage || linked.has(n.id)))
+          nodes.set(n.id, {
+            id: n.id,
+            code: wbsCodeText(n),
+            title: n.title,
+            summary: !n.isWorkPackage,
+          });
+    if (nodes.size === 0) return note("No work packages.");
+    const edges = dependencies.map((d) => ({
+      from: d.fromElementId,
+      to: d.toElementId,
+      label: dependencyLabel(d),
+    }));
+    return { type: "figure", drawing: networkDrawing(label, [...nodes.values()], edges, width) };
+  }
+
+  /** A line per role, as in the Members panel. */
+  private async members(
+    ctx: ServiceContext,
+    projectId: string,
+    e: MemberListElement,
+  ): Promise<Content> {
+    const users = new Map((await this.sources.users.list(ctx)).map((u) => [u.id, u]));
+    const plans = new Map(
+      (await this.sources.plans.list(ctx, projectId)).map((p) => [p.id, p.name]),
+    );
+    const columns = ["Name", "Role", "Plan", "Email", "Phone"];
+    const rows = (await this.sources.projects.listMembers(ctx, projectId))
+      .map((m) => {
+        const user = users.get(m.userId);
+        // A plan the reader has no access to is not named.
+        const plan = m.planId === null ? "All plans" : (plans.get(m.planId) ?? "Another plan");
+        const name = user?.displayName ?? "Unknown user";
+        const order = [name, m.userId, m.planId === null ? "0" : "1", plan, m.role];
+        return { order, row: [name, m.role, plan, user?.email ?? "", user?.phone ?? ""] };
+      })
+      .sort((a, b) =>
+        a.order.reduce((found, v, i) => found || v.localeCompare(b.order[i]!, "en"), 0),
+      )
+      .map((m) => m.row);
+    return {
+      title: reportElementTitle(e, null),
+      blocks: [
+        table(
+          columns,
+          rows.map((r) => r.map(cell)),
+          "No members.",
+        ),
+      ],
+      csv: [columns, ...rows],
+    };
+  }
+
+  private async products(
+    ctx: ServiceContext,
+    projectId: string,
+    e: ProductListElement,
+    missing: (text: string) => Content,
+  ): Promise<Content> {
+    const view = e.viewId ? await this.storage.get("productView", e.viewId) : null;
+    if (e.viewId && view?.projectId !== projectId)
+      return missing("This product view does not exist.");
+    const overview = (await this.sources.products.overview(ctx, projectId)).filter(
+      (o) => !view || productMatches(o.product, view.filter),
+    );
+    const columns = e.configurations
+      ? ["Product", "Type", "Source", "Configuration", "Created", "Output of", "Input to"]
+      : ["Product", "Type", "Source", "Description"];
+    const rows = overview.flatMap(({ product: p, configurations }): string[][] => {
+      const product = [p.title, PRODUCT_TYPE_LABELS[p.productType], p.source];
+      if (!e.configurations) return [[...product, p.description]];
+      // A product without configurations has a line too.
+      return configurations.length > 0
+        ? configurations.map((c) => [
+            ...product,
+            c.configuration?.identifier ?? "",
+            createdText(c),
+            c.outputs.map((u) => targetText(u.target)).join("; "),
+            c.inputs.map((u) => targetText(u.target)).join("; "),
+          ])
+        : [[...product, "", "", "", ""]];
+    });
+    return {
+      title: reportElementTitle(e, view?.name ?? null),
+      blocks: [
+        ...(view?.description ? [note(view.description)] : []),
+        table(
+          columns,
+          rows.map((r) => r.map(cell)),
+          "No products.",
+        ),
+      ],
+      csv: [columns, ...rows],
     };
   }
 }
 
-function inRange(item: BaselineItem, start: string | null, end: string | null): boolean {
-  if (start && compareIso(item.end, start) < 0) return false;
-  if (end && compareIso(item.start, end) > 0) return false;
+/**
+ * Remove what is being deleted (a plan, WBS, timeline, activity network or product view) from
+ * the project's reports, inside the transaction of the delete.
+ */
+export async function removeFromReports(
+  tx: StorageAdapter,
+  actorId: string,
+  projectId: string,
+  source: ReportSource,
+): Promise<void> {
+  for (const stored of await tx.query("reportDefinition", { projectId })) {
+    const def = normalizeReport(stored);
+    const elements = def.elements.filter((e) => !showsSource(e, source));
+    if (elements.length < def.elements.length)
+      await tx.save("reportDefinition", {
+        ...def,
+        elements,
+        updatedAt: nowIso(),
+        updatedBy: actorId,
+      });
+  }
+}
+
+/** A caption with its variables filled in, on one line. */
+const captionText = (text: string, variables: Record<string, string>): string =>
+  fillVariables(text, variables).replace(/\s+/g, " ").trim();
+
+const note = (text: string): Block => ({ type: "note", text });
+const cell = (text: string): TableCell => ({ text });
+
+/** A table, or a note when it has no rows. */
+function table(columns: (string | TableColumn)[], rows: TableCell[][], empty: string): Block {
+  return rows.length === 0
+    ? note(empty)
+    : {
+        type: "table",
+        columns: columns.map((c) => (typeof c === "string" ? { title: c } : c)),
+        rows,
+      };
+}
+
+/** Does the item overlap the days from `start` to `end` (inclusive)? */
+function inPeriod(item: BaselineItem, start: string | null, end: string | null): boolean {
+  if (start && compareIso(taskFinish(item), start) < 0) return false;
+  if (end && compareIso(item.start, addCalendarUnits(end, 1, "days")) >= 0) return false;
   return true;
 }
 
-/** Depth-first order: parents before children, siblings by start then name then id. */
-function orderHierarchically(items: BaselineItem[]): { item: BaselineItem; depth: number }[] {
+/** Depth-first: parents before children, siblings in the plan's order, then by date and name. */
+function inHierarchy(
+  items: BaselineItem[],
+  orderOf: (itemId: string) => number,
+): { item: BaselineItem; depth: number }[] {
   const ids = new Set(items.map((i) => i.itemId));
   const children = new Map<string | null, BaselineItem[]>();
   for (const i of items) {
     const parent = i.parentId && ids.has(i.parentId) ? i.parentId : null;
     children.set(parent, [...(children.get(parent) ?? []), i]);
   }
-  const cmp = (a: BaselineItem, b: BaselineItem) =>
-    compareIso(a.start, b.start) || a.name.localeCompare(b.name) || (a.itemId < b.itemId ? -1 : 1);
+  const compare = (a: BaselineItem, b: BaselineItem) => {
+    const [oa, ob] = [orderOf(a.itemId), orderOf(b.itemId)];
+    return oa !== ob
+      ? oa - ob
+      : compareIso(a.start, b.start) ||
+          a.name.localeCompare(b.name) ||
+          (a.itemId < b.itemId ? -1 : 1);
+  };
   const out: { item: BaselineItem; depth: number }[] = [];
   const visit = (parent: string | null, depth: number) => {
-    for (const c of (children.get(parent) ?? []).sort(cmp)) {
+    for (const c of (children.get(parent) ?? []).sort(compare)) {
       out.push({ item: c, depth });
       visit(c.itemId, depth + 1);
     }
@@ -270,148 +960,11 @@ function orderHierarchically(items: BaselineItem[]): { item: BaselineItem; depth
   return out;
 }
 
-function escapeHtml(s: string): string {
-  return s.replace(
-    /[&<>"']/g,
-    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!,
-  );
-}
-
-function variance(v: number | null): string {
-  if (v === null) return "";
-  return v > 0 ? `+${v}d` : `${v}d`;
-}
-
-export function renderHtml(model: ReportModel): string {
-  const range =
-    model.range.start || model.range.end
-      ? `<p>Range: ${model.range.start ? formatDateKey(model.range.start) : "…"} – ${model.range.end ? formatDateKey(model.range.end) : "…"}</p>`
-      : "";
-  const plans = model.plans
-    .map((p) => {
-      const head = [
-        "Task",
-        "Kind",
-        "Start",
-        "End",
-        "Duration",
-        ...p.columns.flatMap((c) => [`${c} end`, "Variance"]),
-      ];
-      const rows = p.rows
-        .map((r) => {
-          const cells = [
-            `<td style="padding-left:${0.5 + r.depth * 1.25}em">${escapeHtml(r.name)}${r.isReference ? " ↗" : ""}</td>`,
-            `<td>${r.kind}</td>`,
-            `<td>${formatDateKey(r.start)}</td>`,
-            `<td>${formatDateKey(r.end)}</td>`,
-            `<td>${r.duration} ${r.granularity}</td>`,
-            ...r.compared.flatMap((c) => [
-              `<td>${c.end ? formatDateKey(c.end) : ""}</td>`,
-              `<td class="${c.varianceDays && c.varianceDays > 0 ? "late" : c.varianceDays && c.varianceDays < 0 ? "early" : ""}">${variance(c.varianceDays)}</td>`,
-            ]),
-          ];
-          return `<tr>${cells.join("")}</tr>`;
-        })
-        .join("\n");
-      return `<section><h2>${escapeHtml(p.title)}</h2><p class="src">${escapeHtml(p.source)}</p><table><thead><tr>${head.map((h) => `<th>${escapeHtml(h)}</th>`).join("")}</tr></thead><tbody>\n${rows}\n</tbody></table></section>`;
-    })
-    .join("\n");
-  const timelines = model.timelines
-    .map(
-      (t) =>
-        `<section><h2>Timeline: ${escapeHtml(t.title)}</h2>${t.rows
-          .map(
-            (r) =>
-              `<h3>${escapeHtml(r.row)}</h3><ul>${r.items.map((i) => `<li>${escapeHtml(i.name)} (${formatDateKey(i.start)} – ${formatDateKey(i.end)})</li>`).join("")}</ul>`,
-          )
-          .join("")}</section>`,
-    )
-    .join("\n");
-  return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>${escapeHtml(model.title)}</title>
-<style>
-body{font:14px system-ui,sans-serif;margin:2em;color:#1d2330}
-table{border-collapse:collapse;width:100%;margin-bottom:2em}
-th,td{border:1px solid #d5d9e0;padding:.3em .5em;text-align:left;font-variant-numeric:tabular-nums}
-th{background:#f1f3f6}.late{color:#b42318}.early{color:#067647}.src{color:#5b6475}
-</style></head><body>
-<h1>${escapeHtml(model.title)}</h1>
-${range}
-${plans}
-${timelines}
-</body></html>
-`;
-}
-
-function csvCell(value: string | number): string {
-  const s = String(value);
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-}
-
-export function renderCsv(model: ReportModel): string {
-  const maxCompared = Math.max(0, ...model.plans.map((p) => p.columns.length));
-  const header = [
-    "Plan",
-    "Source",
-    "Task",
-    "Depth",
-    "Kind",
-    "Reference",
-    "Start",
-    "End",
-    "Duration",
-    "Unit",
-  ];
-  for (let i = 1; i <= maxCompared; i++)
-    header.push(`Baseline ${i}`, `Baseline ${i} end`, `Baseline ${i} variance (days)`);
-  const lines = [header.map(csvCell).join(",")];
-  for (const p of model.plans) {
-    for (const r of p.rows) {
-      const cells: (string | number)[] = [
-        p.title,
-        p.source,
-        r.name,
-        r.depth,
-        r.kind,
-        r.isReference ? "yes" : "no",
-        formatDateKey(r.start),
-        formatDateKey(r.end),
-        r.duration,
-        r.granularity,
-      ];
-      for (const c of r.compared)
-        cells.push(c.baseline, c.end ? formatDateKey(c.end) : "", c.varianceDays ?? "");
-      lines.push(cells.map(csvCell).join(","));
-    }
-  }
-  return `${lines.join("\r\n")}\r\n`;
-}
-
-export function renderTextLines(model: ReportModel): string[] {
-  const lines = [model.title, ""];
-  for (const p of model.plans) {
-    lines.push(`${p.title} — ${p.source}`, "-".repeat(Math.min(PDF_COLUMNS, 120)));
-    for (const r of p.rows) {
-      const name = `${"  ".repeat(r.depth)}${r.name}${r.isReference ? " (ext)" : ""}`
-        .slice(0, 44)
-        .padEnd(45);
-      const compared = r.compared
-        .map((c) => `${c.baseline.slice(0, 10)}:${variance(c.varianceDays) || "-"}`)
-        .join(" ");
-      lines.push(
-        `${name}${r.kind.padEnd(10)}${formatDateKey(r.start)}  ${formatDateKey(r.end)}  ${`${r.duration} ${r.granularity}`.padEnd(12)}${compared}`,
-      );
-    }
-    lines.push("");
-  }
-  for (const t of model.timelines) {
-    lines.push(`Timeline: ${t.title}`);
-    for (const r of t.rows) {
-      lines.push(`  ${r.row}`);
-      for (const i of r.items)
-        lines.push(`    ${i.name} (${formatDateKey(i.start)} – ${formatDateKey(i.end)})`);
-    }
-    lines.push("");
-  }
-  return lines;
+/** With a byte order mark, so spreadsheets read it as UTF-8. */
+function renderCsv(rows: (string | number)[][]): string {
+  const csvCell = (value: string | number) => {
+    const s = String(value);
+    return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  return `\uFEFF${rows.map((r) => `${r.map(csvCell).join(",")}\r\n`).join("")}`;
 }

@@ -4,6 +4,7 @@
  */
 import { z } from "zod";
 import { GRANULARITIES, METRIC_RANGES, METRIC_WIDGET_KINDS, ROLES } from "./types.js";
+import { CELL_NAMES, PAGE_SIZES, PICTURE_WIDTHS, type PageSize } from "./report.types.js";
 import { DEFAULT_PRODUCT_SOURCE, PRODUCT_DIRECTIONS, PRODUCT_TYPES } from "./product.types.js";
 
 const id = z.string().min(1);
@@ -324,24 +325,146 @@ export const saveWorkspaceInput = z.object({
   viewState: workspaceViewStateSchema.nullable().optional(),
 });
 
-export const reportDefinitionInput = z.object({
-  name: z.string().min(1),
-  planIds: z.array(id).min(1),
-  timelineIds: z.array(id).default([]),
-  baselineIds: z.array(id).default([]),
+/** Characters of one picture's data URL, and of all in a report (saved in one request). */
+export const MAX_REPORT_PICTURE = 700_000;
+const MAX_REPORT_PICTURES = 4_500_000;
+
+const reportElementBase = { id, title: z.string().default("") };
+const reportPeriod = {
   rangeStart: isoDateTime.nullable().default(null),
   rangeEnd: isoDateTime.nullable().default(null),
-  granularity: granularitySchema.default("days"),
-  filter: z
-    .object({
-      nameContains: z.string().optional(),
-      kinds: z.array(z.enum(["task", "milestone", "activity"])).optional(),
-    })
-    .default({}),
+};
+
+/**
+ * A picture in a report: JPEG only, which goes into the PDF as it is. The
+ * client converts and scales uploaded images (`reportPicture.ts`).
+ */
+const reportPictureSchema = z
+  .string()
+  .max(MAX_REPORT_PICTURE, "The picture is too large")
+  .regex(/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/, "The picture must be a JPEG image");
+
+const headingLevel = z.union([z.literal(1), z.literal(2), z.literal(3)]);
+const pageSetup = {
+  size: z
+    .enum(Object.keys(PAGE_SIZES) as [PageSize, ...PageSize[]])
+    .nullable()
+    .default(null),
+  orientation: z.enum(["portrait", "landscape"]).nullable().default(null),
+};
+const headerCells = z
+  .object({
+    left: z.string().max(500).default(""),
+    center: z.string().max(500).default(""),
+    right: z.string().max(500).default(""),
+  })
+  .default({ left: "", center: "", right: "" });
+
+export const reportElementSchema = z.discriminatedUnion("kind", [
+  z.object({ ...reportElementBase, kind: z.literal("heading"), level: headingLevel.default(1) }),
+  z.object({
+    ...reportElementBase,
+    kind: z.literal("text"),
+    text: z.string().max(50_000).default(""),
+  }),
+  z.object({
+    ...reportElementBase,
+    kind: z.literal("picture"),
+    image: reportPictureSchema.nullable().default(null),
+    width: z.literal(PICTURE_WIDTHS).default(100),
+    align: z.enum(CELL_NAMES).default("left"),
+    caption: z.string().max(500).default(""),
+  }),
+  z.object({ ...reportElementBase, kind: z.literal("pageBreak"), ...pageSetup }),
+  z.object({ ...reportElementBase, kind: z.literal("index"), levels: headingLevel.default(3) }),
+  z.object({
+    ...reportElementBase,
+    kind: z.literal("headerFooter"),
+    ...pageSetup,
+    header: headerCells,
+    footer: headerCells,
+  }),
+  z.object({ ...reportElementBase, kind: z.literal("noFrontPage") }),
+  z.object({
+    ...reportElementBase,
+    kind: z.literal("metric"),
+    metric: z.enum(METRIC_WIDGET_KINDS),
+    range: z.enum(METRIC_RANGES).default("all"),
+  }),
+  z.object({
+    ...reportElementBase,
+    ...reportPeriod,
+    kind: z.literal("plan"),
+    planId: id.nullable().default(null),
+    baselineIds: z.array(id).default([]),
+  }),
+  z.object({
+    ...reportElementBase,
+    kind: z.literal("wbsList"),
+    wbsProjectId: id.nullable().default(null),
+  }),
+  z.object({
+    ...reportElementBase,
+    kind: z.literal("wbsGraph"),
+    wbsProjectId: id.nullable().default(null),
+    dependencies: z.boolean().default(false),
+    caption: z.string().max(500).default(""),
+  }),
+  z.object({
+    ...reportElementBase,
+    kind: z.literal("timeline"),
+    timelineId: id.nullable().default(null),
+  }),
+  z.object({
+    ...reportElementBase,
+    kind: z.literal("activityNetwork"),
+    activityNetworkId: id.nullable().default(null),
+  }),
+  z.object({ ...reportElementBase, kind: z.literal("memberList") }),
+  z.object({
+    ...reportElementBase,
+    ...reportPeriod,
+    kind: z.literal("taskList"),
+    planId: id.nullable().default(null),
+    baselineIds: z.array(id).default([]),
+    kinds: z.array(z.enum(["task", "milestone", "activity"])).default([]),
+    nameContains: z.string().default(""),
+  }),
+  z.object({
+    ...reportElementBase,
+    kind: z.literal("productList"),
+    viewId: id.nullable().default(null),
+    configurations: z.boolean().default(true),
+  }),
+]);
+
+const reportElements = z
+  .array(reportElementSchema)
+  .max(100)
+  .refine((list) => new Set(list.map((e) => e.id)).size === list.length, "Element ids are unique")
+  .refine(
+    (list) =>
+      list.reduce((sum, e) => sum + (e.kind === "picture" ? (e.image?.length ?? 0) : 0), 0) <=
+      MAX_REPORT_PICTURES,
+    "The report's pictures are too large together: remove one, or split the report",
+  );
+
+export const createReportInput = z.object({
+  name: z.string().trim().min(1),
+  elements: reportElements.default([]),
+});
+
+export const updateReportInput = z.object({
+  version: z.number().int(),
+  name: z.string().trim().min(1),
+  elements: reportElements,
 });
 
 export const runReportInput = z.object({
+  /** CSV is for lists: a list element, or a report whose only content is a list. */
   format: z.enum(["html", "pdf", "csv"]).default("html"),
+  /** Only this element of the report. */
+  elementId: id.optional(),
   /** Run against a specific baseline instead of live data. */
   asOfBaselineId: id.nullable().default(null),
 });
@@ -362,6 +485,8 @@ export const updateWBSProjectInput = z.object({
   description: z.string().optional(),
   projectNumber: z.number().int().positive().optional(),
   sortOrder: z.number().int().optional(),
+  /** true: make it the project's master WBS, in place of the current one. */
+  isMaster: z.boolean().optional(),
 });
 
 /**
@@ -373,26 +498,26 @@ export const createWBSElementInput = z.object({
   isWorkPackage: z.boolean().default(true),
   parentId: id.nullable().default(null),
   title: z.string().min(1),
-  code: z.string().min(1),
   description: z.string().default(""),
-  sortOrder: z.number().int().optional(),
+  /** The place among its siblings, 1 = first; default: last. Codes follow from the place. */
+  sortOrder: z.number().int().min(1).optional(),
 });
 
 /**
  * Change an element: its content (title, description; checked against
- * `version`) and its place in one WBS (parent, order, code; in `wbsProjectId`,
- * by default a summary element's own WBS; checked against `placementVersion`
- * when given).
+ * `version`) and its place in one WBS (parent, order; in `wbsProjectId`, by
+ * default a summary element's own WBS, or the master WBS; checked against
+ * `placementVersion` when given). Codes follow from the place.
  */
 export const updateWBSElementInput = z.object({
   version: z.number().int(),
   wbsProjectId: id.optional(),
   placementVersion: z.number().int().optional(),
   title: z.string().min(1).optional(),
-  code: z.string().min(1).optional(),
   description: z.string().optional(),
   parentId: id.nullable().optional(),
-  sortOrder: z.number().int().optional(),
+  /** The place among its siblings, 1 = first; default: last under a new parent. */
+  sortOrder: z.number().int().min(1).optional(),
 });
 
 export const createActivityNetworkInput = z.object({
@@ -543,7 +668,8 @@ export type DecideApprovalInput = z.infer<typeof decideApprovalInput>;
 export type CreateTimelineInput = z.infer<typeof createTimelineInput>;
 export type UpdateTimelineInput = z.infer<typeof updateTimelineInput>;
 export type SaveWorkspaceInput = z.infer<typeof saveWorkspaceInput>;
-export type ReportDefinitionInput = z.infer<typeof reportDefinitionInput>;
+export type CreateReportInput = z.infer<typeof createReportInput>;
+export type UpdateReportInput = z.infer<typeof updateReportInput>;
 export type RunReportInput = z.infer<typeof runReportInput>;
 // WBS types
 export type CreateWBSProjectInput = z.infer<typeof createWBSProjectInput>;

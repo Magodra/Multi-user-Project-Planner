@@ -255,6 +255,7 @@ describe.each(allBackends)("StorageAdapter contract: $name", (backend) => {
         description: "Main work breakdown structure",
         projectNumber: 1,
         sortOrder: 0,
+        isMaster: true,
       };
       const saved = await storage.save("wbsProject", wbsProject);
       expect(saved.version).toBe(1);
@@ -271,6 +272,7 @@ describe.each(allBackends)("StorageAdapter contract: $name", (backend) => {
         description: "",
         projectNumber: 1,
         sortOrder: 0,
+        isMaster: true,
       };
       const wbsProject2: WBSProject = {
         ...meta(),
@@ -279,6 +281,7 @@ describe.each(allBackends)("StorageAdapter contract: $name", (backend) => {
         description: "",
         projectNumber: 1,
         sortOrder: 0,
+        isMaster: true,
       };
       await storage.save("wbsProject", wbsProject1);
       await storage.save("wbsProject", wbsProject2);
@@ -295,6 +298,7 @@ describe.each(allBackends)("StorageAdapter contract: $name", (backend) => {
         description: "",
         projectNumber: 1,
         sortOrder: 0,
+        isMaster: true,
       };
       const saved1 = await storage.save("wbsProject", wbsProject);
 
@@ -326,6 +330,7 @@ describe.each(allBackends)("StorageAdapter contract: $name", (backend) => {
         description: "",
         projectNumber: 1,
         sortOrder: 0,
+        isMaster: true,
       };
       const saved1 = await storage.save("wbsProject", wbsProject);
 
@@ -465,8 +470,6 @@ describe.each(allBackends)("StorageAdapter contract: $name", (backend) => {
           wbsProjectId,
           elementId: element,
           parentId,
-          code: "2",
-          calculatedWBSCode: parentId ? "1.2" : "2",
           sortOrder: 2,
         }) satisfies WBSPlacement;
       const inA = await storage.save("wbsPlacement", placement(wbsA, parent));

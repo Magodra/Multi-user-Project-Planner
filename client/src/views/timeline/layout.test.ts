@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { TimelineViewData } from "ar-timeline-view";
 import type { PlanView, Task, Timeline, TimelineEntry } from "@planning/shared";
 import {
+  drawnScale,
   entriesFromView,
   proposalBox,
   rowsFromView,
@@ -251,5 +252,22 @@ describe("view data to timeline", () => {
       newId,
     );
     expect(kept.map((e) => e.id)).toEqual(["hidden"]);
+  });
+});
+
+describe("drawnScale", () => {
+  const span = (scale: Timeline["scale"], end: string) =>
+    drawnScale({ scale, start: "2026-01-01T00:00:00.000Z", end: `${end}T00:00:00.000Z` });
+
+  it("is the chosen scale while its periods can all be drawn", () => {
+    expect(span("hours", "2026-01-31")).toBe("hours");
+    expect(span("days", "2027-01-01")).toBe("days");
+    expect(span("months", "2027-01-01")).toBe("months");
+    expect(span("years", "2027-01-01")).toBe("years");
+  });
+
+  it("is the next coarser one for a span with too many periods", () => {
+    expect(span("hours", "2027-01-01")).toBe("days");
+    expect(span("days", "2036-01-01")).toBe("weeks");
   });
 });

@@ -905,13 +905,6 @@ body:has(.pp-workspace) {
   border-radius: var(--pp-radius);
   margin: 0.4rem 0;
 }
-.pp-report-preview {
-  width: 100%;
-  height: 60vh;
-  border: 1px solid var(--pp-border);
-  border-radius: var(--pp-radius);
-  background: #fff;
-}
 
 /* Dialog */
 .pp-dialog {

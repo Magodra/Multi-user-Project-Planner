@@ -1,6 +1,6 @@
 /**
  * A WBS as ar-graph-view data, plus the tree rules the WBS panel needs
- * (sibling order, next free code, indent/outdent targets). Library-neutral
+ * (sibling order, indent/outdent targets). Library-neutral
  * apart from the graph data format; no I/O.
  */
 import type { EdgeData, GraphData, NodeData } from "ar-graph-view";
@@ -9,6 +9,7 @@ import {
   type WBSNode,
   type WBSProject,
   dependencyLabel,
+  wbsCodeText,
 } from "@planning/shared";
 
 /** The graph node standing for the WBS project itself (the tree's root). */
@@ -18,10 +19,7 @@ export const rootNodeId = (wbs: WBSProject) => `wbs:${wbs.id}`;
 export function childrenOf(elements: WBSNode[], parentId: string | null): WBSNode[] {
   return elements
     .filter((e) => (e.parentId ?? null) === parentId)
-    .sort(
-      (a, b) =>
-        a.sortOrder - b.sortOrder || a.code.localeCompare(b.code, undefined, { numeric: true }),
-    );
+    .sort((a, b) => a.sortOrder - b.sortOrder);
 }
 
 /** Node body (template "wbs"): the title. Values are HTML-escaped by the library. */
@@ -37,7 +35,7 @@ export const NODE_MENU_TEMPLATE =
   '<div class="pp-wbs-node"><div class="pp-wbs-title">{{text}}</div>' +
   '<button type="button" class="pp-wbs-node-menu" aria-label="Menu: {{text}}" title="Menu">⋯</button></div>';
 
-/** The full WBS code, in each node's upper left corner. */
+/** The WBS code (and a work package's master code), in each node's upper left corner. */
 export const CODE_LABELS = { top_left: "{{code}}" };
 
 export type WBSNodeKind = "root" | "container" | "package";
@@ -84,7 +82,7 @@ export function toGraphData(
         id: e.id,
         parent: e.parentId ?? root,
         text: e.title,
-        code: e.calculatedWBSCode,
+        code: wbsCodeText(e),
         kind: e.isWorkPackage ? "package" : "container",
         tooltip: tooltipOf(e),
       });
@@ -117,19 +115,6 @@ export function toGraphData(
   };
 }
 
-/** The next numeric code among a parent's children: one above the highest number in use. */
-export function nextCode(elements: WBSNode[], parentId: string | null): string {
-  const numbers = childrenOf(elements, parentId)
-    .map((e) => Number.parseInt(e.code, 10))
-    .filter((n) => Number.isFinite(n));
-  return String(Math.max(0, ...numbers) + 1);
-}
-
-/** A sortOrder after every child of `parentId`. */
-export function nextSortOrder(elements: WBSNode[], parentId: string | null): number {
-  return Math.max(0, ...childrenOf(elements, parentId).map((e) => e.sortOrder)) + 1;
-}
-
 /** The sibling above (`-1`) or below (`1`) an element, if any. */
 export function neighbour(elements: WBSNode[], element: WBSNode, step: -1 | 1): WBSNode | null {
   const siblings = childrenOf(elements, element.parentId ?? null);
@@ -138,13 +123,13 @@ export function neighbour(elements: WBSNode[], element: WBSNode, step: -1 | 1): 
 
 /**
  * Indent: the element becomes the last child of the sibling above it, which
- * must be a summary element (work packages have no sub-elements). Empty otherwise.
+ * must be a summary element (work packages have no sub-elements). Null otherwise.
  */
-export function indent(elements: WBSNode[], element: WBSNode): Placement[] {
+export function indent(elements: WBSNode[], element: WBSNode): Placement | null {
   const above = neighbour(elements, element, -1);
   return above && !above.isWorkPackage
-    ? placeAt(elements, element, above.id, Number.MAX_SAFE_INTEGER)
-    : [];
+    ? { parentId: above.id, sortOrder: childrenOf(elements, above.id).length + 1 }
+    : null;
 }
 
 /** The node's tooltip: its kind (work packages are in every WBS) and description. */
@@ -153,85 +138,46 @@ function tooltipOf(e: WBSNode): string {
   return e.description ? `${kind}\n${e.description}` : kind;
 }
 
-/** Outdent: the element moves one level up, right after its old parent. Empty at the top level. */
-export function outdent(elements: WBSNode[], element: WBSNode): Placement[] {
+/** Outdent: the element moves one level up, right after its old parent. Null at the top level. */
+export function outdent(elements: WBSNode[], element: WBSNode): Placement | null {
   const parent = elements.find((e) => e.id === element.parentId);
-  if (!parent) return [];
-  const grandparentId = parent.parentId ?? null;
-  const index = childrenOf(elements, grandparentId).findIndex((e) => e.id === parent.id);
-  return placeAt(elements, element, grandparentId, index + 1);
+  return parent ? { parentId: parent.parentId ?? null, sortOrder: parent.sortOrder + 1 } : null;
 }
 
-/** A change of one element's place: its new parent and sortOrder, and a new code if its own is taken there. */
+/** A new place for an element: its parent, and its place among the siblings there (1 = first). */
 export interface Placement {
-  element: WBSNode;
   parentId: string | null;
   sortOrder: number;
-  code?: string;
-}
-
-/**
- * Put `element` at `index` among the children of `parentId` and number them
- * 1, 2, 3… (siblings may share a sortOrder, e.g. 0 for older data). Returns
- * only the elements whose parent or sortOrder changes.
- */
-export function placeAt(
-  elements: WBSNode[],
-  element: WBSNode,
-  parentId: string | null,
-  index: number,
-): Placement[] {
-  const siblings = childrenOf(elements, parentId).filter((e) => e.id !== element.id);
-  // Codes are unique among siblings: a moved element whose code is taken gets the next free one.
-  const code =
-    (element.parentId ?? null) !== parentId && siblings.some((e) => e.code === element.code)
-      ? nextCode(siblings, parentId)
-      : undefined;
-  siblings.splice(Math.max(0, Math.min(index, siblings.length)), 0, element);
-  return siblings
-    .map((e, i): Placement => ({
-      element: e,
-      parentId,
-      sortOrder: i + 1,
-      ...(e.id === element.id && code ? { code } : {}),
-    }))
-    .filter(
-      (p) =>
-        p.sortOrder !== p.element.sortOrder ||
-        (p.element.parentId ?? null) !== parentId ||
-        p.code !== undefined,
-    );
 }
 
 /**
  * A node dragged onto another in the WBS graph. On a summary element, or on
  * the WBS itself (`targetId` null), it becomes the last sub-element; on a
  * work package, which has no sub-elements, it goes right after it, under the
- * same parent. Empty if nothing changes or the target is unknown.
+ * same parent. Null if nothing changes or the target is unknown.
  */
 export function dropOn(
   elements: WBSNode[],
   element: WBSNode,
   targetId: string | null,
-): Placement[] {
-  if (targetId === element.id) return [];
+): Placement | null {
+  if (targetId === element.id) return null;
   const target = targetId === null ? null : elements.find((e) => e.id === targetId);
-  if (target === undefined) return [];
-  if (!target?.isWorkPackage)
-    return placeAt(elements, element, target?.id ?? null, Number.MAX_SAFE_INTEGER);
-  const parentId = target.parentId ?? null;
-  const index = childrenOf(elements, parentId)
-    .filter((e) => e.id !== element.id)
-    .findIndex((e) => e.id === target.id);
-  return placeAt(elements, element, parentId, index + 1);
+  if (target === undefined) return null;
+  const parentId = target?.isWorkPackage ? (target.parentId ?? null) : (target?.id ?? null);
+  // Places count the siblings without the element itself.
+  const siblings = childrenOf(elements, parentId).filter((e) => e.id !== element.id);
+  const after = target?.isWorkPackage
+    ? siblings.findIndex((e) => e.id === target.id) + 1
+    : siblings.length;
+  const same = (element.parentId ?? null) === parentId && element.sortOrder === after + 1;
+  return same ? null : { parentId, sortOrder: after + 1 };
 }
 
-/** Move one place up (-1) or down (1) among the siblings; empty at either end. */
-export function moveInOrder(elements: WBSNode[], element: WBSNode, step: -1 | 1): Placement[] {
-  const parentId = element.parentId ?? null;
-  const index = childrenOf(elements, parentId).findIndex((e) => e.id === element.id);
-  if (!neighbour(elements, element, step)) return [];
-  return placeAt(elements, element, parentId, index + step);
+/** Move one place up (-1) or down (1) among the siblings; null at either end. */
+export function moveInOrder(elements: WBSNode[], element: WBSNode, step: -1 | 1): Placement | null {
+  if (!neighbour(elements, element, step)) return null;
+  return { parentId: element.parentId ?? null, sortOrder: element.sortOrder + step };
 }
 
 /**
@@ -246,7 +192,7 @@ export function networkGraphData(elements: WBSNode[], dependencies: WBSDependenc
     nodes.push({
       id: e.id,
       text: e.title,
-      code: e.calculatedWBSCode,
+      code: wbsCodeText(e),
       kind: e.isWorkPackage ? "package" : "container",
       tooltip: tooltipOf(e),
     });

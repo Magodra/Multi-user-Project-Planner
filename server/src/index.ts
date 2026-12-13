@@ -32,6 +32,9 @@ async function main(): Promise<void> {
   const placed = await services.wbs.convertToPlacements();
   if (placed > 0)
     console.log(`Converted ${placed} WBS element(s) to shared work packages and placements`);
+  // One-off: a project's first created WBS becomes its master WBS.
+  const masters = await services.wbs.chooseMasters();
+  if (masters > 0) console.log(`Chose the master WBS of ${masters} project(s)`);
   const provider = createAuthProvider(config.auth, services.users);
   const sessions = new SessionStore(config.auth.local.sessionTimeoutMinutes);
   const app = createApp({ services, provider, sessions, config });

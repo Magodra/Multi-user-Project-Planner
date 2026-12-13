@@ -450,6 +450,23 @@ export function formatDateKey(iso: IsoDateTime): string {
   return utcDateKey(parseIso(iso));
 }
 
+/** ISO 8601 week number: week 1 has the year's first Thursday. */
+export function isoWeek(iso: IsoDateTime): number {
+  const thursday = addUtcDays(parseIso(startOfUnit(iso, "weeks")), 3);
+  const first = Date.UTC(thursday.getUTCFullYear(), 0, 1);
+  return Math.floor((thursday.getTime() - first) / (7 * MS_PER_DAY)) + 1;
+}
+
+const MONTHS =
+  "January February March April May June July August September October November December".split(
+    " ",
+  );
+
+/** English name of the month (UTC), e.g. "September". */
+export function monthName(iso: IsoDateTime): string {
+  return MONTHS[parseIso(iso).getUTCMonth()]!;
+}
+
 /** Last instant (inclusive) shown for an exclusive end; used by calendar UIs. */
 export function inclusiveEnd(end: IsoDateTime): IsoDateTime {
   return toIso(parseIso(end).getTime() - 1);

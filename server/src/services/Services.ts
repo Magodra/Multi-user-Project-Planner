@@ -59,10 +59,10 @@ export class Services {
     );
     this.timelines = new TimelineService(storage, this.access, this.audit, this.events);
     this.workspaces = new WorkspaceService(storage, this.access);
-    this.reports = new ReportService(storage, this.access, this.audit, this.baselines);
     this.wbs = new WBSService(storage, this.audit, this.events);
     this.activityNetwork = new ActivityNetworkService(storage, this.events);
     this.products = new ProductService(storage, this.access, this.audit, this.events, this.wbs);
     this.metrics = new MetricsService(storage, this.access, this.audit);
+    this.reports = new ReportService(storage, this.access, this.audit, this.events, this);
   }
 }

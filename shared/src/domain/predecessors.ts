@@ -4,6 +4,7 @@
  * Lag units: h, d, w, mo, y; without a unit the lag is in the successor's
  * granularity. Used by the client for editing and by the server for parsing.
  */
+import type { PlanView } from "../api.js";
 import type { DependencyType, Granularity } from "../types.js";
 
 export interface PredecessorSpec {
@@ -77,4 +78,29 @@ export function formatPredecessors(list: PredecessorSpec[]): string {
     .sort((a, b) => a.taskNumber - b.taskNumber || a.type.localeCompare(b.type))
     .map(formatPredecessor)
     .join("; ");
+}
+
+/** Local task ID of every task shown in the plan, keyed by task id. */
+export function localNumbers(view: Pick<PlanView, "items" | "references">): Map<string, number> {
+  return new Map([
+    ...view.items.map((t) => [t.id, t.taskNumber] as const),
+    ...view.references.map((r) => [r.item.id, r.taskNumber] as const),
+  ]);
+}
+
+/** The plan's own predecessors of a task, with its local task IDs, e.g. "2SS-1w; 4FS+3d". */
+export function predecessorText(view: PlanView, itemId: string): string {
+  const numbers = localNumbers(view);
+  return formatPredecessors(
+    view.dependencies
+      .filter(
+        (d) => d.toItemId === itemId && d.planId === view.plan.id && numbers.has(d.fromItemId),
+      )
+      .map((d) => ({
+        taskNumber: numbers.get(d.fromItemId)!,
+        type: d.type,
+        lag: d.lag,
+        lagUnit: d.lagUnit,
+      })),
+  );
 }

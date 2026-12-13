@@ -1,9 +1,10 @@
 /**
  * The task dialog's WBS section: link the task to one of the project's work
- * packages (shared by every WBS of the project), or unlink it.
+ * packages (shared by every WBS of the project; listed with their codes in the
+ * master WBS), or unlink it.
  */
 import { useEffect, useState } from "react";
-import type { Task, UUID, WBSElement } from "@planning/shared";
+import type { Task, UUID, WorkPackage } from "@planning/shared";
 import { api } from "../../api/client";
 import { ErrorText } from "../../components/ui";
 
@@ -15,7 +16,7 @@ export interface Props {
 
 export function WBSLinkSection({ projectId, task, disabled = false }: Props) {
   const [linked, setLinked] = useState<UUID | null>(task.wbsWorkPackageId ?? null);
-  const [workPackages, setWorkPackages] = useState<WBSElement[] | null>(null);
+  const [workPackages, setWorkPackages] = useState<WorkPackage[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -24,7 +25,7 @@ export function WBSLinkSection({ projectId, task, disabled = false }: Props) {
     api.wbs
       .workPackages(projectId)
       .then((list) => {
-        if (live) setWorkPackages([...list].sort((a, b) => a.title.localeCompare(b.title)));
+        if (live) setWorkPackages(list);
       })
       .catch((err: unknown) => {
         if (live) setError(err instanceof Error ? err.message : String(err));
@@ -63,7 +64,7 @@ export function WBSLinkSection({ projectId, task, disabled = false }: Props) {
           <option value="">(none)</option>
           {list.map((wp) => (
             <option key={wp.id} value={wp.id}>
-              {wp.title}
+              {wp.wbsCode ? `${wp.wbsCode} ${wp.title}` : wp.title}
             </option>
           ))}
         </select>

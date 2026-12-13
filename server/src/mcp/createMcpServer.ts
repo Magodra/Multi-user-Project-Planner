@@ -34,6 +34,7 @@ import {
   productMatches,
 } from "@planning/shared";
 import { AppError } from "../domain/errors.js";
+import { withoutPictures } from "../domain/reports.js";
 import type { Services } from "../services/Services.js";
 import type { ServiceContext } from "../services/support.js";
 
@@ -275,11 +276,18 @@ export function createMcpServer(services: Services, ctx: ServiceContext): McpSer
     {
       title: "Run report",
       description:
-        "Run a saved ReportDefinition against live data or a baseline. PDF output is base64.",
+        "Run a saved ReportDefinition, or one of its elements, against live data or a baseline. " +
+        "CSV is for lists only. PDF output is base64. Uploaded pictures are left out of HTML.",
       inputSchema: { reportId: id, ...runReportInput.shape },
     },
     ({ reportId, ...rest }) =>
-      run(() => services.reports.run(ctx, reportId, runReportInput.parse(rest))),
+      run(async () => {
+        const result = await services.reports.run(ctx, reportId, runReportInput.parse(rest));
+        // A picture's data would only fill the client's context.
+        return result.encoding === "utf8"
+          ? { ...result, body: result.body.replace(/src="data:image[^"]*"/g, 'src=""') }
+          : result;
+      }),
   );
 
   // --- WBS tools -----
@@ -326,7 +334,7 @@ export function createMcpServer(services: Services, ctx: ServiceContext): McpSer
     {
       title: "List WBS elements",
       description:
-        "The nodes of one WBS: its summary elements and every work package of the project, each with its place in this WBS (parentId, code, calculatedWBSCode, sortOrder). Work packages are shared by all WBSes of a project; each WBS arranges them in its own hierarchy.",
+        "The nodes of one WBS: its summary elements and every work package of the project, each with its place in this WBS (parentId, sortOrder) and its code there (calculatedWBSCode), which follows from the place. Outside a WBS, refer to a work package by its code in the project's master WBS: masterWBSCode, or calculatedWBSCode when that is null. Work packages are shared by all WBSes of a project; each WBS arranges them in its own hierarchy.",
       inputSchema: { wbsProjectId: id },
     },
     ({ wbsProjectId }) => run(() => services.wbs.getElementTree(wbsProjectId)),
@@ -336,7 +344,8 @@ export function createMcpServer(services: Services, ctx: ServiceContext): McpSer
     "list_work_packages",
     {
       title: "List work packages",
-      description: "The project's work packages, shared by all its WBSes. Tasks link to these.",
+      description:
+        "The project's work packages, shared by all its WBSes, with their code in the master WBS (wbsCode). Tasks link to these.",
       inputSchema: { projectId: id },
     },
     ({ projectId }) => run(() => services.wbs.listWorkPackages(projectId)),
@@ -346,7 +355,8 @@ export function createMcpServer(services: Services, ctx: ServiceContext): McpSer
     "get_wbs_element",
     {
       title: "Get WBS element",
-      description: "Get a WBS element and its placements (one per WBS for a work package).",
+      description:
+        "Get a WBS element and its place and code in its WBS (a work package: in every WBS, the master first).",
       inputSchema: { elementId: id },
     },
     ({ elementId }) =>
@@ -361,7 +371,7 @@ export function createMcpServer(services: Services, ctx: ServiceContext): McpSer
     {
       title: "Create WBS element",
       description:
-        "Create a WBS element in a WBS: a work package (default; also added to every other WBS of the project, standalone at the top level) or a summary element (isWorkPackage false; only in this WBS). parentId must be a summary element of this WBS.",
+        "Create a WBS element in a WBS: a work package (default; also added to every other WBS of the project, standalone at the top level) or a summary element (isWorkPackage false; only in this WBS). parentId must be a summary element of this WBS. Codes are calculated from the place in the hierarchy.",
       inputSchema: createWBSElementInput.shape,
     },
     (args) =>
@@ -376,7 +386,7 @@ export function createMcpServer(services: Services, ctx: ServiceContext): McpSer
     {
       title: "Update WBS element",
       description:
-        "Change a WBS element's title or description, and/or its place (parentId, code, sortOrder) in one WBS (wbsProjectId; a summary element's own WBS by default).",
+        "Change a WBS element's title or description, and/or its place (parentId; sortOrder: 1 = first among its siblings) in one WBS (wbsProjectId; by default a summary element's own WBS, or the master WBS). Codes follow from the place.",
       inputSchema: { elementId: id, ...updateWBSElementInput.shape },
     },
     ({ elementId, ...rest }) =>
@@ -629,7 +639,7 @@ export function createMcpServer(services: Services, ctx: ServiceContext): McpSer
       return json(uri, {
         project: await services.projects.get(ctx, projectId),
         plans: await services.plans.list(ctx, projectId),
-        reports: await services.reports.list(ctx, projectId),
+        reports: (await services.reports.list(ctx, projectId)).map(withoutPictures),
       });
     },
   );
@@ -657,7 +667,8 @@ export function createMcpServer(services: Services, ctx: ServiceContext): McpSer
     "report",
     new ResourceTemplate("planning://project/{projectId}/report/{reportId}", { list: undefined }),
     { title: "Report definition", mimeType: "application/json" },
-    async (uri, vars) => json(uri, await services.reports.get(ctx, param(vars.reportId))),
+    async (uri, vars) =>
+      json(uri, withoutPictures(await services.reports.get(ctx, param(vars.reportId)))),
   );
 
   server.registerResource(

@@ -43,15 +43,11 @@ import {
 import {
   DEPENDENCY_LAYER,
   type Placement,
-  childrenOf,
   dropOn,
   indent,
   moveInOrder,
   neighbour,
-  nextCode,
-  nextSortOrder,
   outdent,
-  placeAt,
   rootNodeId,
   toGraphData,
 } from "./wbsGraph";
@@ -191,32 +187,23 @@ export function WBSView({ wbsProjectId }: { wbsProjectId: UUID }) {
 
   const list = elements ?? [];
   const dependencies = loaded?.dependencies ?? [];
-  const add = (parentId: string | null, isWorkPackage: boolean, index?: number) =>
+  const add = (parentId: string | null, isWorkPackage: boolean, sortOrder?: number) =>
     change(async () => {
       const created = await api.wbs.createElement({
         wbsProjectId,
         parentId,
         isWorkPackage,
         title: isWorkPackage ? "New work package" : "New summary element",
-        code: nextCode(list, parentId),
         description: "",
-        sortOrder: nextSortOrder(list, parentId),
+        ...(sortOrder !== undefined ? { sortOrder } : {}),
       });
-      // A sibling goes right after the selected element.
-      if (index !== undefined) {
-        const withNew = [...list, created];
-        await apply(placeAt(withNew, created, parentId, index));
-      }
       setCreated(created.id);
       return created.id;
     });
 
   /** Add an element right after `element`, under the same parent. */
-  const addSibling = (element: WBSNode) => {
-    const parentId = element.parentId ?? null;
-    const index = childrenOf(list, parentId).findIndex((e) => e.id === element.id);
-    void add(parentId, element.isWorkPackage, index + 1);
-  };
+  const addSibling = (element: WBSNode) =>
+    void add(element.parentId ?? null, element.isWorkPackage, element.sortOrder + 1);
 
   /** Open the node menu from the ⋯ button or a right-click on a node. */
   const openMenu = (e: React.MouseEvent) => {
@@ -224,10 +211,17 @@ export function WBSView({ wbsProjectId }: { wbsProjectId: UUID }) {
     if (at) setMenu(at);
   };
 
-  const place = (placements: Placement[], id: string) =>
+  /** Move an element; the server renumbers the siblings and so their codes. */
+  const place = (element: WBSNode, placement: Placement | null) =>
     change(async () => {
-      await apply(placements);
-      return id;
+      if (placement)
+        await api.wbs.updateElement(element.id, {
+          version: element.version,
+          wbsProjectId,
+          placementVersion: element.placementVersion,
+          ...placement,
+        });
+      return element.id;
     });
 
   const remove = (element: WBSNode) => {
@@ -295,16 +289,13 @@ export function WBSView({ wbsProjectId }: { wbsProjectId: UUID }) {
     if (!element) return;
     // The WBS node itself stands for the top level.
     const targetId = list.some((e) => e.id === String(parent)) ? String(parent) : null;
-    void change(async () => {
-      await apply(dropOn(list, element, targetId));
-      return element.id;
-    });
+    void place(element, dropOn(list, element, targetId));
   };
 
   /** The moves open to an element (null: not possible), shared by the node menu and the form. */
   const movesOf = (element: WBSNode): ElementMoves => {
     const above = neighbour(list, element, -1);
-    const move = (placements: () => Placement[]) => () => void place(placements(), element.id);
+    const move = (to: () => Placement | null) => () => void place(element, to());
     return {
       up: above ? move(() => moveInOrder(list, element, -1)) : null,
       down: neighbour(list, element, 1) ? move(() => moveInOrder(list, element, 1)) : null,
@@ -487,7 +478,7 @@ export function WBSView({ wbsProjectId }: { wbsProjectId: UUID }) {
       )}
       {selectedElement && (
         <WBSElementForm
-          key={`${selectedElement.id}:${selectedElement.version}:${selectedElement.placementVersion}`}
+          key={`${selectedElement.id}:${selectedElement.version}`}
           element={selectedElement}
           elements={list}
           dependencies={dependencies}
@@ -497,7 +488,6 @@ export function WBSView({ wbsProjectId }: { wbsProjectId: UUID }) {
               await api.wbs.updateElement(selectedElement.id, {
                 version: selectedElement.version,
                 wbsProjectId,
-                placementVersion: selectedElement.placementVersion,
                 ...input,
               });
             })
@@ -523,19 +513,6 @@ export function WBSView({ wbsProjectId }: { wbsProjectId: UUID }) {
       )}
     </div>
   );
-}
-
-/** Save placements one by one (each element keeps its own version). */
-async function apply(placements: Placement[]): Promise<void> {
-  for (const p of placements)
-    await api.wbs.updateElement(p.element.id, {
-      version: p.element.version,
-      wbsProjectId: p.element.wbsProjectId,
-      placementVersion: p.element.placementVersion,
-      parentId: p.parentId,
-      sortOrder: p.sortOrder,
-      ...(p.code ? { code: p.code } : {}),
-    });
 }
 
 function descendantsOf(elements: WBSNode[], id: string): WBSNode[] {
