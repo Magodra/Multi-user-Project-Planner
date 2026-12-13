@@ -789,6 +789,66 @@ describe.each(serviceBackends)("services on $name", (backend) => {
     });
   });
 
+  describe("progress", () => {
+    const item = (id: string) => f.services.items.get(f.alice, id);
+
+    it("rolls up an activity's progress from its subtasks, weighted by length", async () => {
+      const phase = await f.task("Phase");
+      const long = await f.task("Long", { parentId: phase.id, duration: 15 });
+      await f.task("Short", { parentId: phase.id, duration: 5 });
+      await f.task("Gate", { parentId: phase.id, duration: 0 });
+      expect((await item(phase.id)).progress ?? 0).toBe(0);
+      const set = await f.services.items.setProgress(f.alice, long.id, 50);
+      expect(set.progress).toBe(50);
+      // 15 working days span 19 calendar days, 5 days 5; a milestone weighs nothing: 19·50 / 24.
+      expect((await item(phase.id)).progress).toBe(39.6);
+      await expect(f.services.items.setProgress(f.alice, phase.id, 10)).rejects.toBeInstanceOf(
+        RuleViolationError,
+      );
+      await expect(f.services.items.setProgress(f.carol, long.id, 10)).rejects.toBeInstanceOf(
+        ForbiddenError,
+      );
+    });
+
+    it("is not a schedule change: open requests stay, and AGREEMENT needs no approval", async () => {
+      const { item: shared, ref } = await sharedItem();
+      await f.services.links.setReferenceType(f.admin, ref.id, { type: "AGREEMENT" });
+      const { changeRequest } = await f.services.changeRequests.create(f.alice, {
+        planId: f.planA.id,
+        targetTrack: "AGREED",
+        itemIds: [shared.id],
+        sourceBaselineId: null,
+        title: "Agree",
+        description: "",
+      });
+      const done = await f.services.items.update(f.alice, shared.id, {
+        version: (await item(shared.id)).version,
+        progress: 100,
+      });
+      expect(done.progress).toBe(100);
+      expect(await storage.get("changeRequest", changeRequest.id)).toMatchObject({
+        status: "PENDING",
+      });
+      expect((await f.services.plans.getView(f.bob, f.planB.id)).proposedChanges).toEqual([]);
+    });
+
+    it("rolls up the progress of an external task in the plans using it", async () => {
+      const external = await f.task("Delivery", { ownership: "EXTERNAL", duration: 5 });
+      const phase = await f.task("Integration", { planId: f.planB.id });
+      await f.task("Test", { planId: f.planB.id, parentId: phase.id, duration: 5 });
+      const ref = await f.services.items.addReference(f.bob, {
+        itemId: external.id,
+        planId: f.planB.id,
+      });
+      await f.services.items.moveReference(f.bob, ref.id, {
+        version: ref.version,
+        parentId: phase.id,
+      });
+      await f.services.items.setProgress(f.alice, external.id, 100);
+      expect((await f.services.items.get(f.bob, phase.id)).progress).toBe(50);
+    });
+  });
+
   describe("working days of a plan", () => {
     const setDays = async (plan: { id: string }, workingDays: number[] | null, ctx = f.alice) =>
       f.services.plans.update(ctx, plan.id, {

@@ -698,6 +698,21 @@ body:has(.pp-workspace) {
 .pp-button-group {
   display: inline-flex;
 }
+.pp-button-group > button[aria-pressed="true"] {
+  background: var(--pp-toggle-on);
+  border-color: var(--pp-primary);
+}
+/* Progress: the number and the quick buttons on one line, aligned at the bottom. */
+.pp-progress-row {
+  align-items: flex-end;
+}
+.pp-progress-row > .pp-field {
+  flex: 0 1 8rem;
+  min-width: 6rem;
+}
+.pp-progress-row > .pp-button-group {
+  margin: 0.4rem 0;
+}
 .pp-button-group > button {
   border-radius: 0;
   margin-left: -1px;

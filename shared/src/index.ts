@@ -9,5 +9,6 @@ export * from "./domain/itemKind.js";
 export * from "./domain/metricSeries.js";
 export * from "./domain/productText.js";
 export * from "./domain/predecessors.js";
+export * from "./domain/progress.js";
 export * from "./domain/wbsCode.js";
 export * from "./domain/wbsDependencyLabel.js";

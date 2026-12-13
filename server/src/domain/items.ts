@@ -5,6 +5,7 @@ import {
   type WorkingCalendar,
   getItemKind,
   makeSchedule,
+  rollUpProgress,
   scheduleFromRange,
   spanOf,
 } from "@planning/shared";
@@ -77,6 +78,7 @@ export function applyScheduleChange(
 /** A referenced task placed under a local task: counts as a subtask with the owner's schedule. */
 export interface PlacedSchedule extends Schedule {
   parentId: string;
+  progress?: number;
 }
 
 /**
@@ -90,7 +92,7 @@ export function rollUpActivities(
   placed: PlacedSchedule[] = [],
 ): Task[] {
   const byId = new Map(tasks.map((t) => [t.id, { ...t }]));
-  const children = new Map<string, Schedule[]>();
+  const children = new Map<string, (Schedule & { progress?: number })[]>();
   for (const t of [...byId.values(), ...placed]) {
     if (t.parentId !== null && byId.has(t.parentId)) {
       children.set(t.parentId, [...(children.get(t.parentId) ?? []), t]);
@@ -110,14 +112,24 @@ export function rollUpActivities(
     .sort((a, b) => depth(b) - depth(a));
   const changed: Task[] = [];
   for (const activity of activities) {
-    const span = spanOf(children.get(activity.id)!, activity.granularity, calendar);
+    const parts = children.get(activity.id)!;
+    const span = spanOf(parts, activity.granularity, calendar);
     if (!span) continue;
+    // Progress weighs each subtask by its length.
+    const progress =
+      rollUpProgress(
+        parts.map((p) => ({
+          progress: p.progress ?? 0,
+          weight: Date.parse(p.end) - Date.parse(p.start),
+        })),
+      ) ?? 0;
     if (
       span.start !== activity.start ||
       span.end !== activity.end ||
-      span.duration !== activity.duration
+      span.duration !== activity.duration ||
+      progress !== (activity.progress ?? 0)
     ) {
-      Object.assign(activity, span);
+      Object.assign(activity, span, { progress });
       changed.push(activity);
     }
   }

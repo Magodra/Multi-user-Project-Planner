@@ -48,6 +48,8 @@ export interface WBSElement extends Versioned {
    * sub-elements, also none).
    */
   isWorkPackage: boolean;
+  /** A work package's percent done, 0–100 (missing = 0). Summary elements roll it up. */
+  progress?: number;
   /** Legacy, before placements (stored on the element): converted at startup. */
   parentId?: UUID | null;
   code?: string;
@@ -90,6 +92,11 @@ export interface WBSNode {
   calculatedWBSCode: string;
   /** A work package's code in the master WBS; null in the master itself and for summary elements. */
   masterWBSCode: string | null;
+  /**
+   * Percent done: a work package's own (0 when not set); a summary element's is
+   * the mean of the work packages below it in this WBS, null when it has none.
+   */
+  progress: number | null;
 }
 
 /** A work package outside any WBS, with its code in the project's master WBS (null: no WBS). */
@@ -115,6 +122,16 @@ export interface WorkPackageTasks {
   tasks: WorkPackageTask[];
   /** How many more there are in plans the user cannot read. */
   hidden: number;
+}
+
+/** What a work package is used by: products it uses and produces, and tasks linked to it. */
+export interface WorkPackageUsage {
+  /** Links to products it uses (`INPUT`). */
+  inputProducts: number;
+  /** Links to products it produces (`OUTPUT`). */
+  outputProducts: number;
+  /** Tasks linked to it, in any plan (also plans the user cannot read). */
+  tasks: number;
 }
 
 /** The connection between a task and its work package. */

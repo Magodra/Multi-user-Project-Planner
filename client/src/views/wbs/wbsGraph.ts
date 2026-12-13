@@ -8,8 +8,11 @@ import {
   type WBSDependency,
   type WBSNode,
   type WBSProject,
+  type WorkPackageUsage,
   dependencyLabel,
+  progressText,
   wbsCodeText,
+  wbsProgress,
 } from "@planning/shared";
 
 /** The graph node standing for the WBS project itself (the tree's root). */
@@ -26,6 +29,40 @@ export function childrenOf(elements: WBSNode[], parentId: string | null): WBSNod
 export const NODE_TEMPLATE =
   '<div class="pp-wbs-node"><div class="pp-wbs-title">{{text}}</div></div>';
 
+/** A 16×16 line icon for the usage row (drawn in currentColor, like components/icons.tsx). */
+const icon = (paths: string) =>
+  '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" ' +
+  `stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${paths}</svg>`;
+
+/** One usage icon, highlighted (`pp-on`) when the count at `usage.<key>` is not 0. */
+const usageIcon = (key: "inputs" | "outputs" | "tasks", paths: string) =>
+  `<span class="pp-wbs-usage-icon pp-wbs-usage-${key}{{#usage.${key}}} pp-on{{/usage.${key}}}" ` +
+  `title="{{usage.${key}Text}}">${icon(paths)}</span>`;
+
+/**
+ * A work package's usage, in its lower right label: products it uses (an arrow
+ * into a box), products it produces (an arrow out of a box) and linked tasks
+ * (Gantt bars). Dimmed when there are none. Only nodes with `usage` (work
+ * packages) show it; for the others the label is empty and not drawn.
+ */
+const USAGE_ROW =
+  '{{#usage}}<div class="pp-wbs-usage">' +
+  usageIcon(
+    "inputs",
+    '<path d="M1 8h6M4.5 5.5L7 8l-2.5 2.5"/><rect x="9" y="3.5" width="5.5" height="9" rx="0.8"/>',
+  ) +
+  usageIcon(
+    "outputs",
+    '<rect x="1.5" y="3.5" width="5.5" height="9" rx="0.8"/><path d="M9 8h6M12.5 5.5L15 8l-2.5 2.5"/>',
+  ) +
+  usageIcon(
+    "tasks",
+    '<path d="M2 2v12h12"/><rect x="4" y="3.5" width="5" height="2" rx="0.5" fill="currentColor" stroke="none"/>' +
+      '<rect x="7" y="7" width="5" height="2" rx="0.5" fill="currentColor" stroke="none"/>' +
+      '<rect x="9.5" y="10.5" width="4" height="2" rx="0.5" fill="currentColor" stroke="none"/>',
+  ) +
+  "</div>{{/usage}}";
+
 /**
  * Node body in the WBS panel (template "wbs_menu"): the title plus a menu
  * button (the WBS panel opens its menu). A button is a control to the
@@ -35,8 +72,29 @@ export const NODE_MENU_TEMPLATE =
   '<div class="pp-wbs-node"><div class="pp-wbs-title">{{text}}</div>' +
   '<button type="button" class="pp-wbs-node-menu" aria-label="Menu: {{text}}" title="Menu">⋯</button></div>';
 
-/** The WBS code (and a work package's master code), in each node's upper left corner. */
-export const CODE_LABELS = { top_left: "{{code}}" };
+/** Summary elements and work packages are drawn the same size (named node style). */
+export const ELEMENT_STYLE = "pp_element";
+const ELEMENT_SIZE = { width: 176, height: 60 };
+
+const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** A work package node's `usage` (see USAGE_ROW), with the icons' tooltips. */
+export function usageOf(u: WorkPackageUsage) {
+  return {
+    inputs: u.inputProducts,
+    outputs: u.outputProducts,
+    tasks: u.tasks,
+    inputsText: `Input products: ${count(u.inputProducts, "link", "links")}`,
+    outputsText: `Output products: ${count(u.outputProducts, "link", "links")}`,
+    tasksText: `Connected tasks: ${u.tasks}`,
+  };
+}
+
+/** The WBS code (and a work package's master code) in each node's upper left corner, its progress in the upper right. */
+export const CODE_LABELS = { top_left: "{{code}}", top_right: "{{progress}}" };
+
+/** In the WBS graph also a work package's usage icons, in the lower right corner. */
+export const WBS_LABELS = { ...CODE_LABELS, bottom_right: USAGE_ROW };
 
 export type WBSNodeKind = "root" | "container" | "package";
 
@@ -72,21 +130,33 @@ export function toGraphData(
   dependencies: WBSDependency[] = [],
   showDependencies = true,
   editable = true,
+  /** Per work package (null: not loaded yet, no icons). */
+  usage: Record<string, WorkPackageUsage> | null = null,
 ): GraphData {
   const root = rootNodeId(wbs);
   const nodes: NodeData[] = [
-    { id: root, text: wbs.name, code: String(wbs.projectNumber), kind: "root" },
+    {
+      id: root,
+      text: wbs.name,
+      code: String(wbs.projectNumber),
+      progress: progressText(wbsProgress(elements)),
+      kind: "root",
+    },
   ];
   // Depth first, so siblings keep their order.
   const visit = (parentId: string | null) => {
     for (const e of childrenOf(elements, parentId)) {
+      const used = e.isWorkPackage ? usage?.[e.id] : undefined;
       nodes.push({
         id: e.id,
         parent: e.parentId ?? root,
         text: e.title,
         code: wbsCodeText(e),
+        progress: progressText(e.progress),
         kind: e.isWorkPackage ? "package" : "container",
+        style: ELEMENT_STYLE,
         tooltip: tooltipOf(e),
+        ...(used && { usage: usageOf(used) }),
       });
       visit(e.id);
     }
@@ -105,7 +175,7 @@ export function toGraphData(
     view: {
       layout: "wbs",
       template: "wbs_menu",
-      labels: CODE_LABELS,
+      labels: WBS_LABELS,
       labels_in_layout: true,
       // Dragging a node onto another (held there until it is marked) moves it: see dropOn.
       reparent: editable,
@@ -113,6 +183,7 @@ export function toGraphData(
       fit: true,
     },
     templates: { wbs_menu: NODE_MENU_TEMPLATE },
+    styles: { nodes: { [ELEMENT_STYLE]: ELEMENT_SIZE } },
     nodes,
   };
 }
@@ -195,6 +266,7 @@ export function networkGraphData(elements: WBSNode[], dependencies: WBSDependenc
       id: e.id,
       text: e.title,
       code: wbsCodeText(e),
+      progress: progressText(e.progress),
       kind: e.isWorkPackage ? "package" : "container",
       tooltip: tooltipOf(e),
     });

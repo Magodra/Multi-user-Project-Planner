@@ -4,6 +4,7 @@
  * MONITOR link the values are read-only; on an AGREEMENT link a change is
  * proposed to the task's owner and applied once approved.
  */
+import { ProgressField } from "../../components/ProgressField";
 import { useState } from "react";
 import {
   GRANULARITIES,
@@ -159,6 +160,12 @@ export function ReferenceDialog({ view, referenceId, onClose }: Props) {
             : "MONITOR: this task follows its owner plan and cannot be changed here."}
           {pending && " A change is waiting for approval."}
         </p>
+        <ProgressField
+          name="referenceProgress"
+          value={task.progress ?? 0}
+          onChange={() => undefined}
+          rolledUp={`Progress is set in ${ref.ownerPlanName}.`}
+        />
         {!agreement && canManage && (
           <p>
             <button type="button" onClick={upgrade} disabled={busy}>

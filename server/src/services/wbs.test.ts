@@ -4,7 +4,7 @@
  * optimistic locking and the conversion of stored data.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { WBSElement, WBSNode, WBSProject } from "@planning/shared";
+import { type WBSElement, type WBSNode, type WBSProject, wbsProgress } from "@planning/shared";
 import { ConflictError, ForbiddenError } from "../domain/errors.js";
 import { MemoryMailer } from "../mail/Mailer.js";
 import type { StorageAdapter } from "../storage/StorageAdapter.js";
@@ -251,6 +251,31 @@ describe.each(serviceBackends)("WBS on $name", (backend) => {
     expect((await services.wbs.listWorkPackages(admin, projectId)).map((e) => e.id)).toEqual([
       wp.id,
     ]);
+  });
+
+  it("rolls up the progress of work packages to summary elements and the WBS", async () => {
+    const dept = await summary(org, "Department");
+    const team = await summary(org, "Team", dept.id);
+    const weld = await add(org, "Welding", team.id);
+    const paint = await add(org, "Painting", dept.id);
+    await add(org, "Other");
+    expect((await node(org, weld.id)).progress).toBe(0);
+    expect((await node(org, team.id)).progress).toBe(0);
+    const set = await services.wbs.setElementProgress(admin, weld.id, 100);
+    expect(set.progress).toBe(100);
+    await services.wbs.updateElement(admin, paint.id, {
+      version: (await node(org, paint.id)).version,
+      progress: 50,
+    });
+    expect((await node(org, team.id)).progress).toBe(100);
+    expect((await node(org, dept.id)).progress).toBe(75);
+    expect(wbsProgress(await tree(org))).toBe(50);
+    // A work package's progress is the same in every WBS; an empty summary has none.
+    expect((await node(product, weld.id)).progress).toBe(100);
+    expect((await node(org, (await summary(org, "Empty")).id)).progress).toBeNull();
+    await expect(services.wbs.setElementProgress(admin, dept.id, 10)).rejects.toThrow(
+      /summary element/,
+    );
   });
 
   it("refuses changes based on an old version", async () => {
@@ -701,6 +726,27 @@ describe.each(serviceBackends)("WBS access on $name", (backend) => {
     });
     expect(await wbs.tasksOfWorkPackage(f.carol, summary.id)).toEqual({ tasks: [], hidden: 0 });
     await expect(wbs.tasksOfWorkPackage(f.outsider, work.id)).rejects.toThrow(ForbiddenError);
+
+    // Usage per work package: product links and tasks (also those the user cannot read).
+    const product = (title: string) =>
+      f.services.products.create(f.admin, f.project.id, { title, productType: "DOCUMENT" });
+    const [spec, report] = [await product("Spec"), await product("Report")];
+    for (const [p, direction] of [
+      [spec, "INPUT"],
+      [spec, "OUTPUT"],
+      [report, "OUTPUT"],
+    ] as const)
+      await f.services.products.addLink(f.admin, p.id, {
+        direction,
+        configurationId: null,
+        wbsElementId: work.id,
+      });
+    const lone = await add("Lone", true);
+    expect(await wbs.workPackageUsage(f.carol, f.project.id)).toEqual({
+      [work.id]: { inputProducts: 1, outputProducts: 2, tasks: 3 },
+      [lone.id]: { inputProducts: 0, outputProducts: 0, tasks: 0 },
+    });
+    await expect(wbs.workPackageUsage(f.outsider, f.project.id)).rejects.toThrow(ForbiddenError);
 
     // All links of a project, or of one plan, task or work package.
     const links = async (ctx: ServiceContext, projectId: string, filter = {}) => {

@@ -26,6 +26,9 @@ export const workingCalendarSchema = z.object({
 /** Working days of a plan (0 = Sunday … 6 = Saturday); null = those of the project's calendar. */
 const workingDaysSchema = z.array(z.number().int().min(0).max(6)).min(1).nullable().optional();
 
+/** Percent done, 0–100. */
+const progressSchema = z.number().min(0).max(100);
+
 export const loginInput = z.object({
   username: z.string().min(1),
   password: z.string().min(1),
@@ -151,6 +154,7 @@ export const createTaskInput = z.object({
   notes: z.string().default(""),
   ownership: z.enum(["INTERNAL", "EXTERNAL"]).default("INTERNAL"),
   wbsWorkPackageId: id.nullable().optional(),
+  progress: progressSchema.optional(),
 });
 
 export const updateTaskInput = z.object({
@@ -167,6 +171,8 @@ export const updateTaskInput = z.object({
   reason: z.string().optional(),
   /** Link to a WBS Work Package; must be null or a work package (leaf element). */
   wbsWorkPackageId: id.nullable().optional(),
+  /** Percent done (not for activities: theirs is rolled up). Not a schedule change. */
+  progress: progressSchema.optional(),
 });
 
 export const moveTaskInput = z.object({
@@ -325,6 +331,7 @@ export const workspaceViewStateSchema = z.object({
     .array(metricWidgetSchema)
     .refine((w) => new Set(w.map((x) => x.kind)).size === w.length, "Each widget is shown once")
     .optional(),
+  taskPlanId: id.optional(),
 });
 
 export const userPreferencesSchema = z.object({
@@ -529,10 +536,14 @@ export const updateWBSElementInput = z.object({
   placementVersion: z.number().int().optional(),
   title: z.string().min(1).optional(),
   description: z.string().optional(),
+  /** Percent done of a work package (summary elements roll it up). */
+  progress: progressSchema.optional(),
   parentId: id.nullable().optional(),
   /** The place among its siblings, 1 = first; default: last under a new parent. */
   sortOrder: z.number().int().min(1).optional(),
 });
+
+export const setProgressInput = z.object({ progress: progressSchema });
 
 export const createActivityNetworkInput = z.object({
   name: z.string().min(1),
@@ -691,6 +702,7 @@ export type CreateWBSProjectInput = z.infer<typeof createWBSProjectInput>;
 export type UpdateWBSProjectInput = z.infer<typeof updateWBSProjectInput>;
 export type CreateWBSElementInput = z.input<typeof createWBSElementInput>;
 export type UpdateWBSElementInput = z.infer<typeof updateWBSElementInput>;
+export type SetProgressInput = z.infer<typeof setProgressInput>;
 export type CreateActivityNetworkInput = z.infer<typeof createActivityNetworkInput>;
 export type UpdateActivityNetworkInput = z.infer<typeof updateActivityNetworkInput>;
 export type CreateWBSDependencyInput = z.input<typeof createWBSDependencyInput>;

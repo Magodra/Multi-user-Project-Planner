@@ -92,6 +92,8 @@ export interface Task extends Versioned, Schedule {
   agreementState: AgreementState;
   /** Optional link to a WBS Work Package; only valid if isWorkPackage=true. */
   wbsWorkPackageId?: UUID | null;
+  /** Percent done, 0–100 (missing = 0). An activity's is rolled up from its subtasks. */
+  progress?: number;
 }
 
 /** Use of an external item in a recipient plan. Holds no copy of the dates. */
@@ -274,6 +276,8 @@ export interface WorkspaceViewState {
   expandedProjectIds: UUID[];
   /** The Project panel's metric widgets, in order. Missing until changed: the defaults are shown. */
   metricWidgets?: MetricWidget[];
+  /** The plan last chosen for a new task of a work package ("+ Task" in the WBS panels). */
+  taskPlanId?: UUID;
 }
 
 export const METRIC_WIDGET_KINDS = ["statistics", "wbsSize", "taskSize", "productSize"] as const;

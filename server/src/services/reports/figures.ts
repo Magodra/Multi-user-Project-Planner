@@ -26,6 +26,16 @@ import { COLORS, type Drawing, type Shape, fitText, textWidth } from "./document
 
 const SIZE = 8;
 
+/** A colour mixed with 25% black: the done part of a bar, as the Gantt panel draws it. */
+function darker(hex: string): string {
+  const v = Number.parseInt(hex.slice(1), 16);
+  const channel = (shift: number) =>
+    Math.round(((v >> shift) & 255) * 0.75)
+      .toString(16)
+      .padStart(2, "0");
+  return `#${channel(16)}${channel(8)}${channel(0)}`;
+}
+
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
 
 /** Maps dates to x, with the labelled boundaries that fit. */
@@ -118,6 +128,8 @@ export interface GanttRow {
   /** `external`: owned by this plan and shared; `reference`: owned by another plan. */
   use: "internal" | "external" | "reference";
   state: "pending" | "rejected" | null;
+  /** Percent done: the bar's left part is drawn darker. */
+  progress: number;
   /** Dates proposed for it in open requests. */
   proposals: { start: string; end: string }[];
   /** Its dates in each compared baseline. */
@@ -244,7 +256,8 @@ export function ganttDrawing(chart: GanttChart, width: number): Drawing {
   // The columns before the bars: the name gives way on a narrow page.
   const left = clamp(width * 0.44, 280, 360);
   const predecessorsX = left - 62;
-  const durationX = predecessorsX - 50;
+  const progressX = predecessorsX - 38;
+  const durationX = progressX - 50;
   const startX = durationX - 52;
   const nameX = 26;
 
@@ -432,6 +445,16 @@ export function ganttDrawing(chart: GanttChart, width: number): Drawing {
         fill,
         radius: 2,
       });
+      if (r.progress > 0)
+        shapes.push({
+          type: "rect",
+          x,
+          y: top,
+          w: ((x2 - x) * Math.min(r.progress, 100)) / 100,
+          h: BAR.height,
+          fill: darker(fill),
+          radius: 2,
+        });
       if (r.use === "external")
         shapes.push(outline(x, top, x2 - x, BAR.height, COLORS.text, 0.8, true));
       if (ring) shapes.push(outline(x - 1, top - 1, x2 - x + 2, BAR.height + 2, ring, 1.2, false));
@@ -503,6 +526,7 @@ export function ganttDrawing(chart: GanttChart, width: number): Drawing {
     [nameX, "Task"],
     [startX, "Start"],
     [durationX, "Duration"],
+    [progressX, "Progress"],
     [predecessorsX, "Predecessors"],
   ] as const)
     shapes.push(text(x, header - 5, title, COLORS.muted));
@@ -551,6 +575,7 @@ export function ganttDrawing(chart: GanttChart, width: number): Drawing {
     add(startX, formatDateKey(r.start), 50);
     if (r.kind === "milestone") shapes.push(diamond(durationX + 10, y + 10, 3.5, COLORS.text));
     else add(durationX, r.duration, 48);
+    add(progressX, `${Math.round(r.progress)}%`, 34);
     add(predecessorsX, r.predecessors, left - predecessorsX - 4);
     shapes.push(
       line([

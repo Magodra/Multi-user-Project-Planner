@@ -634,6 +634,7 @@ export class ReportService {
                   ? "external"
                   : "internal",
               state: pending.has(itemId) ? "pending" : live && rejected ? "rejected" : null,
+              progress: live ? ((reference?.item ?? own.get(itemId))?.progress ?? 0) : 0,
               proposals: live
                 ? view.proposedChanges
                     .filter((p) => p.proposed.itemId === itemId)

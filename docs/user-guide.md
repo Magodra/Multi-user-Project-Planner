@@ -111,8 +111,11 @@ One WBS of the project is the **master WBS**: to begin with, the first one creat
 
 - **Drag an element onto another** to build the hierarchy: hold it over the target until the target gets a dashed green outline, then let go. On a summary element it becomes its last sub-element; on the WBS itself it moves to the top level; on a work package it goes right after it, under the same parent. Sub-elements move along. The codes follow. Each WBS is arranged on its own: dragging in one WBS does not change the others.
 - A new element comes last (**Add sibling**: right after the element) and is selected at once: its title is ready to type over in the form; press Enter to save it. **+ Work package** and **+ Summary** above the graph add one at the top level.
-- **Click an element** to edit it in the form beside the graph (below it in a narrow panel): title and description, then **Save**.
+- **Click an element** to edit it in the form beside the graph (below it in a narrow panel): title, description and, for a work package, its **progress** in percent (type it or click **0%** … **100%**), then **Save**.
+- **Progress** is shown in each element's upper right corner. A summary element's progress is the mean of the work packages below it, and the WBS's (on the top box) the mean of all the project's work packages.
+- Summary elements and work packages are drawn the same size. Below its lower right corner each work package shows three icons: **input products** (an arrow into a box), **output products** (an arrow out of a box) and **connected tasks** (Gantt bars). An icon is coloured when the work package has any, and dimmed when it has none; point at it to see how many.
 - **Link a task** to a work package by dragging it from a plan's Task List onto the work package in the graph. The work package's form lists its **Connected tasks** from every plan, with their dates; click one to open its plan. To remove a link, choose (none) under **WBS work package** in the task's dialog.
+- **+ Task** next to **Connected tasks** creates a new task for the work package. Choose the **Plan** at the top of the task dialog; the plan you chose last is chosen again next time. The task is named after the work package and linked to it. When the work package depends on other work packages that have tasks, those tasks are filled in as its **predecessors**, with the dependency's type and lag; tasks that are not in the chosen plan cannot be predecessors there, and the dialog names them.
 - **Click the WBS itself** (the top box) to edit its title, number and description, and to make it the master WBS, in the same form, then **Save**. There you also find **+ Work package** and **+ Summary** (top level) and **Delete WBS…**, which deletes the WBS with its summary elements; the work packages stay in the other WBSes.
 - A summary element's form has **+ Work package** and **+ Summary** too: they add a sub-element to it.
 - **Input products** and **Output products** in an element's form list the products it uses and produces (see [Products](#products)). Pick a product and, optionally, one of its configuration identifiers, then **Add input** or **Add output**; change the configuration in the list, or × to remove it.
@@ -174,7 +177,7 @@ A **product view** is a saved filter with a name, such as "GFI documents": only 
 
 ## Gantt chart
 
-The Gantt chart shows a plan's tasks with their hierarchy, task IDs and predecessors.
+The Gantt chart shows a plan's tasks with their hierarchy, task IDs and predecessors. Drag the line between two column headings to make a column wider or narrower; the width stays while the panel is open.
 
 **Tasks**
 
@@ -188,12 +191,15 @@ The task dialog sets the task's:
 
 - name;
 - start, duration and unit (hours, days, weeks, months, years);
+- progress: how much is done, in percent. Type it, or click **0%**, **25%**, **50%**, **75%** or **100%**;
 - parent;
 - ownership (internal or external);
 - predecessors;
 - notes.
 
-Activity dates come from their subtasks and cannot be edited directly.
+The Gantt's table shows each task's ID, name, start, duration, progress and predecessors.
+
+Activity dates come from their subtasks and cannot be edited directly. So does an activity's progress: the mean of its subtasks' progress, where longer tasks count more. The bars show the done part darker. Progress is not a change to the schedule: it needs no approval, also for tasks used under AGREEMENT. The progress of an external task is set in its owner plan.
 
 **Viewing**
 
@@ -314,7 +320,7 @@ The available elements are on the left. Drag one into the report, or click it to
 - **Text and pictures**: your own headings, texts and pictures.
 - **Pages**: an index, page breaks, headers and footers (see [Pages of the PDF](#pages-of-the-pdf)).
 - **Project content**: you choose in the element's settings which one it shows. If the project has only one, it is already chosen.
-  - **Plan**: a plan as its Gantt panel shows it: the task columns with predecessors, bars, dependencies (red when the successor is too early), proposed dates, compared baselines and the today line. The chart is fitted to the width of the page. Status badges are not shown.
+  - **Plan**: a plan as its Gantt panel shows it: the task columns with progress and predecessors, bars, dependencies (red when the successor is too early), proposed dates, compared baselines and the today line. The chart is fitted to the width of the page. Status badges are not shown.
   - **WBS**: a work breakdown structure as a graph, arranged like its panel: the top level in a row and the elements below in columns. When the top level is wider than the page, it continues in another row. Its settings have a caption, shown below the graph, and **Dependencies between the elements**, which is off to begin with.
   - **Timeline**: a timeline with its bars and callouts.
   - **Activity network**: the work packages from left to right in the order of their dependencies. Those without dependencies are listed below. The arrangement is made for the report and does not follow the places in the panel. Long networks are scaled down to the page, so use a large page in landscape.

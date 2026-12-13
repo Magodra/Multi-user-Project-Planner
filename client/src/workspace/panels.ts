@@ -36,6 +36,9 @@ export interface WorkspaceActions {
   /** The Project panel's metric widgets, in order (saved with the workspace). */
   metricWidgets: MetricWidget[];
   setMetricWidgets(widgets: MetricWidget[]): void;
+  /** The plan last chosen for a work package's new task (saved with the workspace). */
+  taskPlanId: string | null;
+  setTaskPlanId(planId: string): void;
   /** A plan was renamed (`newName`) or deleted (null): retitle or close its panels. */
   planChanged(planId: string, oldName: string, newName: string | null): void;
   /** WBS projects of the workspace's project (shared by the top bar, tree and WBS panels). */
@@ -73,6 +76,8 @@ export const WorkspaceActionsContext = createContext<WorkspaceActions>({
   setProjectExpanded: () => undefined,
   metricWidgets: DEFAULT_METRIC_WIDGETS,
   setMetricWidgets: () => undefined,
+  taskPlanId: null,
+  setTaskPlanId: () => undefined,
   planChanged: () => undefined,
   wbsProjects: [],
   reloadWBSProjects: () => Promise.resolve(),

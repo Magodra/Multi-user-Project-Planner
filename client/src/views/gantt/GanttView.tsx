@@ -69,6 +69,7 @@ function buildRows(view: PlanView, agreed: Baseline | null, canEdit: boolean): G
         end: toDisplayDate(t.end, t.granularity),
         kind,
         number: String(t.taskNumber),
+        progress: (t.progress ?? 0) / 100,
         predecessors: predecessorText(view, t.id),
         durationLabel: kind === "milestone" ? "◆" : `${t.duration} ${t.granularity}`,
         locked: !canEdit || kind === "activity",
@@ -101,6 +102,7 @@ function buildRows(view: PlanView, agreed: Baseline | null, canEdit: boolean): G
       end: toDisplayDate(t.end, t.granularity),
       kind,
       number: String(r.taskNumber),
+      progress: (t.progress ?? 0) / 100,
       predecessors: predecessorText(view, t.id),
       durationLabel: kind === "milestone" ? "◆" : `${t.duration} ${t.granularity}`,
       // An activity's dates follow its subtasks in the owner plan; it cannot be dragged here.

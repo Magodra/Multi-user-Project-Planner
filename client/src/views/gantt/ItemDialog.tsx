@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import {
   GRANULARITIES,
   type Granularity,
@@ -15,6 +15,7 @@ import {
 } from "@planning/shared";
 import { api } from "../../api/client";
 import { Dialog, DialogTabs, ErrorText, Field, useAction } from "../../components/ui";
+import { ProgressField } from "../../components/ProgressField";
 import { otherPlanPredecessors } from "./predecessors";
 import { PredecessorsField } from "./PredecessorsField";
 import { TaskApprovals } from "../approvals/TaskApprovals";
@@ -28,22 +29,56 @@ interface Props {
   /** Existing item to edit, or null to create. */
   item: Task | null;
   defaultParentId?: string | null;
+  /** A new task's starting values (e.g. from a work package). */
+  defaults?: NewTaskDefaults;
+  /** Shown above the fields of a new task, e.g. a choice of plan (which then changes `view`). */
+  planPicker?: ReactNode;
+  /** Save is not possible yet (e.g. the chosen plan is still loading). */
+  saveDisabled?: boolean;
   onClose(): void;
 }
 
+export interface NewTaskDefaults {
+  name?: string;
+  /** Predecessor notation, suggested for the plan of `view`. */
+  predecessors?: string;
+  /** The work package the new task is linked to. */
+  wbsWorkPackageId?: string;
+  /** Shown below the predecessors, e.g. why some are not suggested. */
+  hint?: string;
+}
+
 /** Create/edit a plan item, plus its acceptance and sharing actions. */
-export function ItemDialog({ view, item, defaultParentId = null, onClose }: Props) {
+export function ItemDialog({
+  view,
+  item,
+  defaultParentId = null,
+  defaults,
+  planPicker,
+  saveDisabled = false,
+  onClose,
+}: Props) {
   const canEdit = view.myRoles.some((r) => r === "ADMIN" || r === "PLAN_OWNER" || r === "EDITOR");
   const kind = item ? view.kinds[item.id] : "task";
-  const [name, setName] = useState(item?.name ?? "");
+  const [name, setName] = useState(item?.name ?? defaults?.name ?? "");
   const [granularity, setGranularity] = useState<Granularity>(item?.granularity ?? "days");
   const [start, setStart] = useState(item?.start ?? startOfUnit(nowIso(), "days"));
   const [duration, setDuration] = useState(item?.duration ?? 5);
   const [ownership, setOwnership] = useState(item?.ownership ?? "INTERNAL");
   const [notes, setNotes] = useState(item?.notes ?? "");
+  const [progress, setProgress] = useState(item?.progress ?? 0);
   const [parentId, setParentId] = useState<string | null>(item ? item.parentId : defaultParentId);
   const initialPredecessors = item ? predecessorText(view, item.id) : "";
-  const [predecessors, setPredecessors] = useState(initialPredecessors);
+  const [predecessors, setPredecessors] = useState(
+    item ? initialPredecessors : (defaults?.predecessors ?? ""),
+  );
+  // A new task whose plan is changed: the parent and the suggested predecessors are the new plan's.
+  const [shownPlanId, setShownPlanId] = useState(view.plan.id);
+  if (shownPlanId !== view.plan.id) {
+    setShownPlanId(view.plan.id);
+    setParentId(defaultParentId);
+    setPredecessors(defaults?.predecessors ?? "");
+  }
   const parsedPredecessors = parsePredecessors(predecessors);
   const [reason, setReason] = useState("");
   const [tab, setTab] = useState<TaskDialogTab>("details");
@@ -70,6 +105,7 @@ export function ItemDialog({ view, item, defaultParentId = null, onClose }: Prop
           ownership,
           ...(kind !== "activity" ? { start, duration, granularity } : {}),
           ...(proposes && { reason }),
+          ...(kind !== "activity" && progress !== (item.progress ?? 0) && { progress }),
         });
         if (parentId !== item.parentId) {
           const fresh = (await api.plans.view(view.plan.id)).items.find((t) => t.id === item.id)!;
@@ -86,6 +122,8 @@ export function ItemDialog({ view, item, defaultParentId = null, onClose }: Prop
             granularity,
             notes,
             ownership,
+            ...(progress > 0 && { progress }),
+            ...(defaults?.wbsWorkPackageId && { wbsWorkPackageId: defaults.wbsWorkPackageId }),
           })
         ).id;
       }
@@ -148,7 +186,7 @@ export function ItemDialog({ view, item, defaultParentId = null, onClose }: Prop
               type="button"
               className="pp-primary"
               onClick={save}
-              disabled={busy || !name || !parsedPredecessors.ok}
+              disabled={busy || saveDisabled || !name || !parsedPredecessors.ok}
             >
               {proposes ? "Propose change" : "Save"}
             </button>
@@ -162,6 +200,7 @@ export function ItemDialog({ view, item, defaultParentId = null, onClose }: Prop
       {item && tab === "audit" && <TaskAuditLog itemId={item.id} granularity={item.granularity} />}
       {/* Hidden, not removed: unsaved edits stay when looking at the audit log. */}
       <div hidden={tab !== "details"}>
+        {!item && planPicker}
         <Field label="Name">
           <input
             name="taskName"
@@ -203,7 +242,17 @@ export function ItemDialog({ view, item, defaultParentId = null, onClose }: Prop
           disabled={!canEdit}
           otherPlanLinks={item ? otherPlanPredecessors(view, item.id) : []}
         />
+        {!item && defaults?.hint && <p className="pp-hint">{defaults.hint}</p>}
         {kind === "activity" && <p className="pp-hint">Activity dates follow its subtasks.</p>}
+        <ProgressField
+          name="taskProgress"
+          value={progress}
+          onChange={setProgress}
+          disabled={!canEdit}
+          {...(kind === "activity" && {
+            rolledUp: "The progress of an activity follows its subtasks, weighted by their length.",
+          })}
+        />
         {proposes && (
           <>
             <p className="pp-hint pp-proposal-note">

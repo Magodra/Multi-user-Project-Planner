@@ -111,6 +111,7 @@ export class ItemService {
         ownership: input.ownership,
         agreementState: "NONE",
         ...(input.wbsWorkPackageId ? { wbsWorkPackageId: input.wbsWorkPackageId } : {}),
+        ...(input.progress !== undefined && { progress: input.progress }),
         ...makeSchedule(input.start, input.duration, input.granularity, calendar),
       };
       await tx.save("task", task);
@@ -146,6 +147,8 @@ export class ItemService {
       if (input.duration === 0 && children > 0) {
         throw new RuleViolationError("An activity cannot become a milestone");
       }
+      if (input.progress !== undefined && children > 0 && input.progress !== task.progress)
+        throw new RuleViolationError("An activity's progress follows its subtasks");
       if (input.ownership === "INTERNAL" && task.ownership === "EXTERNAL") {
         const refs = await tx.query("planItemReference", { itemId });
         if (refs.length > 0)
@@ -162,6 +165,7 @@ export class ItemService {
         ...(input.notes !== undefined && { notes: input.notes }),
         ...(input.ownership !== undefined && { ownership: input.ownership }),
         ...(input.wbsWorkPackageId !== undefined && { wbsWorkPackageId: input.wbsWorkPackageId }),
+        ...(input.progress !== undefined && children === 0 && { progress: input.progress }),
         ...(applySchedule && schedule),
       });
       const fieldsChanged =
@@ -176,8 +180,22 @@ export class ItemService {
           task,
           updated,
           "update",
-          uses.length > 0 ? { name: input.name, notes: input.notes } : changes,
+          uses.length > 0
+            ? { name: input.name, notes: input.notes, progress: input.progress }
+            : changes,
         );
+      else if ((updated.progress ?? 0) !== (task.progress ?? 0)) {
+        // Progress is not part of the schedule: open requests stay, activities roll up.
+        await tx.save("task", updated);
+        await rollUpPlan(tx, task.projectId, task.planId);
+        await this.audit.record(tx, ctx, {
+          projectId: task.projectId,
+          entityType: "task",
+          entityId: task.id,
+          action: "update",
+          details: { progress: updated.progress },
+        });
+      }
       const proposal =
         uses.length > 0
           ? await proposeOwnerScheduleChange(
@@ -195,6 +213,12 @@ export class ItemService {
     this.events.emit(await this.eventFor(saved.task, "update", existing));
     this.emitProposal(saved.proposal);
     return saved.task;
+  }
+
+  /** Set the percent done of a task (not an activity: its progress is rolled up). */
+  async setProgress(ctx: ServiceContext, itemId: string, progress: number): Promise<Task> {
+    const task = await mustGet(this.storage, "task", itemId);
+    return this.update(ctx, itemId, { version: task.version, progress });
   }
 
   /** Move in time (keeping the duration) and/or in the hierarchy. Moving an activity moves its subtasks. */

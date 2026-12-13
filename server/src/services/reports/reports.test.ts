@@ -585,6 +585,15 @@ describe.each(serviceBackends)("Reports on $name", (backend) => {
     expect(await run(def, "html")).toContain("<h2>Member list</h2>");
   });
 
+  it("draws the done part of a bar darker", async () => {
+    const task = await f.task("Half done", { duration: 10 });
+    const def = await report({ kind: "plan", planId: f.planA.id });
+    // The task colour #537cfa with 25% black.
+    expect(await run(def, "html")).not.toContain("#3e5dbc");
+    await f.services.items.setProgress(f.alice, task.id, 50);
+    expect(await run(def, "html")).toContain("#3e5dbc");
+  });
+
   it("shades the non-working days of a plan drawn in days", async () => {
     await f.task("Two weeks", { duration: 10 });
     const def = await report({ kind: "plan", planId: f.planA.id });
@@ -617,7 +626,9 @@ describe.each(serviceBackends)("Reports on $name", (backend) => {
     });
     const html = await run(await report({ kind: "plan", planId: f.planA.id }), "html");
     const texts = [...html.matchAll(/<text [^>]*>(.*?)<\/text>/g)].map((m) => m[1]);
-    expect(texts).toEqual(expect.arrayContaining(["Predecessors", "Duration", "10 days"]));
+    expect(texts).toEqual(
+      expect.arrayContaining(["Predecessors", "Duration", "10 days", "Progress", "0%"]),
+    );
     // A calendar in two rows.
     expect(texts).toEqual(expect.arrayContaining(["December 2026", "W51", "W53", "W1"]));
     // Names in the columns and on the bars; a milestone has no bar.

@@ -26,6 +26,8 @@ export interface GanttRow {
   start: Date;
   end: Date;
   kind: ItemKind | "group";
+  /** Done, 0–1: drawn as the filled part of the bar. */
+  progress: number;
   /** Local task ID shown in the grid (own and external tasks); empty for groups. */
   number: string;
   /** Predecessors in task-ID notation, e.g. "2SS-1w; 4FS+3d". */
@@ -149,7 +151,7 @@ export function createGanttAdapter(callbacks: GanttCallbacks): GanttAdapter {
   gantt.config.open_tree_initially = true;
   gantt.config.drag_progress = false;
   gantt.config.drag_links = true;
-  gantt.config.show_progress = false;
+  gantt.config.show_progress = true;
   gantt.config.details_on_dblclick = false;
   gantt.config.round_dnd_dates = true;
   gantt.config.columns = [
@@ -158,27 +160,54 @@ export function createGanttAdapter(callbacks: GanttCallbacks): GanttAdapter {
       label: "ID",
       align: "right",
       width: 40,
+      min_width: 30,
+      resize: true,
       template: (t: Task) => escapeHTML((t as RowData).pp?.number ?? ""),
     },
-    { name: "text", label: "Task", tree: true, width: 200, resize: true },
-    { name: "start_date", label: "Start", align: "center", width: 90 },
+    { name: "text", label: "Task", tree: true, width: 200, min_width: 80, resize: true },
+    {
+      name: "start_date",
+      label: "Start",
+      align: "center",
+      width: 110,
+      min_width: 60,
+      resize: true,
+    },
     {
       name: "dur",
       label: "Duration",
       align: "center",
-      width: 80,
+      width: 100,
+      min_width: 50,
+      resize: true,
       template: (t: Task) => escapeHTML((t as RowData).pp?.durationLabel ?? ""),
+    },
+    {
+      name: "done",
+      label: "Progress",
+      align: "right",
+      width: 70,
+      min_width: 40,
+      resize: true,
+      template: (t: Task) => {
+        const row = (t as RowData).pp;
+        return row && row.kind !== "group" ? `${Math.round(row.progress * 100)}%` : "";
+      },
     },
     {
       name: "predecessors",
       label: "Predecessors",
       width: 100,
+      min_width: 50,
+      resize: true,
       template: (t: Task) => escapeHTML((t as RowData).pp?.predecessors ?? ""),
     },
     {
       name: "status",
       label: "",
       width: 130,
+      min_width: 40,
+      resize: true,
       template: allowRawHTML((t: Task) =>
         ((t as RowData).pp?.badges ?? [])
           .map(
@@ -390,6 +419,7 @@ export function createGanttAdapter(callbacks: GanttCallbacks): GanttAdapter {
                 ? "project"
                 : "task",
           open: true,
+          progress: r.progress,
           readonly: r.locked,
           pp: r,
         })),

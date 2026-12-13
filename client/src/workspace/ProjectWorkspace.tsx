@@ -301,6 +301,15 @@ export function ProjectWorkspace() {
     },
     [saveLayout],
   );
+  const setTaskPlanId = useCallback(
+    (taskPlanId: string) => {
+      if (viewStateRef.current.taskPlanId === taskPlanId) return;
+      viewStateRef.current = { ...viewStateRef.current, taskPlanId };
+      setViewState(viewStateRef.current);
+      saveLayout();
+    },
+    [saveLayout],
+  );
   const planChanged = useCallback((planId: string, oldName: string, newName: string | null) => {
     const dock = dockRef.current;
     if (!dock) return;
@@ -332,6 +341,8 @@ export function ProjectWorkspace() {
       setProjectExpanded,
       metricWidgets: viewState.metricWidgets ?? DEFAULT_METRIC_WIDGETS,
       setMetricWidgets,
+      taskPlanId: viewState.taskPlanId ?? null,
+      setTaskPlanId,
       planChanged,
       wbsProjects,
       reloadWBSProjects,
@@ -354,6 +365,7 @@ export function ProjectWorkspace() {
       viewState,
       setProjectExpanded,
       setMetricWidgets,
+      setTaskPlanId,
       planChanged,
       wbsProjects,
       reloadWBSProjects,

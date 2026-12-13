@@ -340,6 +340,30 @@ describe.each(serviceBackends)("MCP server on $name", (backend) => {
     ]);
   });
 
+  it("sets the progress of tasks and work packages", async () => {
+    const task = await f.task("Build");
+    const set = await call("set_task_progress", { itemId: task.id, progress: 75 });
+    expect(set.isError).toBe(false);
+    expect(set.json()).toMatchObject({ id: task.id, progress: 75 });
+    expect((await call("set_task_progress", { itemId: task.id, progress: 120 })).isError).toBe(
+      true,
+    );
+    const wbs = await f.services.wbs.createWBSProject(f.admin, f.project.id, {
+      name: "Work",
+      description: "",
+      projectNumber: 1,
+    });
+    const wp = await f.services.wbs.createElement(f.admin, wbs.id, {
+      wbsProjectId: wbs.id,
+      title: "Welding",
+    });
+    const element = await call("set_wbs_element_progress", { elementId: wp.id, progress: 40 });
+    expect(element.json()).toMatchObject({ id: wp.id, progress: 40 });
+    expect((await call("get_wbs_project", { wbsProjectId: wbs.id })).json()).toMatchObject({
+      progress: 40,
+    });
+  });
+
   it("refuses WBS access without a role in the project", async () => {
     const wbs = await f.services.wbs.createWBSProject(f.alice, f.project.id, {
       name: "A",

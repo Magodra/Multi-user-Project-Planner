@@ -135,8 +135,8 @@ export async function rollUpPlan(
     if (r.parentId === null) continue;
     const item = await tx.get("task", r.itemId);
     if (item) {
-      const { start, end, duration, granularity } = item;
-      placed.push({ parentId: r.parentId, start, end, duration, granularity });
+      const { start, end, duration, granularity, progress } = item;
+      placed.push({ parentId: r.parentId, start, end, duration, granularity, progress });
     }
   }
   for (const changed of rollUpActivities(tasks, calendar, placed)) await tx.save("task", changed);

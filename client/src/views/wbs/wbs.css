@@ -8,6 +8,8 @@
 .pp-wbs-main {
   flex: 1;
   min-width: 0;
+  /* .pp-wbs wraps: a flex line is as tall as its tallest item (a long form), not the panel. */
+  max-height: 100%;
   display: flex;
   flex-direction: column;
   padding: 0.4rem;
@@ -37,6 +39,41 @@
 .pp-wbs-title {
   font-weight: 500;
 }
+/* Elements have a fixed size (ELEMENT_STYLE): long titles are cut after three lines. */
+.grv-node.pp-wbs-container .pp-wbs-title,
+.grv-node.pp-wbs-package .pp-wbs-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+}
+/* A work package's usage (its lower right label): input products, output products, connected tasks.
+   Labels ignore the pointer; this one takes it, so the icons' tooltips show. */
+.pp-wbs-graph .grv-label--bottom-right {
+  pointer-events: auto;
+}
+.pp-wbs-usage {
+  display: flex;
+  gap: 0.3rem;
+  line-height: 0;
+}
+.pp-wbs-usage-icon {
+  color: var(--pp-muted);
+  opacity: 0.35;
+}
+.pp-wbs-usage-icon.pp-on {
+  opacity: 1;
+}
+.pp-wbs-usage-inputs.pp-on {
+  color: #1d4ed8;
+}
+.pp-wbs-usage-outputs.pp-on {
+  color: #15803d;
+}
+.pp-wbs-usage-tasks.pp-on {
+  color: #b45309;
+}
 .grv-node.pp-wbs-root {
   --grv-node-fill: var(--pp-primary);
   --grv-node-stroke: var(--pp-primary);
@@ -55,6 +92,7 @@
   flex: none;
   width: 20rem;
   max-width: 45%;
+  max-height: 100%;
   overflow-y: auto;
   border-left: 1px solid var(--pp-border);
   padding: 0.6rem 0.8rem;
@@ -241,4 +279,16 @@
   color: var(--pp-primary);
   text-align: left;
   cursor: pointer;
+}
+
+/* A form section's heading with a button beside it (Connected tasks: + Task). */
+.pp-wbs-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+.pp-wbs-section-head > button {
+  font-size: 0.8rem;
+  padding: 0.1rem 0.4rem;
 }

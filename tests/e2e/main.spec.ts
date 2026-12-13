@@ -1022,6 +1022,24 @@ test("the working days of a plan are set in its dialog and shaded in its Gantt",
   await page.getByRole("button", { name: "Save", exact: true }).click();
   const bar = page.locator(".gantt_task_line");
   await expect(bar).toBeVisible();
+  // The grid's columns can be made wider, also Start and Duration, and stay so after a reload.
+  for (const name of ["start_date", "dur"]) {
+    const head = page.locator(`.gantt_grid_head_cell[data-column-name="${name}"]`);
+    const before = (await head.boundingBox())!;
+    const index = await head.evaluate((el) => [...el.parentElement!.children].indexOf(el));
+    const handle = page.locator(`.gantt_grid_column_resize_wrap[column_index="${index}"]`);
+    const at = (await handle.boundingBox())!;
+    await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(at.x + at.width / 2 + 40, at.y + at.height / 2, { steps: 8 });
+    await page.mouse.up();
+    await expect
+      .poll(async () => (await head.boundingBox())!.width)
+      .toBeGreaterThan(before.width + 30);
+  }
+  const wide = (await page
+    .locator('.gantt_grid_head_cell[data-column-name="start_date"]')
+    .boundingBox())!.width;
   const shaded = page.locator(".gantt_task_cell.pp-non-working");
   await expect(shaded.first()).toBeAttached();
   const weekends = await shaded.count();
@@ -1057,6 +1075,10 @@ test("the working days of a plan are set in its dialog and shaded in its Gantt",
     .toBe(true);
   await expect.poll(async () => (await bar.boundingBox())!.width).toBeLessThan(width);
   await page.screenshot({ path: info.outputPath("gantt.png") });
+  expect(
+    (await page.locator('.gantt_grid_head_cell[data-column-name="start_date"]').boundingBox())!
+      .width,
+  ).toBeCloseTo(wide, 0);
 
   await edit();
   await expect(days.first()).toBeEnabled();
@@ -1293,6 +1315,165 @@ test("WBS: activity network visualization", async ({ page }) => {
   // 4. Verifying visualization updates
 });
 
+test("progress of tasks and work packages, with quick buttons and roll-ups", async ({
+  page,
+}, info) => {
+  await signIn(page);
+  const projectName = `Progress ${info.project.name} ${Date.now()}`;
+  await addProject(page, projectName);
+  await page.getByRole("link", { name: projectName }).click();
+  await addPlan(page, "Build");
+  await page.getByRole("button", { name: "Build", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  for (const name of ["Phase", "Work"]) {
+    await page.getByRole("button", { name: "+ Task", exact: true }).click();
+    await dialog.getByLabel("Name", { exact: true }).fill(name);
+    if (name === "Work") await dialog.getByLabel("Parent", { exact: true }).selectOption("Phase");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+  }
+  // A quick button sets the progress; the bar shows the done part.
+  await page.locator(".gantt_row", { hasText: "Work" }).dblclick();
+  await dialog
+    .getByRole("group", { name: "Set progress" })
+    .getByRole("button", { name: "50%" })
+    .click();
+  await expect(dialog.getByLabel("Progress (%)", { exact: true })).toHaveValue("50");
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  const done = page
+    .locator(".gantt_task_line", { hasText: "Work" })
+    .locator(".gantt_task_progress");
+  await expect.poll(async () => (await done.boundingBox())?.width ?? 0).toBeGreaterThan(10);
+  // The activity rolls it up and cannot be set.
+  await page.locator(".gantt_row", { hasText: "Phase" }).dblclick();
+  await expect(dialog.getByLabel("Progress (%)", { exact: true })).toHaveValue("50");
+  await expect(dialog.getByLabel("Progress (%)", { exact: true })).toBeDisabled();
+  await expect(dialog.getByRole("group", { name: "Set progress" })).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("activity.png") });
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+
+  // A work package's progress, rolled up to its summary element and the WBS.
+  await page.locator(".pp-topbar summary", { hasText: "WBS" }).click();
+  await page.getByRole("button", { name: "+ New WBS…", exact: true }).click();
+  await dialog.getByLabel("Title", { exact: true }).fill("Crane");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  const form = page.getByRole("complementary", { name: "WBS element" });
+  const toolbar = page.locator(".pp-wbs-main .pp-toolbar");
+  for (const [title, button] of [
+    ["Frame", "+ Work package"],
+    ["Hook", "+ Work package"],
+  ] as const) {
+    await toolbar.getByRole("button", { name: button, exact: true }).click();
+    await form.getByLabel("Title", { exact: true }).fill(title);
+    await form.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(form.locator("h3")).toContainText(title);
+  }
+  await form
+    .getByRole("group", { name: "Set progress" })
+    .getByRole("button", { name: "100%" })
+    .click();
+  await form.getByRole("button", { name: "Save", exact: true }).click();
+  const label = (text: string) =>
+    page.locator(".pp-wbs-graph .grv-label--top-right", { hasText: new RegExp(`^${text}$`) });
+  await expect(label("100%")).toBeVisible();
+  // The WBS: the mean of the work packages.
+  await expect(label("50%")).toBeVisible();
+  await page.screenshot({ path: info.outputPath("wbs.png") });
+});
+
+test("work package icons, and a new task for a work package with suggested predecessors", async ({
+  page,
+}, info) => {
+  await signIn(page);
+  const projectName = `WP task ${info.project.name} ${Date.now()}`;
+  await addProject(page, projectName);
+  await page.getByRole("link", { name: projectName }).click();
+  await addPlan(page, "Other");
+  await addPlan(page, "Delivery");
+  await page.getByRole("tab", { name: "Delivery", exact: true }).click();
+  await page.getByRole("button", { name: "+ Task", exact: true }).click();
+  await page.getByLabel("Name", { exact: true }).fill("Survey");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  // The Gantt's table has a Progress column.
+  await expect(page.locator(".gantt_grid_head_cell", { hasText: "Progress" })).toBeVisible();
+  await expect(page.locator(".gantt_row", { hasText: "Survey" })).toContainText("0%");
+
+  await page.locator(".pp-topbar summary", { hasText: "WBS" }).click();
+  await page.getByRole("button", { name: "+ New WBS…", exact: true }).click();
+  await page.getByRole("dialog").getByLabel("Title", { exact: true }).fill("Site");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  const form = page.getByRole("complementary", { name: "WBS element" });
+  const node = (text: string) => page.locator(".grv-node", { hasText: text });
+  for (const [title, button] of [
+    ["Groundwork", "+ Work package"],
+    ["Foundation", "+ Work package"],
+    ["Phase", "+ Summary"],
+  ] as const) {
+    await page
+      .locator(".pp-wbs-main .pp-toolbar")
+      .getByRole("button", { name: button, exact: true })
+      .click();
+    await expect(form.locator("h3")).toContainText("New ");
+    await form.getByLabel("Title", { exact: true }).fill(title);
+    await form.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(form.locator("h3")).toContainText(title);
+  }
+  // Summary elements and work packages are drawn the same size.
+  const size = async (text: string) => {
+    const box = (await node(text).boundingBox())!;
+    return [Math.round(box.width), Math.round(box.height)];
+  };
+  expect(await size("Phase")).toEqual(await size("Groundwork"));
+  // Work packages show their usage as icons, dimmed when unused; summary elements show none.
+  const icon = (text: string, kind: string) => node(text).locator(`.pp-wbs-usage-${kind}`);
+  await expect(icon("Groundwork", "tasks")).toHaveAttribute("title", "Connected tasks: 0");
+  await expect(icon("Groundwork", "tasks")).not.toHaveClass(/pp-on/);
+  await expect(node("Phase").locator(".pp-wbs-usage")).toHaveCount(0);
+
+  // Groundwork comes before Foundation (FS).
+  await node("Groundwork").click();
+  await node("Foundation").click({ modifiers: ["Control"] });
+  await page
+    .locator(".pp-wbs-main .pp-toolbar")
+    .getByRole("button", { name: "Link", exact: true })
+    .click();
+  await expect(
+    page.getByRole("status").filter({ hasText: "Added 1 Finish-to-Start dependency" }),
+  ).toBeVisible();
+
+  // + Task under Connected tasks: the task dialog, in a chosen plan, named after the work package.
+  await node("Groundwork").click();
+  const connected = form.getByRole("region", { name: "Connected tasks", exact: true });
+  await connected.getByRole("button", { name: "+ Task", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Plan", { exact: true }).selectOption({ label: "Delivery" });
+  await expect(dialog.getByLabel("Name", { exact: true })).toHaveValue("Groundwork");
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(connected.getByRole("listitem")).toHaveCount(1);
+  await expect(icon("Groundwork", "tasks")).toHaveClass(/pp-on/);
+  await expect(icon("Groundwork", "tasks")).toHaveAttribute("title", "Connected tasks: 1");
+
+  // Foundation's task: Groundwork's task (ID 2 in Delivery) is suggested as its predecessor,
+  // and the last chosen plan is chosen again.
+  await node("Foundation").click();
+  await connected.getByRole("button", { name: "+ Task", exact: true }).click();
+  await expect(dialog.getByLabel("Plan", { exact: true })).toHaveValue(/.+/);
+  await expect(dialog.locator("select[name=taskPlanId] option:checked")).toHaveText("Delivery");
+  await expect(dialog.getByLabel("Predecessors", { exact: true })).toHaveValue("2");
+  // In another plan the predecessor cannot be used: the dialog says where it is.
+  await dialog.getByLabel("Plan", { exact: true }).selectOption({ label: "Other" });
+  await expect(dialog.getByLabel("Predecessors", { exact: true })).toHaveValue("");
+  await expect(dialog).toContainText("not in this plan: Groundwork (Delivery)");
+  await dialog.getByLabel("Plan", { exact: true }).selectOption({ label: "Delivery" });
+  await expect(dialog.getByLabel("Predecessors", { exact: true })).toHaveValue("2");
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await page.getByRole("tab", { name: "Delivery", exact: true }).click();
+  await expect(page.locator(".gantt_row", { hasText: "Foundation" })).toContainText("2");
+});
+
 test("build a WBS in the graph, edit elements in the form and link a task", async ({
   page,
 }, info) => {
@@ -1409,7 +1590,7 @@ test("build a WBS in the graph, edit elements in the form and link a task", asyn
   // Linked again, the list of the open form follows at once.
   // The form takes part of the panel: fit the graph, so the work package is in view.
   await page.getByRole("button", { name: "Reset layout", exact: true }).click();
-  await expect(node("Frame")).toBeInViewport({ ratio: 1 });
+  await expect(node("Frame")).toBeInViewport({ ratio: 0.99 }); // 1 fails on rounding
   await dragWithMouse(
     page,
     page.locator(".pp-outline-row", { hasText: "Weld frame" }),

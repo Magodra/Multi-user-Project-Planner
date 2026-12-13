@@ -2,7 +2,13 @@
  * One WBS as a tree of nodes (pure logic, no I/O): its summary elements and
  * every work package of the project, each at its placement in that WBS.
  */
-import type { UUID, WBSElement, WBSNode, WBSPlacement } from "@planning/shared";
+import {
+  type UUID,
+  type WBSElement,
+  type WBSNode,
+  type WBSPlacement,
+  wbsProgress,
+} from "@planning/shared";
 import { ValidationError } from "./errors.js";
 
 /** Max depth of a WBS, a safety limit. */
@@ -48,10 +54,13 @@ export function buildNodes(
         sortOrder: i + 1,
         calculatedWBSCode: code,
         masterWBSCode: null,
+        progress: e.isWorkPackage ? (e.progress ?? 0) : null,
       });
       visit(e.id, `${code}.`);
     });
   visit(null, "");
+  // A summary element's progress: the mean of the work packages below it.
+  for (const n of nodes) if (!n.isWorkPackage) n.progress = wbsProgress(descendants(nodes, n.id));
   return nodes;
 }
 

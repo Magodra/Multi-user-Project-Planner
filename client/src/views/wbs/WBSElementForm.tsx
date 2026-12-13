@@ -3,6 +3,7 @@
  * its dependencies. Structure changes (add, move, indent, delete) are made in
  * the graph, from the node's menu.
  */
+import { ProgressField } from "../../components/ProgressField";
 import { useEffect, useRef, useState } from "react";
 import {
   type UpdateWBSDependencyInput,
@@ -75,7 +76,7 @@ export function WBSElementForm({
   /** Without it the form only shows the data. */
   canEdit: boolean;
   busy: boolean;
-  onSave(input: { title: string; description: string }): void;
+  onSave(input: { title: string; description: string; progress?: number }): void;
   onClose(): void;
   /** Show another element (the other end of a dependency). */
   onSelectElement(id: string): void;
@@ -100,11 +101,19 @@ export function WBSElementForm({
   }, [focusTitle, busy, onFocused]);
   const [title, setTitle] = useState(element.title);
   const [description, setDescription] = useState(element.description ?? "");
+  const [progress, setProgress] = useState(element.progress);
 
-  const changed = title !== element.title || description !== (element.description ?? "");
+  const progressChanged = element.isWorkPackage && progress !== element.progress;
+  const changed =
+    title !== element.title || description !== (element.description ?? "") || progressChanged;
   const canSave = changed && title.trim() !== "" && !busy;
   const save = () => {
-    if (canSave) onSave({ title: title.trim(), description });
+    if (canSave)
+      onSave({
+        title: title.trim(),
+        description,
+        ...(progressChanged && progress !== null && { progress }),
+      });
   };
 
   const incoming = dependencies.filter((d) => d.toElementId === element.id);
@@ -188,6 +197,16 @@ export function WBSElementForm({
               onChange={(e) => setDescription(e.target.value)}
             />
           </Field>
+          <ProgressField
+            name="wbsElementProgress"
+            value={progress}
+            onChange={setProgress}
+            disabled={!canEdit}
+            {...(!element.isWorkPackage && {
+              rolledUp:
+                "The progress of a summary element is the mean of the work packages below it.",
+            })}
+          />
           {canEdit && (
             <div className="pp-row">
               <button type="submit" className="pp-primary" disabled={!canSave}>
@@ -199,6 +218,7 @@ export function WBSElementForm({
                 onClick={() => {
                   setTitle(element.title);
                   setDescription(element.description ?? "");
+                  setProgress(element.progress);
                 }}
               >
                 Reset
@@ -208,7 +228,14 @@ export function WBSElementForm({
         </fieldset>
       </form>
 
-      {element.isWorkPackage && <WorkPackageTasksSection elementId={element.id} />}
+      {element.isWorkPackage && (
+        <WorkPackageTasksSection
+          workPackage={element}
+          elements={elements}
+          dependencies={dependencies}
+          canAdd={canEdit}
+        />
+      )}
       <section aria-label="Incoming dependencies">
         <h4>Incoming dependencies (predecessors)</h4>
         {rows(incoming, (d) => d.fromElementId)}
@@ -281,6 +308,7 @@ function AddButtons({
  */
 export function WBSProjectForm({
   wbs,
+  progress,
   canEdit,
   busy,
   onSave,
@@ -289,6 +317,8 @@ export function WBSProjectForm({
   onClose,
 }: {
   wbs: WBSProject;
+  /** Rolled up: the mean of the project's work packages. */
+  progress: number | null;
   /** Without it the form only shows the data. */
   canEdit: boolean;
   busy: boolean;
@@ -332,6 +362,12 @@ export function WBSProjectForm({
         </button>
       </header>
       <p className="pp-hint">WBS: one way of arranging the project's work packages.</p>
+      <ProgressField
+        name="wbsProgress"
+        value={progress}
+        onChange={() => undefined}
+        rolledUp="The progress of a WBS is the mean of the project's work packages."
+      />
       <form
         onSubmit={(e) => {
           e.preventDefault();

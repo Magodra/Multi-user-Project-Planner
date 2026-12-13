@@ -14,10 +14,10 @@ import { useDroppable } from "@dnd-kit/core";
 import type { GraphEvents, GraphView, Id } from "ar-graph-view";
 import { Graph } from "ar-graph-view/react";
 import "ar-graph-view/graphview.css";
-import type { UUID, WBSDependency, WBSNode } from "@planning/shared";
+import { type UUID, type WBSDependency, type WBSNode, wbsProgress } from "@planning/shared";
 import { api } from "../../api/client";
 import { ErrorText } from "../../components/ui";
-import { useProject } from "../../workspace/ProjectContext";
+import { useLive, useProject } from "../../workspace/ProjectContext";
 import {
   type PlanItemDragData,
   type WBSDropData,
@@ -92,6 +92,9 @@ export async function dropOnWBS(
   handle.linked(item.name);
 }
 
+/** Changes that can alter a work package's usage icons. */
+const USAGE_SOURCES = new Set(["task", "plan", "productLink", "product", "wbsElement"]);
+
 const isWorkPackage = (elements: WBSNode[], id: string) =>
   elements.some((e) => e.id === id && e.isWorkPackage);
 
@@ -155,12 +158,25 @@ export function WBSView({ wbsProjectId }: { wbsProjectId: UUID }) {
     return () => void openWBS.delete(wbsProjectId);
   }, [wbsProjectId]);
 
+  // What each work package is used by (the icons on its node). Redrawn only when it changes.
+  const projectId = wbs?.projectId ?? "";
+  const { data: usageData } = useLive(
+    () => (projectId ? api.wbs.workPackageUsage(projectId) : Promise.resolve(null)),
+    (c) => USAGE_SOURCES.has(c.entityType),
+    [projectId],
+  );
+  const usageKey = usageData ? JSON.stringify(usageData) : null;
+  const usage = useMemo(
+    () => (usageKey ? (JSON.parse(usageKey) as typeof usageData) : null),
+    [usageKey],
+  );
+
   const data = useMemo(
     () =>
       wbs && loaded
-        ? toGraphData(wbs, loaded.elements, loaded.dependencies, showRef.current, canEdit)
+        ? toGraphData(wbs, loaded.elements, loaded.dependencies, showRef.current, canEdit, usage)
         : null,
-    [wbs, loaded, canEdit],
+    [wbs, loaded, canEdit, usage],
   );
   const { selection, setSelection, edgeSelection, setEdgeSelection, select } = useGraphSelection(
     graphRef,
@@ -444,6 +460,7 @@ export function WBSView({ wbsProjectId }: { wbsProjectId: UUID }) {
         <WBSProjectForm
           key={`${wbs.id}:${wbs.version}`}
           wbs={wbs}
+          progress={wbsProgress(list)}
           canEdit={canEdit}
           busy={busy}
           onSave={(input) =>

@@ -22,6 +22,8 @@ import {
   createWBSProjectInput,
   createWBSElementInput,
   updateWBSElementInput,
+  setProgressInput,
+  wbsProgress,
   updateWBSProjectInput,
   updateActivityNetworkInput,
   createActivityNetworkInput,
@@ -49,6 +51,7 @@ export const MCP_TOOL_NAMES = [
   "get_plan_items",
   "create_task",
   "update_task",
+  "set_task_progress",
   "move_task",
   "reorder_task",
   "change_task_level",
@@ -69,6 +72,7 @@ export const MCP_TOOL_NAMES = [
   "get_wbs_element",
   "create_wbs_element",
   "update_wbs_element",
+  "set_wbs_element_progress",
   "delete_wbs_element",
   "link_task_to_work_package",
   "unlink_task_from_work_package",
@@ -176,11 +180,23 @@ export function createMcpServer(services: Services, ctx: ServiceContext): McpSer
     {
       title: "Update task",
       description:
-        "Update a task's name, notes, schedule or ownership, or its link to a WBS work package (wbsWorkPackageId, null = none). Requires the current version (optimistic locking). A schedule change to a task used under AGREEMENT in other plans is not applied: it creates a change request those plans must approve.",
+        "Update a task's name, notes, schedule, ownership or progress (percent done; not for activities), or its link to a WBS work package (wbsWorkPackageId, null = none). Requires the current version (optimistic locking). A schedule change to a task used under AGREEMENT in other plans is not applied: it creates a change request those plans must approve.",
       inputSchema: { itemId: id, ...updateTaskInput.shape },
     },
     ({ itemId, ...rest }) =>
       run(() => services.items.update(ctx, itemId, updateTaskInput.parse(rest))),
+  );
+
+  server.registerTool(
+    "set_task_progress",
+    {
+      title: "Set task progress",
+      description:
+        "Set how much of a task is done, in percent (0–100). Not for activities (tasks with subtasks): their progress is rolled up from the subtasks, weighted by length. Progress is not a schedule change: it needs no approval, also for tasks used under AGREEMENT. External tasks are set in their owner plan.",
+      inputSchema: { itemId: id, ...setProgressInput.shape },
+    },
+    ({ itemId, ...rest }) =>
+      run(() => services.items.setProgress(ctx, itemId, setProgressInput.parse(rest).progress)),
   );
 
   server.registerTool(
@@ -326,14 +342,19 @@ export function createMcpServer(services: Services, ctx: ServiceContext): McpSer
     "get_wbs_project",
     {
       title: "Get WBS project",
-      description: "Get a WBS project and its element tree.",
+      description:
+        "Get a WBS project, its element tree and its progress (the mean of the project's work packages, in percent).",
       inputSchema: { wbsProjectId: id },
     },
     ({ wbsProjectId }) =>
-      run(async () => ({
-        project: await services.wbs.getWBSProject(ctx, wbsProjectId),
-        elements: await services.wbs.getElementTree(ctx, wbsProjectId),
-      })),
+      run(async () => {
+        const elements = await services.wbs.getElementTree(ctx, wbsProjectId);
+        return {
+          project: await services.wbs.getWBSProject(ctx, wbsProjectId),
+          progress: wbsProgress(elements),
+          elements,
+        };
+      }),
   );
 
   server.registerTool(
@@ -429,11 +450,25 @@ export function createMcpServer(services: Services, ctx: ServiceContext): McpSer
     {
       title: "Update WBS element",
       description:
-        "Change a WBS element's title or description, and/or its place (parentId; sortOrder: 1 = first among its siblings) in one WBS (wbsProjectId; by default a summary element's own WBS, or the master WBS). Codes follow from the place.",
+        "Change a WBS element's title, description or progress (work packages only), and/or its place (parentId; sortOrder: 1 = first among its siblings) in one WBS (wbsProjectId; by default a summary element's own WBS, or the master WBS). Codes follow from the place.",
       inputSchema: { elementId: id, ...updateWBSElementInput.shape },
     },
     ({ elementId, ...rest }) =>
       run(() => services.wbs.updateElement(ctx, elementId, updateWBSElementInput.parse(rest))),
+  );
+
+  server.registerTool(
+    "set_wbs_element_progress",
+    {
+      title: "Set work package progress",
+      description:
+        "Set how much of a work package is done, in percent (0–100). Summary elements roll up the mean of the work packages below them (progress in list_wbs_elements), and a WBS the mean of all work packages (get_wbs_project).",
+      inputSchema: { elementId: id, ...setProgressInput.shape },
+    },
+    ({ elementId, ...rest }) =>
+      run(() =>
+        services.wbs.setElementProgress(ctx, elementId, setProgressInput.parse(rest).progress),
+      ),
   );
 
   server.registerTool(

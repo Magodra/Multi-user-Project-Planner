@@ -32,6 +32,7 @@ import type {
   WorkPackage,
   WorkPackageTask,
   WorkPackageTasks,
+  WorkPackageUsage,
 } from "@planning/shared";
 import { masterFirst } from "@planning/shared";
 import { ConflictError, ValidationError } from "../domain/errors.js";
@@ -285,6 +286,32 @@ export class WBSService {
   }
 
   /**
+   * What each of the project's work packages is used by: product links (input,
+   * output) and linked tasks in any plan, also plans the user cannot read (as
+   * `tasksOfWorkPackage` counts them). Keyed by work package id.
+   */
+  async workPackageUsage(
+    ctx: ServiceContext,
+    projectId: UUID,
+  ): Promise<Record<UUID, WorkPackageUsage>> {
+    await this.access.require(ctx, projectId, null, "project.read");
+    const usage: Record<UUID, WorkPackageUsage> = {};
+    for (const e of await this.storage.query("wbsElement", { projectId }))
+      if (e.isWorkPackage) usage[e.id] = { inputProducts: 0, outputProducts: 0, tasks: 0 };
+    // A WBS element links only products of its own project.
+    for (const link of await this.storage.query("productLink", { projectId })) {
+      const u = link.wbsElementId ? usage[link.wbsElementId] : undefined;
+      if (!u) continue;
+      if (link.direction === "INPUT") u.inputProducts++;
+      else u.outputProducts++;
+    }
+    // Tasks of any project may be linked, so they are found per work package.
+    for (const [id, u] of Object.entries(usage))
+      u.tasks = (await this.storage.query("task", { wbsWorkPackageId: id })).length;
+    return usage;
+  }
+
+  /**
    * The tasks linked to a work package, in any plan. Those in plans the user
    * cannot read are only counted. A summary element has none.
    */
@@ -487,11 +514,20 @@ export class WBSService {
       const current = nodes.find((n) => n.id === id);
       if (!current) throw new ValidationError("The element is not in this WBS");
 
-      if (input.title !== undefined || input.description !== undefined)
+      if (input.progress !== undefined && !element.isWorkPackage)
+        throw new ValidationError(
+          "A summary element's progress follows the work packages below it",
+        );
+      if (
+        input.title !== undefined ||
+        input.description !== undefined ||
+        input.progress !== undefined
+      )
         await tx.save("wbsElement", {
           ...element,
           title: input.title ?? element.title,
           description: input.description ?? element.description,
+          ...(input.progress !== undefined && { progress: input.progress }),
           version: input.version,
           updatedAt: new Date().toISOString(),
           updatedBy: userId,
@@ -526,6 +562,13 @@ export class WBSService {
     });
     this.emit(node.projectId, "wbsElement", node.id, "update");
     return node;
+  }
+
+  /** Set a work package's percent done (summary elements roll it up). */
+  async setElementProgress(ctx: ServiceContext, id: UUID, progress: number): Promise<WBSNode> {
+    const element = await this.storage.get("wbsElement", id);
+    if (!element) throw new ValidationError("Element not found", "not_found");
+    return this.updateElement(ctx, id, { version: element.version, progress });
   }
 
   /**

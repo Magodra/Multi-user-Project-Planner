@@ -614,6 +614,10 @@ export function apiRoutes(s: Services, publicUrl?: string): Router {
   r.get("/projects/:projectId/work-packages", async (req, res) => {
     res.json(await s.wbs.listWorkPackages(ctxOf(req), p(req, "projectId")));
   });
+  // What each work package is used by (products, tasks), for the WBS graph's icons.
+  r.get("/projects/:projectId/work-package-usage", async (req, res) => {
+    res.json(await s.wbs.workPackageUsage(ctxOf(req), p(req, "projectId")));
+  });
   r.put("/wbs-elements/:id", async (req, res) => {
     res.json(
       await s.wbs.updateElement(ctxOf(req), p(req, "id"), updateWBSElementInput.parse(req.body)),
