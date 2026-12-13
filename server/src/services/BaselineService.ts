@@ -24,7 +24,7 @@ import type { StorageAdapter } from "../storage/StorageAdapter.js";
 import type { AccessService } from "./AccessService.js";
 import type { AuditService } from "./AuditService.js";
 import type { EventBus } from "./events.js";
-import { findTrackBaseline, getDefinition } from "./lookups.js";
+import { calendarOf, findTrackBaseline, getDefinition } from "./lookups.js";
 import { type ServiceContext, mustGet, newMeta, touch } from "./support.js";
 
 export class BaselineService {
@@ -161,13 +161,8 @@ export class BaselineService {
         throw new ConflictError("Branch was changed by someone else");
       const item = current.items.find((i) => i.itemId === itemId);
       if (!item) throw new ValidationError(`Item ${itemId} is not in this branch`);
-      const project = await mustGet(tx, "project", current.projectId);
-      const schedule = makeSchedule(
-        input.start,
-        input.duration,
-        input.granularity,
-        project.calendar,
-      );
+      const calendar = await calendarOf(tx, current.planId);
+      const schedule = makeSchedule(input.start, input.duration, input.granularity, calendar);
       const updated = touch(current, ctx, {
         items: mergeBaselineItems(current.items, [{ ...item, ...schedule }]),
       });

@@ -650,6 +650,7 @@ export class ReportService {
           })),
           baselineNames: baselines.map((b) => b.name),
           range: { start: e.rangeStart, end: e.rangeEnd },
+          calendar: view.calendar,
           now,
         },
         width,

@@ -136,7 +136,7 @@ export interface DependencyCheck {
  * Whether a successor respects a dependency. FS: start ≥ predecessor's end +
  * lag; SS: start ≥ predecessor's start + lag; FF: end ≥ predecessor's end +
  * lag; SF: end ≥ predecessor's start + lag. Lag is working time on the
- * project's calendar (`addWorkingLag`; negative = lead). Slack is allowed.
+ * plan's calendar (`addWorkingLag`; negative = lead). Slack is allowed.
  */
 export function checkDependency(
   dep: Pick<Dependency, "type" | "lag" | "lagUnit">,

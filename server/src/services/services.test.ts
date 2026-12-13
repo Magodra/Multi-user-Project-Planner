@@ -789,6 +789,88 @@ describe.each(serviceBackends)("services on $name", (backend) => {
     });
   });
 
+  describe("working days of a plan", () => {
+    const setDays = async (plan: { id: string }, workingDays: number[] | null, ctx = f.alice) =>
+      f.services.plans.update(ctx, plan.id, {
+        version: (await f.services.plans.get(ctx, plan.id)).version,
+        workingDays,
+      });
+    const item = (id: string) => f.services.items.get(f.alice, id);
+
+    it("schedules the plan's tasks, and follows the project without days of its own", async () => {
+      const view = () => f.services.plans.getView(f.alice, f.planA.id);
+      expect((await view()).calendar.workingDays).toEqual([1, 2, 3, 4, 5]);
+      const saved = await setDays(f.planA, [6, 1, 2, 3, 4, 5, 6]);
+      expect(saved).toMatchObject({ name: f.planA.name, workingDays: [1, 2, 3, 4, 5, 6] });
+      expect((await view()).calendar.workingDays).toEqual([1, 2, 3, 4, 5, 6]);
+
+      const task = await f.task("Six days", { duration: 6 });
+      expect(task.end).toBe("2026-01-11T00:00:00.000Z");
+      // Another plan of the project keeps Monday to Friday.
+      expect((await f.task("Six days", { planId: f.planB.id, duration: 6 })).end).toBe(
+        "2026-01-13T00:00:00.000Z",
+      );
+      const resized = await f.services.items.update(f.alice, task.id, {
+        version: task.version,
+        end: "2026-01-18T00:00:00.000Z",
+      });
+      expect(resized.duration).toBe(12);
+      expect((await setDays(f.planA, null)).workingDays).toBeNull();
+      expect((await view()).calendar.workingDays).toEqual([1, 2, 3, 4, 5]);
+    });
+
+    it("gives tasks a new end when the days change, and rolls up activities", async () => {
+      const phase = await f.task("Phase");
+      const days = await f.task("Days", { parentId: phase.id, duration: 6 });
+      const short = await f.task("Short", { parentId: phase.id, duration: 2 });
+      await acceptToCurrent(f.planA.id, [days.id]);
+      const request = await f.services.changeRequests.create(f.alice, {
+        planId: f.planA.id,
+        targetTrack: "CURRENT",
+        itemIds: [days.id],
+        sourceBaselineId: null,
+        title: "Again",
+        description: "",
+      });
+      await setDays(f.planA, [0, 1, 2, 3, 4, 5, 6]);
+      expect(await item(days.id)).toMatchObject({
+        start: MONDAY,
+        duration: 6,
+        end: "2026-01-11T00:00:00.000Z",
+      });
+      expect(await item(phase.id)).toMatchObject({ end: "2026-01-11T00:00:00.000Z", duration: 6 });
+      expect(await storage.get("changeRequest", request.changeRequest.id)).toMatchObject({
+        status: "SUPERSEDED",
+      });
+      // Nothing changes for a task within the week, nor for accepted values.
+      expect((await item(short.id)).version).toBe(short.version);
+      expect((await track(f.planA.id, "CURRENT"))!.items[0]!.end).toBe(days.end);
+    });
+
+    it("checks dependencies with the plan's days", async () => {
+      const first = await f.task("First", { duration: 5 });
+      const second = await f.task("Second", { start: "2026-01-10T00:00:00.000Z" });
+      await f.services.items.setPredecessors(f.alice, second.id, { predecessors: "1FS+1d" });
+      const issues = async () =>
+        (await f.services.plans.getView(f.alice, f.planA.id)).dependencyIssues.map(
+          (i) => i.required,
+        );
+      expect(first.end).toBe("2026-01-10T00:00:00.000Z");
+      const weekdays = await issues();
+      await setDays(f.planA, [1, 2, 3, 4, 5, 6]);
+      expect(await issues()).not.toEqual(weekdays);
+    });
+
+    it("needs at least one day, and a plan owner", async () => {
+      await expect(setDays(f.planA, [])).rejects.toBeInstanceOf(ValidationError);
+      await expect(setDays(f.planA, [7])).rejects.toBeInstanceOf(ValidationError);
+      const { version } = await f.services.plans.get(f.bob, f.planA.id).catch(() => f.planA);
+      await expect(
+        f.services.plans.update(f.bob, f.planA.id, { version, workingDays: [1] }),
+      ).rejects.toBeInstanceOf(ForbiddenError);
+    });
+  });
+
   describe("references in the recipient hierarchy", () => {
     /** External task in A, used in B (bob) under a local activity of B. */
     async function placedReference() {
@@ -1045,6 +1127,37 @@ describe.each(serviceBackends)("services on $name", (backend) => {
         });
         expect((await current(external.id)).start).toBe(NEXT_WEEK);
         expect(await openProposal(f.planA.id)).toBeUndefined();
+      });
+
+      it("proposes the new end when the owner plan's working days change", async () => {
+        const { external, phase } = await agreedUse();
+        const before = await current(external.id);
+        const setDays = async (workingDays: number[] | null) =>
+          f.services.plans.update(f.alice, f.planA.id, {
+            version: (await f.services.plans.get(f.alice, f.planA.id)).version,
+            workingDays,
+          });
+        await setDays([1, 2, 3, 4]);
+        expect((await current(external.id)).end).toBe(before.end);
+        const end = "2026-02-10T00:00:00.000Z";
+        expect(await openProposal(f.planB.id)).toMatchObject({
+          proposed: { start: before.start, end, duration: before.duration },
+        });
+        // Back again: the task has the dates already, so there is nothing to decide.
+        await setDays(null);
+        expect(await openProposal(f.planB.id)).toBeUndefined();
+
+        await setDays([1, 2, 3, 4]);
+        const [request] = await f.services.changeRequests.pendingForItem(f.bob, external.id);
+        await f.services.changeRequests.decide(f.bob, request!.approvals[0]!.id, {
+          decision: "APPROVE",
+          comment: "",
+        });
+        expect((await current(external.id)).end).toBe(end);
+        // The using plan's activity has its own plan's calendar: Monday to Friday.
+        const activity = await f.services.items.get(f.bob, phase.id);
+        expect(activity.end).toBe(end);
+        expect(activity.duration).toBe(26);
       });
 
       it("leaves the task as it was when the using plan rejects", async () => {

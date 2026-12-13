@@ -6,6 +6,7 @@ import {
   durationBetween,
   fromDisplayDate,
   isoWeek,
+  planCalendar,
   toDisplayDate,
   makeSchedule,
   snapToGranularity,
@@ -52,6 +53,18 @@ describe("addDuration", () => {
     expect(() => addDuration(MONDAY, 1, "days", { ...DEFAULT_CALENDAR, workingDays: [] })).toThrow(
       RangeError,
     );
+  });
+});
+
+describe("planCalendar", () => {
+  it("uses the plan's own working days, else the project's", () => {
+    const calendar = { ...DEFAULT_CALENDAR, holidays: ["2026-01-07"] };
+    expect(planCalendar(calendar, {})).toEqual(calendar);
+    expect(planCalendar(calendar, { workingDays: null })).toEqual(calendar);
+    const own = planCalendar(calendar, { workingDays: [1, 3, 6] });
+    expect(own).toEqual({ ...calendar, workingDays: [1, 3, 6] });
+    // Monday, then Saturday: Wednesday is a holiday.
+    expect(addDuration(MONDAY, 2, "days", own)).toBe("2026-01-11T00:00:00.000Z");
   });
 });
 

@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AddressInfo } from "node:net";
 import { createServer, type Server } from "node:http";
-import type { LoginResult, Project } from "@planning/shared";
+import type { LoginResult, Plan, Project } from "@planning/shared";
 import { parseConfig } from "../config/config.js";
 import { createAuthProvider } from "../auth/createAuthProvider.js";
 import { SessionStore } from "../auth/sessions.js";
@@ -113,6 +113,23 @@ describe("REST API", () => {
       expect((await fetch(`${ctx.base}/api/plans/unknown-id/view`, { headers: auth })).status).toBe(
         404,
       );
+
+      // A change of one field of a plan keeps the others.
+      const plan = (await (
+        await fetch(
+          `${ctx.base}/api/projects/${project.id}/plans`,
+          json("POST", { name: "Plan", planType: "internal", description: "Kept" }, auth),
+        )
+      ).json()) as Plan;
+      const patchPlan = (body: object) =>
+        fetch(`${ctx.base}/api/plans/${plan.id}`, json("PATCH", body, auth));
+      const patched = await patchPlan({ version: plan.version, workingDays: [1, 2] });
+      expect(await patched.json()).toMatchObject({
+        name: "Plan",
+        description: "Kept",
+        workingDays: [1, 2],
+      });
+      expect((await patchPlan({ version: plan.version + 1, workingDays: [] })).status).toBe(400);
 
       await fetch(`${ctx.base}/api/auth/logout`, json("POST", undefined, auth));
       expect((await fetch(`${ctx.base}/api/projects`, { headers: auth })).status).toBe(401);

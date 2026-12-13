@@ -94,6 +94,17 @@ export function isWorkingDay(date: Date, calendar: WorkingCalendar): boolean {
   );
 }
 
+/**
+ * The calendar a plan is scheduled with: the project's, with the plan's own
+ * working days if it has any.
+ */
+export function planCalendar(
+  project: WorkingCalendar,
+  plan: { workingDays?: number[] | null },
+): WorkingCalendar {
+  return plan.workingDays ? { ...project, workingDays: plan.workingDays } : project;
+}
+
 function workdayBounds(day: Date, calendar: WorkingCalendar): [number, number] {
   const base = startOfUtcDay(day).getTime();
   return [

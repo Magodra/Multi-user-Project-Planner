@@ -15,7 +15,6 @@ import {
   type SetPredecessorsInput,
   type Task,
   type UpdateTaskInput,
-  type WorkingCalendar,
   addCalendarUnits,
   calendarDaysBetween,
   makeSchedule,
@@ -46,6 +45,7 @@ import type { AccessService } from "./AccessService.js";
 import type { AuditService } from "./AuditService.js";
 import type { AgreementUse } from "../domain/approvals.js";
 import { type ChangeEvent, type EventBus, perProject } from "./events.js";
+import { calendarOf } from "./lookups.js";
 import { removeProductLinks } from "./ProductService.js";
 import { type ServiceContext, mustGet, newMeta, touch } from "./support.js";
 import {
@@ -90,7 +90,7 @@ export class ItemService {
     if (input.wbsWorkPackageId) await this.requireWorkPackage(ctx, input.wbsWorkPackageId);
     const { projectId } = plan;
     const saved = await this.storage.transaction(async (tx) => {
-      const project = await mustGet(tx, "project", projectId);
+      const calendar = await calendarOf(tx, plan.id);
       const planTasks = await tx.query("task", { projectId, planId: plan.id });
       const siblings = planTasks.filter((t) => t.parentId === input.parentId);
       const taskNumber = await this.nextTaskNumber(tx, projectId, plan.id);
@@ -111,10 +111,10 @@ export class ItemService {
         ownership: input.ownership,
         agreementState: "NONE",
         ...(input.wbsWorkPackageId ? { wbsWorkPackageId: input.wbsWorkPackageId } : {}),
-        ...makeSchedule(input.start, input.duration, input.granularity, project.calendar),
+        ...makeSchedule(input.start, input.duration, input.granularity, calendar),
       };
       await tx.save("task", task);
-      await rollUpPlan(tx, projectId, plan.id, project.calendar);
+      await rollUpPlan(tx, projectId, plan.id);
       await this.audit.record(tx, ctx, {
         projectId,
         entityType: "task",
@@ -137,7 +137,7 @@ export class ItemService {
       const task = await mustGet(tx, "task", itemId);
       if (task.version !== input.version)
         throw new ConflictError("Task was changed by someone else");
-      const project = await mustGet(tx, "project", task.projectId);
+      const calendar = await calendarOf(tx, task.planId);
       const children = await childCount(tx, task);
       const scheduleTouched = [input.start, input.end, input.duration, input.granularity].some(
         (v) => v !== undefined,
@@ -152,7 +152,7 @@ export class ItemService {
           throw new RuleViolationError("Task is used in other plans and must stay external");
       }
       const { version: _version, reason, ...changes } = input;
-      const schedule = scheduleTouched ? applyScheduleChange(task, input, project.calendar) : null;
+      const schedule = scheduleTouched ? applyScheduleChange(task, input, calendar) : null;
       const scheduleChanged = schedule !== null && scheduleDiffers(task, schedule);
       // Under AGREEMENT the plans using the task decide on a new schedule.
       const uses = scheduleChanged ? await agreementUses(tx, task) : [];
@@ -175,7 +175,6 @@ export class ItemService {
           ctx,
           task,
           updated,
-          project.calendar,
           "update",
           uses.length > 0 ? { name: input.name, notes: input.notes } : changes,
         );
@@ -206,7 +205,7 @@ export class ItemService {
       const task = await mustGet(tx, "task", itemId);
       if (task.version !== input.version)
         throw new ConflictError("Task was changed by someone else");
-      const project = await mustGet(tx, "project", task.projectId);
+      const calendar = await calendarOf(tx, task.planId);
       const planTasks = await tx.query("task", { projectId: task.projectId, planId: task.planId });
       const byId = new Map(planTasks.map((t) => [t.id, t]));
       let updated = touch(task, ctx);
@@ -241,16 +240,11 @@ export class ItemService {
             const start = addCalendarUnits(d.start, offsetDays, "days");
             await tx.save(
               "task",
-              touch(d, ctx, makeSchedule(start, d.duration, d.granularity, project.calendar)),
+              touch(d, ctx, makeSchedule(start, d.duration, d.granularity, calendar)),
             );
           }
         } else {
-          const schedule = makeSchedule(
-            input.start,
-            task.duration,
-            task.granularity,
-            project.calendar,
-          );
+          const schedule = makeSchedule(input.start, task.duration, task.granularity, calendar);
           const uses = await agreementUses(tx, task);
           if (uses.length > 0) proposal = { schedule, uses };
           else updated = { ...updated, ...schedule };
@@ -262,7 +256,6 @@ export class ItemService {
           ctx,
           task,
           updated,
-          project.calendar,
           "move",
           proposal ? { parentId: input.parentId, sortOrder: input.sortOrder } : input,
         );
@@ -321,7 +314,6 @@ export class ItemService {
     const { projectId, planId } = existing;
     const event = await this.eventFor(existing, "delete");
     await this.storage.transaction(async (tx) => {
-      const project = await mustGet(tx, "project", projectId);
       if ((await childCount(tx, existing)) > 0) {
         throw new RuleViolationError("Delete or move the subtasks first");
       }
@@ -333,7 +325,7 @@ export class ItemService {
       await supersedeOpenRequests(tx, ctx, this.audit, projectId, [itemId]);
       await removeProductLinks(tx, { taskIds: [itemId] });
       await tx.delete("task", itemId, version);
-      await rollUpPlan(tx, projectId, planId, project.calendar);
+      await rollUpPlan(tx, projectId, planId);
       await this.audit.record(tx, ctx, {
         projectId,
         entityType: "task",
@@ -452,8 +444,7 @@ export class ItemService {
         if (planId === ref.planId) await tx.delete("dependency", d.id, d.version);
       }
       await tx.delete("planItemReference", ref.id, ref.version);
-      const project = await mustGet(tx, "project", ref.projectId);
-      await rollUpPlan(tx, ref.projectId, ref.planId, project.calendar);
+      await rollUpPlan(tx, ref.projectId, ref.planId);
       await this.audit.record(tx, ctx, {
         projectId: ref.projectId,
         entityType: "planItemReference",
@@ -501,8 +492,7 @@ export class ItemService {
               : await this.nextSortOrder(tx, projectId, planId, input.parentId),
         }),
       );
-      const project = await mustGet(tx, "project", projectId);
-      await rollUpPlan(tx, projectId, planId, project.calendar);
+      await rollUpPlan(tx, projectId, planId);
       await this.audit.record(tx, ctx, {
         projectId,
         entityType: "planItemReference",
@@ -576,12 +566,11 @@ export class ItemService {
         task.id,
         input.direction,
       );
-      const project = await mustGet(tx, "project", task.projectId);
       const updated = touch(task, ctx, {
         parentId: change.parentId,
         sortOrder: change.sortOrders.get(task.id)!,
       });
-      await this.afterChange(tx, ctx, task, updated, project.calendar, input.direction, {
+      await this.afterChange(tx, ctx, task, updated, input.direction, {
         parentId: change.parentId,
       });
       return mustGet(tx, "task", itemId);
@@ -615,8 +604,7 @@ export class ItemService {
         "planItemReference",
         touch(ref, ctx, { parentId: change.parentId, sortOrder: change.sortOrders.get(ref.id)! }),
       );
-      const project = await mustGet(tx, "project", ref.projectId);
-      await rollUpPlan(tx, ref.projectId, ref.planId, project.calendar);
+      await rollUpPlan(tx, ref.projectId, ref.planId);
       await this.audit.record(tx, ctx, {
         projectId: ref.projectId,
         entityType: "planItemReference",
@@ -825,11 +813,10 @@ export class ItemService {
     ctx: ServiceContext,
     before: Task,
     after: Task,
-    calendar: WorkingCalendar,
     action: string,
     details: object,
   ): Promise<void> {
-    await saveTaskChange(tx, ctx, this.audit, before, after, calendar, action, details);
+    await saveTaskChange(tx, ctx, this.audit, before, after, action, details);
   }
 
   /** Next sortOrder after every task and reference under `parentId` in a plan. */

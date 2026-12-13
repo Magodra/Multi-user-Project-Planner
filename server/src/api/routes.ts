@@ -10,6 +10,7 @@ import {
   createDependencyInput,
   createPartyInput,
   createPlanInput,
+  updatePlanInput,
   createProjectInput,
   createTaskInput,
   createTimelineInput,
@@ -217,11 +218,7 @@ export function apiRoutes(s: Services, publicUrl?: string): Router {
     "/plans/:id",
     async (req, res) =>
       void res.json(
-        await s.plans.update(
-          ctxOf(req),
-          p(req, "id"),
-          createPlanInput.partial().extend(version.shape).parse(req.body),
-        ),
+        await s.plans.update(ctxOf(req), p(req, "id"), updatePlanInput.parse(req.body)),
       ),
   );
   r.get(

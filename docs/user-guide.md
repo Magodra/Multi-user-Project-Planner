@@ -68,13 +68,13 @@ The tabs at the left of the top bar show the open project. **Projects** goes bac
 
 The structure tree starts at the current project. Under each project you see its plans, then (for the current project) its WBSes, activity networks, **Products** and product views, then its timelines, then its subprojects. Click a WBS, an activity network, Products or a product view to open it; an activity network shows which WBS's codes it uses, a product view its filter. Projects, plans, WBSes, activity networks and product views show their description under their name.
 
-**Edit** on a row changes it in a dialog: a plan's name, type and description; a WBS's title and description (its project number, and whether it is the master WBS, are changed in the WBS panel, by clicking the WBS itself); an activity network's name and description, or **Delete activity network**, which keeps the work packages and dependencies; a product view's name, description and filter, or **Delete product view**, which keeps the products. Expand a subproject to see its plans.
+**Edit** on a row changes it in a dialog: a plan's name, type, description and working days; a WBS's title and description (its project number, and whether it is the master WBS, are changed in the WBS panel, by clicking the WBS itself); an activity network's name and description, or **Delete activity network**, which keeps the work packages and dependencies; a product view's name, description and filter, or **Delete product view**, which keeps the products. Expand a subproject to see its plans.
 
 - Click a plan or timeline to open it, also when it belongs to a subproject. A subproject's panels are titled with the subproject's name.
 - **+ Project** at the top creates a subproject of the current project; choose another parent in the dialog to place it elsewhere. The button is shown to the project's administrators.
 - Click a subproject's name to switch to that project's own workspace.
 - **⚠ n** next to a plan or project means it has dependency problems (see [Dependencies](#dependencies)). Hover it to see the list.
-- **Edit** next to a plan changes its name, type and description, or deletes it. Deleting is permanent and asks for confirmation. It is refused while:
+- **Edit** next to a plan changes its name, type, description and [working days](#working-days), or deletes it. Deleting is permanent and asks for confirmation. It is refused while:
   - the plan's tasks are used in other plans;
   - change requests involving the plan are open;
   - the plan has locked baselines.
@@ -202,6 +202,15 @@ Activity dates come from their subtasks and cannot be edited directly.
 - **Baselines** draws one or more baselines (Agreed, Current, Estimated or a snapshot) as outlines behind the bars. Earlier or later dates are colour-coded.
 - **Task List** opens the plan's tasks as a list. **Baselines & approvals** opens the plan's baselines and change requests.
 
+### Working days
+
+Each plan has its own working days, Monday to Friday by default. To change them, click **Edit** next to the plan in the Project panel and check the days from Monday to Sunday. Plan owners and project administrators can do this, and at least one day must be checked.
+
+- Durations and lags in hours and days count working days only. A 6-day task that starts on a Monday ends on the next Monday in a Monday–Friday plan, and on Saturday when Saturday is a working day.
+- The Gantt chart shades the other days when its columns are days or hours; so does the plan in a report.
+- When you change the days, tasks planned in hours or days keep their start and duration and get a new end date, and activities follow. Tasks in weeks, months or years do not change, and neither do baselines.
+- Open change requests for a task that gets a new end date are superseded. For tasks used under AGREEMENT in other plans, the new end date is proposed to those plans.
+
 ### Dependencies
 
 Every task has an ID, shown in the first column. A task's predecessors are written in the **Predecessors** field as a list of entries separated by `;` or `,`:
@@ -215,7 +224,7 @@ Every task has an ID, shown in the first column. A task's predecessors are writt
 | `5SF`    | Finishes when task 5 starts                                   |
 
 - **Units:** `h`, `d`, `w`, `mo` and `y`. Without a unit, the lag is in the task's own unit.
-- **Working time:** hours and days count working time on the project's calendar, skipping weekends and holidays.
+- **Working time:** hours and days count working time on the plan's calendar, skipping its non-working days and holidays.
 - **Drawing links:** you can also draw a link between two bars in the chart.
 - **Not allowed:** dependencies cannot form a loop, and a task cannot depend on its own activity or subtasks.
 

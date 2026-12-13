@@ -23,6 +23,9 @@ export const workingCalendarSchema = z.object({
   holidays: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)),
 });
 
+/** Working days of a plan (0 = Sunday … 6 = Saturday); null = those of the project's calendar. */
+const workingDaysSchema = z.array(z.number().int().min(0).max(6)).min(1).nullable().optional();
+
 export const loginInput = z.object({
   username: z.string().min(1),
   password: z.string().min(1),
@@ -125,6 +128,17 @@ export const createPlanInput = z.object({
   planType: z.string().min(1),
   description: z.string().default(""),
   ownerPartyId: id.nullable().default(null),
+  workingDays: workingDaysSchema,
+});
+
+/** Only the given fields change. Own schema: `.partial()` would fill in the defaults above. */
+export const updatePlanInput = z.object({
+  version: z.number().int(),
+  name: z.string().min(1).optional(),
+  planType: z.string().min(1).optional(),
+  description: z.string().optional(),
+  ownerPartyId: id.nullable().optional(),
+  workingDays: workingDaysSchema,
 });
 
 export const createTaskInput = z.object({
@@ -649,6 +663,7 @@ export type CreateProjectInput = z.infer<typeof createProjectInput>;
 export type UpdateProjectInput = z.infer<typeof updateProjectInput>;
 export type AssignRoleInput = z.infer<typeof assignRoleInput>;
 export type CreatePlanInput = z.infer<typeof createPlanInput>;
+export type UpdatePlanInput = z.infer<typeof updatePlanInput>;
 export type CreateTaskInput = z.infer<typeof createTaskInput>;
 export type UpdateTaskInput = z.infer<typeof updateTaskInput>;
 export type MoveTaskInput = z.infer<typeof moveTaskInput>;

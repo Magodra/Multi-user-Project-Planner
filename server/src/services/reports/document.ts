@@ -225,6 +225,7 @@ export const COLORS = {
     milestone: "#d071ef",
     reference: "#98a2b3",
     link: "#a1a4a6",
+    nonWorking: "#eff1f5",
   },
   late: "#b42318",
   early: "#067647",

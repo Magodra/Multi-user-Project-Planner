@@ -64,6 +64,8 @@ export interface Plan extends Versioned {
   planType: string;
   description: string;
   ownerPartyId: UUID | null;
+  /** Its working days, 0 = Sunday … 6 = Saturday; null or missing = those of the project's calendar. */
+  workingDays?: number[] | null;
 }
 
 /** Scheduling values of an item; used by live items and baseline snapshots. */

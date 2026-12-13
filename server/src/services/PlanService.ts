@@ -7,6 +7,7 @@ import {
 } from "../domain/dependencies.js";
 import {
   type Baseline,
+  type ChangeRequest,
   type CreatePlanInput,
   type Dependency,
   type Plan,
@@ -15,18 +16,30 @@ import {
   type RecipientInfo,
   type ResolvedReference,
   type RoleAssignment,
+  type Task,
+  type UpdatePlanInput,
+  addDuration,
   getItemKind,
   getItemKinds,
 } from "@planning/shared";
 import { ConflictError } from "../domain/errors.js";
-import { assertPlanDeletable } from "../domain/plans.js";
+import { assertPlanDeletable, normalizeWorkingDays } from "../domain/plans.js";
+import { scheduleDiffers } from "../domain/items.js";
 import { effectiveLinkType } from "../domain/links.js";
 import type { StorageAdapter } from "../storage/StorageAdapter.js";
 import type { AccessService } from "./AccessService.js";
 import type { AuditService } from "./AuditService.js";
-import type { EventBus } from "./events.js";
-import { findTrackBaseline, getDefinition } from "./lookups.js";
-import { childCount } from "./workflow.js";
+import { type EventBus, perProject } from "./events.js";
+import { calendarOf, findTrackBaseline, getDefinition } from "./lookups.js";
+import {
+  agreementUses,
+  childCount,
+  proposeOwnerScheduleChange,
+  rollUpPlan,
+  saveTaskChangeOnly,
+  supersedeOwnerProposals,
+  taskChangeAudience,
+} from "./workflow.js";
 import { removeProductLinks } from "./ProductService.js";
 import { removeFromReports } from "./reports/ReportService.js";
 import { type ServiceContext, mustGet, newMeta, touch } from "./support.js";
@@ -42,7 +55,12 @@ export class PlanService {
   /** Create a plan with its Current and Agreed tracks. The creator becomes PLAN_OWNER. */
   async create(ctx: ServiceContext, projectId: string, input: CreatePlanInput): Promise<Plan> {
     await this.access.require(ctx, projectId, null, "plan.manage");
-    const plan: Plan = { ...newMeta(ctx), projectId, ...input };
+    const plan: Plan = {
+      ...newMeta(ctx),
+      projectId,
+      ...input,
+      workingDays: normalizeWorkingDays(input.workingDays ?? null),
+    };
     const saved = await this.storage.transaction(async (tx) => {
       await mustGet(tx, "project", projectId);
       const p = await tx.save("plan", plan);
@@ -135,18 +153,17 @@ export class PlanService {
     return plan;
   }
 
-  async update(
-    ctx: ServiceContext,
-    planId: string,
-    changes: Partial<CreatePlanInput> & { version: number },
-  ): Promise<Plan> {
+  /** New working days also reschedule the plan's tasks (see `reschedule`). */
+  async update(ctx: ServiceContext, planId: string, changes: UpdatePlanInput): Promise<Plan> {
     const plan = await mustGet(this.storage, "plan", planId);
     await this.access.require(ctx, plan.projectId, planId, "plan.manage");
-    const saved = await this.storage.transaction(async (tx) => {
+    const { saved, tasks, requests } = await this.storage.transaction(async (tx) => {
       const current = await mustGet(tx, "plan", planId);
       if (current.version !== changes.version)
         throw new ConflictError("Plan was changed by someone else");
       const { version: _v, ...rest } = changes;
+      if (rest.workingDays !== undefined) rest.workingDays = normalizeWorkingDays(rest.workingDays);
+      const before = await calendarOf(tx, planId);
       const updated = await tx.save("plan", touch(current, ctx, rest));
       await this.audit.record(tx, ctx, {
         projectId: plan.projectId,
@@ -155,7 +172,14 @@ export class PlanService {
         action: "update",
         details: rest,
       });
-      return updated;
+      const after = await calendarOf(tx, planId);
+      const daysChanged =
+        normalizeWorkingDays(before.workingDays)!.join() !==
+        normalizeWorkingDays(after.workingDays)!.join();
+      return {
+        saved: updated,
+        ...(daysChanged ? await this.reschedule(tx, ctx, updated) : { tasks: [], requests: [] }),
+      };
     });
     this.events.emit({
       projectId: plan.projectId,
@@ -164,7 +188,87 @@ export class PlanService {
       action: "update",
       planIds: [planId],
     });
+    if (tasks.length > 0) {
+      // Also for the plans using the tasks and the projects of their work packages.
+      const { projectIds, planIds } = await taskChangeAudience(this.storage, tasks);
+      for (const id of new Set(tasks.map((t) => t.wbsWorkPackageId))) {
+        const element = id ? await this.storage.get("wbsElement", id) : null;
+        if (element) projectIds.push(element.projectId);
+      }
+      this.events.emit(
+        perProject(projectIds, {
+          entityType: "task",
+          entityId: tasks[0]!.id,
+          action: "update",
+          planIds,
+        }),
+      );
+    }
+    for (const cr of requests) {
+      const approvals = await this.storage.query("approval", { changeRequestId: cr.id });
+      this.events.emit(
+        perProject([cr.projectId, ...approvals.map((a) => a.projectId)], {
+          entityType: "changeRequest",
+          entityId: cr.id,
+          action: cr.status === "PENDING" ? "create" : "supersede",
+          planIds: [...new Set([cr.planId, ...approvals.map((a) => a.planId)])],
+        }),
+      );
+    }
     return saved;
+  }
+
+  /**
+   * After a change of the plan's working days: its tasks in hours and days
+   * keep their start and duration and get a new end, and activities roll up.
+   * A task used under AGREEMENT is not changed: its new end is proposed to the
+   * plans using it, like any schedule change (CLAUDE.md §4).
+   */
+  private async reschedule(
+    tx: StorageAdapter,
+    ctx: ServiceContext,
+    plan: Plan,
+  ): Promise<{ tasks: Task[]; requests: ChangeRequest[] }> {
+    const calendar = await calendarOf(tx, plan.id);
+    const tasks: Task[] = [];
+    const requests: ChangeRequest[] = [];
+    const proposals = (
+      await tx.query("changeRequest", { projectId: plan.projectId, status: "PENDING" })
+    ).filter((cr) => cr.kind === "PROPOSE_TASK_CHANGE" && cr.planId === plan.id);
+    for (const task of await tx.query("task", { projectId: plan.projectId, planId: plan.id })) {
+      // An open proposal of this plan is what would be agreed on: it follows too.
+      const open = proposals.find((cr) => cr.itemIds.includes(task.id));
+      const { start, end: oldEnd, duration, granularity } = open?.proposed[0] ?? task;
+      const end = addDuration(start, duration, granularity, calendar);
+      if (end === oldEnd || (await childCount(tx, task)) > 0) continue;
+      const schedule = { start, end, duration, granularity };
+      const uses = await agreementUses(tx, task);
+      if (open && !scheduleDiffers(task, schedule)) {
+        // Back to the dates the task has: nothing left to agree on.
+        requests.push(...(await supersedeOwnerProposals(tx, ctx, this.audit, task)));
+      } else if (uses.length > 0) {
+        const description = `The working days of ${plan.name} changed.`;
+        const proposal = await proposeOwnerScheduleChange(
+          tx,
+          ctx,
+          this.audit,
+          task,
+          schedule,
+          uses,
+          description,
+        );
+        requests.push(proposal.changeRequest);
+      } else {
+        await saveTaskChangeOnly(tx, ctx, this.audit, task, touch(task, ctx, schedule), "update", {
+          ...schedule,
+          workingDays: plan.workingDays ?? null,
+        });
+        tasks.push(task);
+      }
+    }
+    // Also without changed tasks: an activity's duration counts working days.
+    await rollUpPlan(tx, plan.projectId, plan.id);
+    return { tasks, requests };
   }
 
   /**
@@ -349,13 +453,14 @@ export class PlanService {
       findTrackBaseline(this.storage, planId, "CURRENT"),
       findTrackBaseline(this.storage, planId, "AGREED"),
     ]);
-    // Lags are working time on this plan's project calendar.
-    const { calendar } = await mustGet(this.storage, "project", projectId);
+    // Lags are working time on this plan's calendar.
+    const calendar = await calendarOf(this.storage, planId);
     const dependencies = allDeps
       .filter((d) => visibleIds.has(d.fromItemId) && visibleIds.has(d.toItemId))
       .map((d) => normalizeDependency(d, shown.get(d.toItemId)!));
     return {
       plan,
+      calendar,
       items: numbered.sort(compareTaskOrder),
       kinds: Object.fromEntries(items.map((t) => [t.id, kinds.get(t.id)!])),
       references: references.sort((a, b) =>

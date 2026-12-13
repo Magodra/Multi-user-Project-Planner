@@ -1,5 +1,6 @@
 /** Response shapes of the REST API and MCP tools, plus realtime messages. */
 import type {
+  WorkingCalendar,
   Granularity,
   DependencyType,
   AgreementState,
@@ -157,6 +158,8 @@ export interface ResolvedReference extends PlanItemReference {
 
 export interface PlanView {
   plan: Plan;
+  /** The calendar the plan is scheduled with: the project's, with the plan's own working days. */
+  calendar: WorkingCalendar;
   items: Task[];
   kinds: Record<string, ItemKind>;
   references: ResolvedReference[];

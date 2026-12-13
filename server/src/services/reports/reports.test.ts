@@ -585,6 +585,19 @@ describe.each(serviceBackends)("Reports on $name", (backend) => {
     expect(await run(def, "html")).toContain("<h2>Member list</h2>");
   });
 
+  it("shades the non-working days of a plan drawn in days", async () => {
+    await f.task("Two weeks", { duration: 10 });
+    const def = await report({ kind: "plan", planId: f.planA.id });
+    const shaded = async () => (await run(def, "html")).match(/fill="#eff1f5"/g)?.length ?? 0;
+    const weekends = await shaded();
+    expect(weekends).toBeGreaterThanOrEqual(2);
+    await f.services.plans.update(f.alice, f.planA.id, {
+      version: f.planA.version,
+      workingDays: [0, 1, 2, 3, 4, 5, 6],
+    });
+    expect(await shaded()).toBe(0);
+  });
+
   it("shows a plan as its Gantt panel does", async () => {
     const phase = await f.task("Phase", { start: "2026-12-01T00:00:00.000Z" });
     const at = (start: string, extra = {}) => ({

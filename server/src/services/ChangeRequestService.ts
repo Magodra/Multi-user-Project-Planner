@@ -38,7 +38,7 @@ import type { AccessService } from "./AccessService.js";
 import type { AuditService } from "./AuditService.js";
 import type { BaselineService } from "./BaselineService.js";
 import { type EventBus, perProject } from "./events.js";
-import { findTrackBaseline, getDefinition } from "./lookups.js";
+import { calendarOf, findTrackBaseline, getDefinition } from "./lookups.js";
 import { type ServiceContext, mustGet, newMeta, touch } from "./support.js";
 import {
   childCount,
@@ -212,7 +212,8 @@ export class ChangeRequestService {
       const ref = normalizeReference(await mustGet(tx, "planItemReference", referenceId));
       assertLocalChangeAllowed(effectiveLinkType(ref, await tx.query("planLink", { projectId })));
       const task = await mustGet(tx, "task", ref.itemId);
-      const project = await mustGet(tx, "project", projectId);
+      // The task is scheduled with its owner plan's calendar.
+      const calendar = await calendarOf(tx, task.planId);
       const children = await childCount(tx, task);
       const scheduleTouched = [input.start, input.end, input.duration, input.granularity].some(
         (v) => v !== undefined,
@@ -221,7 +222,7 @@ export class ChangeRequestService {
       if (input.duration === 0 && children > 0)
         throw new RuleViolationError("An activity cannot become a milestone");
       const schedule = scheduleTouched
-        ? applyScheduleChange(task, input, project.calendar)
+        ? applyScheduleChange(task, input, calendar)
         : {
             start: task.start,
             end: task.end,
@@ -475,7 +476,6 @@ export class ChangeRequestService {
       // Apply the recipient's proposal to the owner's task (activities keep their roll-up).
       const p = cr.proposed[0]!;
       const task = await mustGet(tx, "task", p.itemId);
-      const project = await mustGet(tx, "project", projectId);
       const schedule =
         (await childCount(tx, task)) > 0
           ? {}
@@ -486,13 +486,11 @@ export class ChangeRequestService {
         this.audit,
         task,
         touch(task, ctx, { name: p.name, ...schedule }),
-        project.calendar,
         "update",
         { changeRequestId: cr.id, name: p.name, ...schedule },
         cr.id,
       );
     } else if (cr.targetTrack === "ESTIMATED") {
-      const project = await mustGet(tx, "project", projectId);
       for (const p of cr.proposed) {
         const task = await mustGet(tx, "task", p.itemId);
         const hasSubtasks = (await tx.query("task", { projectId, parentId: task.id })).length > 0;
@@ -507,7 +505,7 @@ export class ChangeRequestService {
           }),
         );
       }
-      await rollUpPlan(tx, projectId, cr.planId, project.calendar);
+      await rollUpPlan(tx, projectId, cr.planId);
     } else {
       const writes = new Map<string, BaselineItem[]>();
       const push = (planId: string, item: BaselineItem) =>

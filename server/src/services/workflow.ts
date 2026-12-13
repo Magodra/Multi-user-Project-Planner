@@ -13,7 +13,6 @@ import {
   type PlanLink,
   type Schedule,
   type Task,
-  type WorkingCalendar,
   nowIso,
 } from "@planning/shared";
 import { mergeBaselineItems } from "../domain/baselines.js";
@@ -28,7 +27,7 @@ import {
 import { normalizeReference } from "../domain/references.js";
 import type { StorageAdapter } from "../storage/StorageAdapter.js";
 import type { AuditService } from "./AuditService.js";
-import { findTrackBaseline, getDefinition } from "./lookups.js";
+import { calendarOf, findTrackBaseline, getDefinition } from "./lookups.js";
 import { type ServiceContext, mustGet, newMeta, touch } from "./support.js";
 
 /** The state an item falls back to when nothing is proposed or rejected. */
@@ -120,16 +119,16 @@ export async function supersedeOpenRequests(
  * Recompute rolled-up activity schedules of a plan and save the changed ones.
  * Referenced tasks placed under local tasks count as subtasks. Plans (also in
  * other projects) that placed this plan's tasks under their own activities
- * are rolled up too, with their own project's calendar.
+ * are rolled up too, each with its own plan's calendar.
  */
 export async function rollUpPlan(
   tx: StorageAdapter,
   projectId: string,
   planId: string,
-  calendar: WorkingCalendar,
   visited: Set<string> = new Set(),
 ): Promise<void> {
   visited.add(planId);
+  const calendar = await calendarOf(tx, planId);
   const tasks = await tx.query("task", { projectId, planId });
   const placed: PlacedSchedule[] = [];
   for (const r of (await tx.query("planItemReference", { planId })).map(normalizeReference)) {
@@ -144,8 +143,7 @@ export async function rollUpPlan(
   for (const task of tasks.filter((t) => t.ownership === "EXTERNAL")) {
     for (const r of (await referencesOf(tx, task.id)).filter((x) => x.parentId !== null)) {
       if (visited.has(r.planId)) continue;
-      const project = await tx.get("project", r.projectId);
-      await rollUpPlan(tx, r.projectId, r.planId, project?.calendar ?? calendar, visited);
+      await rollUpPlan(tx, r.projectId, r.planId, visited);
     }
   }
 }
@@ -340,17 +338,25 @@ export async function childCount(tx: StorageAdapter, task: Task): Promise<number
   return subtasks.length + refs.filter((r) => normalizeReference(r).parentId === task.id).length;
 }
 
+/** `saveTaskChangeOnly`, and roll up the plan's activities. */
+export async function saveTaskChange(
+  ...args: Parameters<typeof saveTaskChangeOnly>
+): Promise<void> {
+  await saveTaskChangeOnly(...args);
+  const [tx, , , before] = args;
+  await rollUpPlan(tx, before.projectId, before.planId);
+}
+
 /**
  * Save a changed task, supersede open requests on it (except `keepRequestId`,
- * the request being accepted), reset a REJECTED state and roll up.
+ * the request being accepted) and reset a REJECTED state. The caller rolls up.
  */
-export async function saveTaskChange(
+export async function saveTaskChangeOnly(
   tx: StorageAdapter,
   ctx: ServiceContext,
   audit: AuditService,
   before: Task,
   after: Task,
-  calendar: WorkingCalendar,
   action: string,
   details: object,
   keepRequestId?: string,
@@ -368,7 +374,6 @@ export async function saveTaskChange(
   await updateAgreementStates(tx, ctx, before.id, async (_planId, current) =>
     current === "REJECTED" ? "NONE" : null,
   );
-  await rollUpPlan(tx, before.projectId, before.planId, calendar);
   await audit.record(tx, ctx, {
     projectId: before.projectId,
     entityType: "task",

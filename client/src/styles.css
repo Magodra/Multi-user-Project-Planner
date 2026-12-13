@@ -633,10 +633,25 @@ body:has(.pp-workspace) {
   font-weight: 600;
 }
 
+/* Working days of a plan (Edit plan). */
+.pp-days {
+  border: 0;
+  margin: 0.4rem 0;
+  padding: 0;
+}
+.pp-days legend {
+  padding: 0;
+  font-size: 0.8rem;
+  color: var(--pp-muted);
+}
+
 /* Gantt (our layer on top of DHTMLX) */
 .pp-gantt-host {
   flex: 1;
   min-height: 200px;
+}
+.pp-gantt-host .gantt_task_cell.pp-non-working {
+  background: rgba(91, 100, 117, 0.1);
 }
 .pp-gantt-host .gantt_task_line.pp-external {
   border-style: dashed;

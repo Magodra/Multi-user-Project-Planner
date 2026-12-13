@@ -1006,6 +1006,63 @@ test("edit and delete plans from the project structure", async ({ page }, info) 
   await expect(tree.getByRole("button", { name: "Scratch", exact: true })).toHaveCount(0);
 });
 
+test("the working days of a plan are set in its dialog and shaded in its Gantt", async ({
+  page,
+}, info) => {
+  await signIn(page);
+  const projectName = `Days ${info.project.name} ${Date.now()}`;
+  await addProject(page, projectName);
+  await page.getByRole("link", { name: projectName }).click();
+  await addPlan(page, "Shifts");
+  const tree = page.getByRole("tree", { name: "Project structure" });
+  await tree.getByRole("button", { name: "Shifts", exact: true }).click();
+  await page.getByRole("button", { name: "+ Task", exact: true }).click();
+  await page.getByLabel("Name", { exact: true }).fill("Long task");
+  await page.getByRole("dialog").getByLabel("Duration", { exact: true }).fill("10");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  const bar = page.locator(".gantt_task_line");
+  await expect(bar).toBeVisible();
+  const shaded = page.locator(".gantt_task_cell.pp-non-working");
+  await expect(shaded.first()).toBeAttached();
+  const weekends = await shaded.count();
+  const width = (await bar.boundingBox())!.width;
+
+  const edit = async () => {
+    await page.getByRole("tab", { name: "Project", exact: true }).click();
+    await tree.getByRole("button", { name: "Edit plan Shifts", exact: true }).click();
+  };
+  await edit();
+  const dialog = page.getByRole("dialog");
+  const days = dialog.getByRole("group", { name: "Working days" }).getByRole("checkbox");
+  await expect(days).toHaveCount(7);
+  await expect(days.first()).toBeEnabled();
+  const checked = () => days.evaluateAll((all) => all.map((d) => (d as HTMLInputElement).checked));
+  expect(await checked()).toEqual([true, true, true, true, true, false, false]);
+  // At least one day.
+  for (let i = 0; i < 5; i++) await days.nth(i).uncheck();
+  const save = dialog.getByRole("button", { name: "Save", exact: true });
+  await expect(save).toBeDisabled();
+  for (let i = 0; i < 6; i++) await days.nth(i).check();
+  await page.screenshot({ path: info.outputPath("dialog.png") });
+  await save.click();
+  await expect(dialog).toHaveCount(0);
+
+  // Only Sundays are shaded, and the task ends earlier.
+  await page.getByRole("tab", { name: "Shifts", exact: true }).click();
+  await expect
+    .poll(async () => {
+      const n = await shaded.count();
+      return n > 0 && n < weekends;
+    })
+    .toBe(true);
+  await expect.poll(async () => (await bar.boundingBox())!.width).toBeLessThan(width);
+  await page.screenshot({ path: info.outputPath("gantt.png") });
+
+  await edit();
+  await expect(days.first()).toBeEnabled();
+  expect(await checked()).toEqual([true, true, true, true, true, true, false]);
+});
+
 test("an external activity follows its subtasks in the plans using it", async ({ page }, info) => {
   await signIn(page);
   const projectName = `Activity ${info.project.name} ${Date.now()}`;

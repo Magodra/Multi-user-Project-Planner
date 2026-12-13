@@ -10,6 +10,7 @@ import {
   type Task,
   formatForDisplay,
   fromDisplayDate,
+  isWorkingDay,
   predecessorText,
   toDisplayDate,
   varianceInDays,
@@ -325,6 +326,10 @@ export function GanttView({ planId }: { planId: string }) {
         ? dependencyIssueText(view, issues.get(d.id)!, names)
         : `${names.get(d.fromItemId) ?? ""} → ${names.get(d.toItemId) ?? ""} (${d.type}${lagText(d)})`,
     }));
+    const { calendar } = view;
+    adapterRef.current.setWorkingDays((date) =>
+      isWorkingDay(new Date(fromDisplayDate(date, "days")), calendar),
+    );
     adapterRef.current.setData(buildRows(view, agreed, canEdit), links);
     adapterRef.current.setOverlay(buildOverlay(view, selected));
     adapterRef.current.setProposals(

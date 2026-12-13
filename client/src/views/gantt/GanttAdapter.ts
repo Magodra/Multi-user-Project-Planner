@@ -80,6 +80,8 @@ export interface GanttCallbacks {
 
 export interface GanttAdapter {
   mount(container: HTMLElement): void;
+  /** Shades the other days, where the columns are days or hours. Takes effect with `setData`. */
+  setWorkingDays(isWorking: (date: Date) => boolean): void;
   setData(rows: GanttRow[], links: GanttLinkRow[]): void;
   setOverlay(bars: OverlayBar[]): void;
   setProposals(bars: ProposalBar[]): void;
@@ -139,6 +141,7 @@ export function createGanttAdapter(callbacks: GanttCallbacks): GanttAdapter {
   let rows: GanttRow[] = [];
   let scale: TimeScale = { unit: "days", columnWidth: 30 };
   let selectedId: string | null = null;
+  let isWorking: (date: Date) => boolean = () => true;
   let host: HTMLElement | null = null;
 
   gantt.config.row_height = 40;
@@ -190,6 +193,8 @@ export function createGanttAdapter(callbacks: GanttCallbacks): GanttAdapter {
     ((t as RowData).pp?.classes ?? []).join(" ");
   gantt.templates.link_class = (link: Link) =>
     (link as Link & { pp?: GanttLinkRow }).pp?.violated ? "pp-link-violated" : "";
+  gantt.templates.timeline_cell_class = (_t: Task, date: Date) =>
+    unitDays(scale.unit) <= 1 && !isWorking(date) ? "pp-non-working" : "";
   gantt.templates.grid_row_class = (_s: Date, _e: Date, t: Task) =>
     (t as RowData).pp?.kind === "group" ? "pp-group-row" : "";
 
@@ -357,6 +362,9 @@ export function createGanttAdapter(callbacks: GanttCallbacks): GanttAdapter {
       gantt.init(container);
       container.addEventListener("wheel", onWheel, { passive: false });
       resizeObserver.observe(container);
+    },
+    setWorkingDays(next) {
+      isWorking = next;
     },
     setData(next, links) {
       rows = next;

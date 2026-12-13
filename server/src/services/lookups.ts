@@ -1,7 +1,23 @@
 /** Storage lookups shared by several services. No business rules here. */
-import type { Baseline, BaselineDefinition, Track } from "@planning/shared";
+import {
+  type Baseline,
+  type BaselineDefinition,
+  type Track,
+  type WorkingCalendar,
+  planCalendar,
+} from "@planning/shared";
 import { RuleViolationError } from "../domain/errors.js";
 import type { StorageAdapter } from "../storage/StorageAdapter.js";
+import { mustGet } from "./support.js";
+
+/** The calendar a plan is scheduled with (its project's, with the plan's own working days). */
+export async function calendarOf(
+  storage: StorageAdapter,
+  planId: string,
+): Promise<WorkingCalendar> {
+  const plan = await mustGet(storage, "plan", planId);
+  return planCalendar((await mustGet(storage, "project", plan.projectId)).calendar, plan);
+}
 
 export async function findTrackBaseline(
   storage: StorageAdapter,

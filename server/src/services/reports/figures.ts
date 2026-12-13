@@ -6,12 +6,14 @@ import {
   type MetricPoint,
   type MetricRange,
   type Timeline,
+  type WorkingCalendar,
   addCalendarUnits,
   axisTicks,
   calendarDaysBetween,
   compareIso,
   countAt,
   formatDateKey,
+  isWorkingDay,
   isoWeek,
   maxIso,
   minIso,
@@ -137,6 +139,8 @@ export interface GanttChart {
   baselineNames: string[];
   /** Null = as far as the tasks go. */
   range: { start: string | null; end: string | null };
+  /** Its non-working days are shaded, where the columns are days or hours. */
+  calendar: WorkingCalendar;
   /** For the today line, if it is in the range. */
   now: string;
 }
@@ -316,6 +320,21 @@ export function ganttDrawing(chart: GanttChart, width: number): Drawing {
         headings.push(text((x + next - textWidth(fits, SIZE)) / 2, top + 10, fits, COLORS.muted));
     });
   };
+  if (scale.days <= 1)
+    for (const day of scaleTicks(from, to, "days", 5000)) {
+      if (isWorkingDay(new Date(day), chart.calendar)) continue;
+      const x = Math.max(left, atDate(day));
+      const x2 = Math.min(right, atDate(addCalendarUnits(day, 1, "days")));
+      if (x2 > x)
+        shapes.push({
+          type: "rect",
+          x,
+          y: header,
+          w: x2 - x,
+          h: height - 1 - header,
+          fill: COLORS.gantt.nonWorking,
+        });
+    }
   if (scale.upper) scaleRow(scale.upper, legend, false);
   scaleRow(scale.lower, header - HEADER_ROW, true);
 

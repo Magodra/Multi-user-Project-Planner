@@ -1,5 +1,14 @@
-/** Rules for deleting a plan (CLAUDE.md §4, §6). Pure logic, no I/O. */
-import { RuleViolationError } from "./errors.js";
+/** Rules for a plan's working days and for deleting a plan (CLAUDE.md §4, §6). Pure logic, no I/O. */
+import { RuleViolationError, ValidationError } from "./errors.js";
+
+/** A plan's working days in order and without repeats: at least one (0 = Sunday … 6 = Saturday). */
+export function normalizeWorkingDays(days: number[] | null): number[] | null {
+  if (days === null) return null;
+  if (days.length === 0) throw new ValidationError("A plan needs at least one working day");
+  if (days.some((d) => !Number.isInteger(d) || d < 0 || d > 6))
+    throw new ValidationError("Working days are 0 (Sunday) to 6 (Saturday)");
+  return [...new Set(days)].sort((a, b) => a - b);
+}
 
 export interface PlanDeletionCheck {
   /** Names of other plans using this plan's tasks. */

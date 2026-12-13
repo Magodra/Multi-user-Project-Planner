@@ -215,7 +215,7 @@ Unit and integration tests live next to the code as `*.test.ts`.
 | Entity | Description |
 |---|---|
 | **Project** | Top level. Has many plans, users and roles. Has a name, a free-text project type, a description and an active flag. Projects form a hierarchy through `parentProjectId` (null = top level). |
-| **Plan** | User-defined type (contract, internal, reporting, …). Belongs to one project. May have an owning/responsible party. |
+| **Plan** | User-defined type (contract, internal, reporting, …). Belongs to one project. May have an owning/responsible party, and its own `workingDays` (see §5). |
 | **Task** | The single item entity in a plan. Has a per-plan task ID (`taskNumber`) and a position among its siblings (`sortOrder`). Its kind (task, milestone, activity) is derived, not stored — see "Task kinds" below. |
 | **Ownership** | A Task is either **internal** (lives only in one plan) or **external** (owned by one plan, can be used in several). |
 | **TaskReference** | Use of an external item in another plan. Points to the owner item; holds no copy of its name or dates. Has its own place in the recipient plan's hierarchy (`parentId`, `sortOrder`). |
@@ -263,13 +263,13 @@ There is one item entity, the **Task**. Its kind follows from its data:
 - **Predecessor notation** (`/shared/domain/predecessors`): entries separated by `;` or `,`, each `<task ID>[FS|SS|FF|SF][±<lag><unit>]`, e.g. `4FS+3d; 2SS-1w; 7`. The type defaults to FS; units are `h`, `d`, `w`, `mo`, `y`; without a unit the lag is in the successor's granularity. A negative lag is a lead.
 - `ItemService.setPredecessors` replaces a task's predecessors **in one plan** (default: the task's own plan; for an external task, pass the plan using it) in one transaction. Only that plan's own dependencies are replaced; links of other plans (e.g. the owner's) are shown but kept.
 - A dependency **belongs to a plan** (`planId`): both tasks must be shown there, it is stored in that plan's project, and that plan's editors manage it. Links between a plan's own tasks and external tasks therefore work across projects of the tree. Plan views show every link between their shown tasks, also the owners' own. Removing an external task from a plan removes that plan's links to it. Dependencies stored before `planId` existed belong to the successor's plan (`normalizeDependency`).
-- **Dependency checks** (`checkDependency`, reported in `PlanView.dependencyIssues`): a successor that starts (FS, SS) or finishes (FF, SF) before the predecessor's end/start plus lag is flagged. Its link is drawn red and it gets a ⚠ DEP badge with the explanation; later starts (slack) are fine. Lag is **working time** on the project's calendar (`addWorkingLag` in `/shared/time`): hours and days skip non-working hours, weekends and holidays, a week is the calendar's working days per week, months and years are calendar units. After a task ending on a Friday, FS+2d allows a start on Wednesday and FS−2d on Thursday. Nothing is moved automatically (see §13). The Project panel's structure tree shows the number of problems per plan (tooltip: the list) and per project including its subprojects (`PlanService.dependencyIssues`, `GET /api/projects/:id/dependency-issues`).
+- **Dependency checks** (`checkDependency`, reported in `PlanView.dependencyIssues`): a successor that starts (FS, SS) or finishes (FF, SF) before the predecessor's end/start plus lag is flagged. Its link is drawn red and it gets a ⚠ DEP badge with the explanation; later starts (slack) are fine. Lag is **working time** on the plan's calendar (`addWorkingLag` in `/shared/time`): hours and days skip non-working hours, weekends and holidays, a week is the calendar's working days per week, months and years are calendar units. After a task ending on a Friday, FS+2d allows a start on Wednesday and FS−2d on Thursday. Nothing is moved automatically (see §13). The Project panel's structure tree shows the number of problems per plan (tooltip: the list) and per project including its subprojects (`PlanService.dependencyIssues`, `GET /api/projects/:id/dependency-issues`).
 - Dependencies may not form a loop, and a task cannot be linked to its own activity or subtasks (`/server/domain/dependencies`). Both apply to links drawn in the Gantt as well.
 - Dependencies stored before `lagUnit` existed read with the successor's granularity (`normalizeDependency`).
 
 ### Editing and deleting plans
 
-- A plan's name, type and description are edited from the Project panel's structure tree (Edit → plan dialog); open panels of the plan are retitled.
+- A plan's name, type, description and working days are edited from the Project panel's structure tree (Edit → plan dialog); open panels of the plan are retitled.
 - **Deleting a plan** (`PlanService.delete`, after confirmation, plan owners and admins) is permanent and refused while (`assertPlanDeletable`):
   - its tasks are used in other plans;
   - change requests involving it are open;
@@ -320,7 +320,10 @@ Every task is planned in one unit: **hours, days, weeks, months or years**.
 
 - Always store start/end as a **UTC timestamp** + a `granularity` field + `duration` in the chosen unit.
 - Display is rounded/snapped to the granularity.
-- Working calendar (holidays, working hours) per project; used when calculating hour/day durations.
+- Working calendar (working days, holidays, working hours) per project; used when calculating hour/day durations.
+- **Working days per plan** (`Plan.workingDays`, 0 = Sunday … 6 = Saturday; null = the project's): checkboxes in `PlanDialog`.
+  - Everything in a plan is calculated with the plan's calendar (`planCalendar` in `/shared/time`, `calendarOf` on the server; never `project.calendar` directly): schedules, roll-ups, lags and proposals for its tasks. `PlanView.calendar` carries it to the client, where the Gantt and the report's `plan` element shade non-working days (day and hour columns).
+  - Changing the days (`PlanService.reschedule`, same transaction) keeps start and duration of hour and day tasks and recalculates their ends; open requests on them are superseded, and tasks used under AGREEMENT get an owner's proposal instead. Baselines do not change.
 - Conversion between units happens in a single helper module (`/shared/time`). Do not duplicate date logic.
 - Default display time zone: the user's; storage: UTC.
 
@@ -410,7 +413,7 @@ Each project starts with three definitions (Estimated, Current, Agreed); see `de
 - Framework-agnostic; wrap it in our own component. PRO framework wrappers are not available.
 - Features **not** in the Community Edition that this system needs, and which we build ourselves:
   - **Baseline overlay** (multiple baselines per bar) — rendered as our own layer positioned with the Gantt's date-to-pixel API and kept in sync on scroll/zoom.
-  - **Working-time calendars** — calculated in `/shared/time` and on the server, not by the Gantt.
+  - **Working-time calendars** — calculated in `/shared/time` and on the server, not by the Gantt. The adapter only shades non-working days (`setWorkingDays`, `timeline_cell_class`).
   - **Today line** — implemented in the overlay layer with `posFromDate()`; the chart's date range always includes today.
   - **Markers**, **undo/redo**, **multi-select and horizontal drag** — implement in our own UI layer if needed.
 - Auto-scheduling, critical path and resources are out of scope for the Gantt component; any scheduling logic lives in `/server/services`.
