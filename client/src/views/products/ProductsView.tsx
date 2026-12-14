@@ -13,6 +13,7 @@ import {
   type ProductUse,
   type ProductViewFilter,
   productMatches,
+  progressText,
 } from "@planning/shared";
 import { api } from "../../api/client";
 import { Badge, Empty, ErrorText } from "../../components/ui";
@@ -199,6 +200,9 @@ export function ProductsView({ viewId }: { viewId: string | null }) {
                       )}
                       <Badge className="pp-b-source" title="Source">
                         {product.source}
+                      </Badge>
+                      <Badge className="pp-b-progress" title="Progress">
+                        {progressText(product.progress ?? 0)}
                       </Badge>
                       <span className="pp-spacer" />
                       {canEditContent && (

@@ -92,7 +92,7 @@ const CANVAS = "report-elements";
 
 export function ReportEditor({ initial, onClose }: { initial: ReportDefinition; onClose(): void }) {
   const { project, plans } = useProject();
-  const { wbsProjects, activityNetworks, productViews } = useWorkspaceActions();
+  const { wbsProjects, activityNetworks, productViews, organizations } = useWorkspaceActions();
   const { data: timelines } = useLive(
     () => api.timelines.list(project.id),
     (c) => c.entityType === "timeline",
@@ -103,6 +103,7 @@ export function ReportEditor({ initial, onClose }: { initial: ReportDefinition; 
     wbsProjects,
     activityNetworks,
     productViews,
+    organizations,
     timelines: timelines ?? [],
   };
   const { report, error: saveError, change, latest, saved } = useReportDraft(initial);

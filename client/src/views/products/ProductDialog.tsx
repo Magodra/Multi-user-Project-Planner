@@ -5,6 +5,8 @@
  * tasks and WBS elements linked to it keep the product in general.
  */
 import { useState } from "react";
+import { ProgressField } from "../../components/ProgressField";
+import { ResourcesField } from "../../components/ResourcesField";
 import {
   DEFAULT_PRODUCT_SOURCE,
   PRODUCT_TYPES,
@@ -48,6 +50,8 @@ export function ProductDialog({
   const [productType, setProductType] = useState<ProductType>(product?.productType ?? initialType);
   const [source, setSource] = useState(product?.source ?? initialSource);
   const [description, setDescription] = useState(product?.description ?? "");
+  const [resourceIds, setResourceIds] = useState<string[]>(product?.resourceIds ?? []);
+  const [progress, setProgress] = useState<number>(product?.progress ?? 0);
   const [rows, setRows] = useState<ConfigurationRow[]>(
     (product?.configurations ?? []).map((c) => ({
       id: c.id,
@@ -87,6 +91,8 @@ export function ProductDialog({
       source: source.trim() || DEFAULT_PRODUCT_SOURCE,
       description,
       configurations,
+      resourceIds,
+      progress,
     };
     void run(async () =>
       onChanged(
@@ -181,6 +187,8 @@ export function ProductDialog({
             onChange={(e) => setDescription(e.target.value)}
           />
         </Field>
+        <ProgressField name="productProgress" value={progress} onChange={setProgress} />
+        <ResourcesField projectId={projectId} value={resourceIds} onChange={setResourceIds} />
         <fieldset className="pp-product-configs">
           <legend>Configuration identifiers</legend>
           <p className="pp-hint">Revisions, versions or baselines of the product, e.g. "Rev A".</p>

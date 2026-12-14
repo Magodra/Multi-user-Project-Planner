@@ -29,6 +29,7 @@ import {
 import {
   type ActivityNetwork,
   type MetricWidget,
+  type Organization,
   type ProductView,
   type ProductViewFilter,
   type WBSProject,
@@ -49,6 +50,8 @@ import { GanttView } from "../views/gantt/GanttView";
 import { PlanItemsView } from "../views/gantt/PlanItemsView";
 import { MembersView } from "../views/project/MembersView";
 import { NewPlanDialog } from "../views/project/NewPlanDialog";
+import { OrgChartView } from "../views/organization/OrgChartView";
+import { OrganizationDialog } from "../views/organization/OrganizationDialog";
 import { ProjectView } from "../views/project/ProjectView";
 import { ReportsView } from "../views/reports/ReportsView";
 import { ProductViewDialog } from "../views/products/ProductViewDialog";
@@ -93,6 +96,9 @@ const components: Record<PanelKind, FunctionComponent<IDockviewPanelProps>> = {
     <ActivityNetworkPanel networkId={p.params.networkId} />
   ),
   products: (p: Props<"products">) => <ProductsView viewId={p.params.viewId ?? null} />,
+  organization: (p: Props<"organization">) => (
+    <OrgChartView organizationId={p.params.organizationId} />
+  ),
 };
 
 /** The icon shown on each panel kind's tab (none for baselines). */
@@ -107,6 +113,7 @@ const TAB_ICONS: Partial<Record<PanelKind, ContentKind>> = {
   approvals: "approvals",
   wbs: "wbs",
   activityNetwork: "activityNetwork",
+  organization: "organization",
 };
 
 /** A Products panel's tab icon: the product view icon for a saved view. */
@@ -238,6 +245,16 @@ export function ProjectWorkspace() {
     [project.id],
   );
   const productViews = useMemo(() => views ?? [], [views]);
+  const { data: organizationData, reload: reloadOrganizations } = useLive(
+    () => api.organizations.list(project.id),
+    (c) => c.entityType === "organization",
+    [project.id],
+  );
+  const organizations = useMemo(() => organizationData ?? [], [organizationData]);
+  /** The organization dialog: undefined = closed, null = new organization. */
+  const [organizationDialog, setOrganizationDialog] = useState<Organization | null | undefined>(
+    undefined,
+  );
   /** The product view dialog: undefined = closed; view null = new view (from `filter`). */
   const [viewDialog, setViewDialog] = useState<
     { view: ProductView | null; filter?: ProductViewFilter } | undefined
@@ -359,6 +376,8 @@ export function ProjectWorkspace() {
       productViews,
       editProductView: (view: ProductView | null, filter?: ProductViewFilter) =>
         setViewDialog({ view, ...(filter ? { filter } : {}) }),
+      organizations,
+      editOrganization: (organization: Organization | null) => setOrganizationDialog(organization),
     }),
     [
       openPanel,
@@ -373,6 +392,7 @@ export function ProjectWorkspace() {
       activityNetworks,
       reloadNetworks,
       productViews,
+      organizations,
     ],
   );
 
@@ -580,6 +600,24 @@ export function ProjectWorkspace() {
                 </button>
               )}
             </TopMenu>
+            <TopMenu icon="organization" label="Organizations">
+              {organizations.map((o) => (
+                <button
+                  key={o.id}
+                  type="button"
+                  onClick={() => openPanel("organization", { organizationId: o.id }, o.name)}
+                >
+                  {o.name}
+                </button>
+              ))}
+              {canEditContent ? (
+                <button type="button" onClick={() => setOrganizationDialog(null)}>
+                  + New organization…
+                </button>
+              ) : (
+                organizations.length === 0 && <span className="pp-hint">No organizations yet.</span>
+              )}
+            </TopMenu>
             <TopButton
               icon="calendar"
               onClick={() => openPanel("calendar", { planIds: [] }, "Calendar")}
@@ -666,6 +704,26 @@ export function ProjectWorkspace() {
             if (before && saved === null) panel?.api.close();
             else if (before && saved) panel?.api.setTitle(saved.name);
             else if (saved) openPanel("products", { viewId: saved.id }, saved.name);
+          }}
+        />
+      )}
+      {organizationDialog !== undefined && (
+        <OrganizationDialog
+          projectId={project.id}
+          organization={organizationDialog}
+          onClose={() => setOrganizationDialog(undefined)}
+          onChanged={(saved) => {
+            const before = organizationDialog;
+            setOrganizationDialog(undefined);
+            void reloadOrganizations();
+            const panel = before
+              ? dockRef.current?.getPanel(
+                  `organization:${JSON.stringify({ organizationId: before.id })}`,
+                )
+              : undefined;
+            if (before && saved === null) panel?.api.close();
+            else if (before && saved) panel?.api.setTitle(saved.name);
+            else if (saved) openPanel("organization", { organizationId: saved.id }, saved.name);
           }}
         />
       )}

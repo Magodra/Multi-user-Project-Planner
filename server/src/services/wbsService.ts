@@ -51,6 +51,7 @@ import type { AuditService } from "./AuditService.js";
 import type { EventBus } from "./events.js";
 import { removeProductLinks } from "./ProductService.js";
 import { removeFromReports } from "./reports/ReportService.js";
+import { assertMembers } from "./resources.js";
 import { type ServiceContext, mustGet, timeOrderedId } from "./support.js";
 
 export class WBSService {
@@ -496,6 +497,9 @@ export class WBSService {
     const existing = await this.storage.get("wbsElement", id);
     if (!existing) throw new ValidationError("Element not found", "not_found");
     await this.access.requireProjectEditor(ctx, existing.projectId);
+    if (input.resourceIds !== undefined && !existing.isWorkPackage)
+      throw new ValidationError("Resources are assigned to work packages");
+    await assertMembers(this.storage, existing.projectId, input.resourceIds, existing.resourceIds);
     const userId = ctx.user.id;
     const node = await this.storage.transaction(async (tx) => {
       const element = await tx.get("wbsElement", id);
@@ -521,13 +525,15 @@ export class WBSService {
       if (
         input.title !== undefined ||
         input.description !== undefined ||
-        input.progress !== undefined
+        input.progress !== undefined ||
+        input.resourceIds !== undefined
       )
         await tx.save("wbsElement", {
           ...element,
           title: input.title ?? element.title,
           description: input.description ?? element.description,
           ...(input.progress !== undefined && { progress: input.progress }),
+          ...(input.resourceIds !== undefined && { resourceIds: input.resourceIds }),
           version: input.version,
           updatedAt: new Date().toISOString(),
           updatedBy: userId,

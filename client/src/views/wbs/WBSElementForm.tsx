@@ -4,6 +4,7 @@
  * the graph, from the node's menu.
  */
 import { ProgressField } from "../../components/ProgressField";
+import { ResourcesField } from "../../components/ResourcesField";
 import { useEffect, useRef, useState } from "react";
 import {
   type UpdateWBSDependencyInput,
@@ -76,7 +77,12 @@ export function WBSElementForm({
   /** Without it the form only shows the data. */
   canEdit: boolean;
   busy: boolean;
-  onSave(input: { title: string; description: string; progress?: number }): void;
+  onSave(input: {
+    title: string;
+    description: string;
+    progress?: number;
+    resourceIds?: string[];
+  }): void;
   onClose(): void;
   /** Show another element (the other end of a dependency). */
   onSelectElement(id: string): void;
@@ -102,10 +108,19 @@ export function WBSElementForm({
   const [title, setTitle] = useState(element.title);
   const [description, setDescription] = useState(element.description ?? "");
   const [progress, setProgress] = useState(element.progress);
+  const savedResources = element.resourceIds ?? [];
+  const [resourceIds, setResourceIds] = useState(savedResources);
 
   const progressChanged = element.isWorkPackage && progress !== element.progress;
+  const resourcesChanged =
+    element.isWorkPackage &&
+    (resourceIds.length !== savedResources.length ||
+      resourceIds.some((id, i) => id !== savedResources[i]));
   const changed =
-    title !== element.title || description !== (element.description ?? "") || progressChanged;
+    title !== element.title ||
+    description !== (element.description ?? "") ||
+    progressChanged ||
+    resourcesChanged;
   const canSave = changed && title.trim() !== "" && !busy;
   const save = () => {
     if (canSave)
@@ -113,6 +128,7 @@ export function WBSElementForm({
         title: title.trim(),
         description,
         ...(progressChanged && progress !== null && { progress }),
+        ...(resourcesChanged && { resourceIds }),
       });
   };
 
@@ -207,6 +223,14 @@ export function WBSElementForm({
                 "The progress of a summary element is the mean of the work packages below it.",
             })}
           />
+          {element.isWorkPackage && (
+            <ResourcesField
+              projectId={element.projectId}
+              value={resourceIds}
+              onChange={setResourceIds}
+              disabled={busy || !canEdit}
+            />
+          )}
           {canEdit && (
             <div className="pp-row">
               <button type="submit" className="pp-primary" disabled={!canSave}>
@@ -219,6 +243,7 @@ export function WBSElementForm({
                   setTitle(element.title);
                   setDescription(element.description ?? "");
                   setProgress(element.progress);
+                  setResourceIds(savedResources);
                 }}
               >
                 Reset

@@ -1,0 +1,144 @@
+/* Organization panel: an org chart (ar-graph-view) beside the selected position's form.
+   The panel layout, form, node menu and ⋯ button are those of the WBS panel (wbs.css). */
+.pp-org-graph .grv {
+  --grv-selected: var(--pp-primary);
+}
+/* A position: picture (or initials), then title, holder and department. Its colours come
+   from the department (inline node style); the text colour is the node's `color`. */
+.pp-org-node {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.2rem 1.4rem 0.2rem 0.45rem;
+  text-align: left;
+  color: var(--grv-node-color, inherit);
+  box-sizing: border-box;
+}
+.pp-org-avatar {
+  flex: none;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.pp-org-initials {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgb(0 0 0 / 0.08);
+  font-weight: 600;
+  font-size: 0.85rem;
+}
+.pp-org-text {
+  min-width: 0;
+  line-height: 1.2;
+}
+.pp-org-text > div {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.pp-org-title {
+  font-weight: 600;
+}
+.pp-org-name {
+  font-size: 0.85rem;
+}
+.pp-org-vacant {
+  font-style: italic;
+  opacity: 0.7;
+}
+.pp-org-department {
+  font-size: 0.75rem;
+  opacity: 0.75;
+}
+.pp-org-empty {
+  position: absolute;
+  inset: 1rem auto auto 1rem;
+  z-index: 1;
+}
+
+/* The 2nd (dashed) and 3rd (dotted) reporting lines, also in the toolbar's legend. */
+.pp-org-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.8rem;
+  color: var(--pp-muted);
+}
+.pp-org-legend-line {
+  display: inline-block;
+  width: 1.6rem;
+  border-top: 2px dashed #7c3aed;
+}
+.pp-org-legend-3 {
+  margin-left: 0.4rem;
+  border-top: 2px dotted #0891b2;
+}
+
+/* The position's form. */
+.pp-org-form header {
+  align-items: center;
+}
+.pp-org-department-row {
+  flex-wrap: nowrap;
+  gap: 0.3rem;
+}
+.pp-org-department-row select {
+  flex: 1;
+  min-width: 0;
+}
+.pp-org-add-line {
+  flex-wrap: nowrap;
+  gap: 0.3rem;
+  margin-bottom: 0.5rem;
+}
+.pp-org-add-line select:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+}
+
+/* The departments dialog. */
+.pp-org-departments {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.pp-org-dept {
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.25rem 0;
+}
+/* The new department, below the others. */
+.pp-org-dept-new {
+  border-top: 1px solid var(--pp-border);
+  margin-top: 0.3rem;
+  padding-top: 0.5rem;
+}
+.pp-org-dept input:not([type]) {
+  flex: 1;
+  min-width: 8rem;
+}
+.pp-org-dept input[type="color"] {
+  width: 2.4rem;
+  height: 1.9rem;
+  padding: 0.1rem;
+}
+.pp-org-swatch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 2.2rem;
+  height: 1.6rem;
+  border-radius: 4px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  box-sizing: border-box;
+}
+.pp-org-layout-row {
+  align-items: flex-end;
+}

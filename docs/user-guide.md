@@ -54,6 +54,7 @@ The top bar opens panels. Each kind of panel has its own icon, shown on the top-
 | WBS               | A work breakdown structure, or **+ New WBS…**                              |
 | Activity networks | An activity network of work packages, or **+ New activity network…**       |
 | Products          | **All products**, a saved product view, or **+ New product view…**         |
+| Organizations     | An organization chart of the project, or **+ New organization…**           |
 | Calendar          | A calendar of the plans' tasks                                             |
 | Approvals         | Your approval inbox; the number shows how many requests wait for you       |
 | Reports           | Saved report definitions                                                   |
@@ -66,9 +67,9 @@ The tabs at the left of the top bar show the open project. **Projects** goes bac
 
 ## The Project panel
 
-The structure tree starts at the current project. Under each project you see its plans, then (for the current project) its WBSes, activity networks, **Products** and product views, then its timelines, then its subprojects. Click a WBS, an activity network, Products or a product view to open it; an activity network shows which WBS's codes it uses, a product view its filter. Projects, plans, WBSes, activity networks and product views show their description under their name.
+The structure tree starts at the current project. Under each project you see its plans, then (for the current project) its WBSes, activity networks, **Products** and product views, its organizations, then its timelines, then its subprojects. Click a WBS, an activity network, Products or a product view to open it; an activity network shows which WBS's codes it uses, a product view its filter. Projects, plans, WBSes, activity networks and product views show their description under their name.
 
-**Edit** on a row changes it in a dialog: a plan's name, type, description and working days; a WBS's title and description (its project number, and whether it is the master WBS, are changed in the WBS panel, by clicking the WBS itself); an activity network's name and description, or **Delete activity network**, which keeps the work packages and dependencies; a product view's name, description and filter, or **Delete product view**, which keeps the products. Expand a subproject to see its plans.
+**Edit** on a row changes it in a dialog: a plan's name, type, description and working days; a WBS's title and description (its project number, and whether it is the master WBS, are changed in the WBS panel, by clicking the WBS itself); an activity network's name and description, or **Delete activity network**, which keeps the work packages and dependencies; a product view's name, description and filter, or **Delete product view**, which keeps the products; an organization's name and description, or **Delete organization**, with all its positions. Expand a subproject to see its plans.
 
 - Click a plan or timeline to open it, also when it belongs to a subproject. A subproject's panels are titled with the subproject's name.
 - **+ Project** at the top creates a subproject of the current project; choose another parent in the dialog to place it elsewhere. The button is shown to the project's administrators.
@@ -83,8 +84,9 @@ The structure tree starts at the current project. Under each project you see its
 
 Below the tree, **Metrics** shows numbers of the current project (its subprojects are not included) in widgets:
 
-- **Project statistics**: the number of tasks (including milestones and activities), work packages and products.
-- **WBS size**, **Task size** and **Product size**: graphs of the number of WBS work packages, tasks and products over time. Point at a graph to read the number on a day, and choose the period at the top of the widget.
+- **Project statistics**: the number of tasks (including milestones and activities), work packages, products and positions in the project's organizations.
+- **WBS size**, **Task size**, **Product size** and **Resource size**: graphs of the number of WBS work packages, tasks, products and organization positions over time. Point at a graph to read the number on a day, and choose the period at the top of the widget.
+- A **green line** shows how many of them are done: work packages, tasks and products at 100% progress (an activity counts while all its subtasks are done), and positions held by a project member. Changes made before this was recorded are dated to the item's last change.
 
 Arrange the widgets as you like: drag a widget by its title onto another to take its place, **↔** makes it wider or narrower, and **×** removes it. **+ Widget** adds a removed widget again. The layout is your own and is saved for each project.
 
@@ -142,7 +144,7 @@ An **activity network** (top bar: **Activity networks**) shows the project's wor
 
 ## Products
 
-**Products** are what the project's work uses and produces: documents, products, parts, software and drawings. A product has a title, a type, a description and a **source**: where it comes from. The source is "Project" unless you give another one, such as "GFI" for government-furnished items or a supplier's name.
+**Products** are what the project's work uses and produces: documents, products, parts, software and drawings. A product has a title, a type, a description, a **progress** in percent and a **source**: where it comes from. The source is "Project" unless you give another one, such as "GFI" for government-furnished items or a supplier's name.
 
 A product has any number of **configuration identifiers**: its revisions, versions or baselines, such as "Rev A", "1.2.0" or "PDR baseline". Each identifier is used once per product.
 
@@ -167,9 +169,33 @@ A **product view** is a saved filter with a name, such as "GFI documents": only 
 - Create one with **Products → + New product view…**, or set the filter in the Products panel and click **Save as view…**.
 - In a product view's panel, change the filter and click **Save filter** to keep it (**Reset filter** goes back), or **Edit view…** to rename the view, change its description or delete it.
 
+## Organizations
+
+An **organization** is an organization chart of the project: who reports to whom. A project can have any number of them, for example the project team, the steering committee and the supplier's team. Everyone in the project sees them; anyone who edits the project's plans can change them.
+
+Create one with **Organizations → + New organization…** in the top bar (name and description). It opens in its own panel.
+
+- **Positions**: each box is a position with a **title**, optionally the **project member** who holds it (shown with their profile picture or initials, and name; otherwise "Vacant") and a **department**. **+ Position** adds one at the top. Click a position to edit it in the form beside the chart, then **Save**. Only members of the project can hold a position; a member who loses their role keeps it until it is changed.
+- **Primary reporting** is the chart's hierarchy: a position is drawn under the position it **reports to**. Change it in the form, or drag a position onto another and hold it there until it is marked.
+- **Assistants** are drawn beside the line down from the position they assist, above its subordinates. An assistant has no subordinates of its own.
+- **2nd and 3rd reporting**: a position can also report to other positions, for example functionally to a quality manager. 2nd reporting is drawn dashed, 3rd reporting dotted. Add a line in the form (**Other reporting lines**), or with **Draw 2nd reporting…** / **Draw 3rd reporting…** and a click on the other position. Click a line to select it; **Remove** or the Delete key removes it. A selected line has round handles on its ends: drag one around its box to choose where the line starts or ends (for example to keep it clear of other boxes); double-click a handle, or use **Reset ends**, to let it face the other box again. The places are saved and used in reports too. **Reporting lines** in the toolbar hides and shows them. **Organization…** in the toolbar (or Edit in the Project panel) chooses how each kind of line is drawn: **Curved** (the default), **Straight** or **Right angles**. The organization chart in reports uses the same choice.
+- **Tree or list**: a position's subordinates are drawn as a **tree** (in a row below it) or a **list** (in an indented column, each with its own subordinates). **Automatic** draws a tree, but a list when none of them has subordinates. Choose it under **Subordinates shown as** in the form, or with **Subordinates as a tree** / **as a list** in the ⋯ menu. **For all on level n** gives every position on the same level of the organization that choice at once, for example a tree at the top and lists further down.
+- **The ⋯ menu** on a position (or a right-click) adds a subordinate, an assistant or a position beside it, chooses a tree or a list for its subordinates, moves it left or right among its siblings, makes it an assistant or a subordinate, draws reporting lines and deletes it. When a position is deleted, its subordinates move up to the position it reported to.
+- **Departments** are shared by all organizations of the project. **Departments…** sets each one's name, colour and style: **Filled** (the colour), **Light** (a light tint with a coloured border) or **Outline** (a coloured border). A deleted department is removed from its positions.
+
+### Resources
+
+Project members can be assigned as **resources** to tasks (task dialog), work packages (the WBS element form) and products (product dialog). Choose a member under **Resources**; **×** removes one. Only members of the project can be added.
+
 ## The Members panel
 
-**Members** in the top bar lists who has which role in the project. Project administrators can:
+**Members** in the top bar lists who has which role in the project, laid out like the Products panel: a line per member with their picture, name, the positions they hold in the project's organization charts, and their email and phone, and under it a line per role (with its plan).
+
+- **Roles**: check one or more roles to show only members with those roles (and only those role lines). None checked shows everyone.
+- **Search**: finds members by name, username, email, phone, position or plan.
+- **Roles** (toggle): hides or shows the role lines under each member, for a short list of names.
+
+Project administrators can:
 
 - **+ Member**: give a user who already has an account a role for the whole project or for one plan.
 - **+ User** (with local passwords): invite a new user into the project by email. You get a warning if the username or email belongs to an existing user.
@@ -322,11 +348,12 @@ The available elements are on the left. Drag one into the report, or click it to
 - **Project content**: you choose in the element's settings which one it shows. If the project has only one, it is already chosen.
   - **Plan**: a plan as its Gantt panel shows it: the task columns with progress and predecessors, bars, dependencies (red when the successor is too early), proposed dates, compared baselines and the today line. The chart is fitted to the width of the page. Status badges are not shown.
   - **WBS**: a work breakdown structure as a graph, arranged like its panel: the top level in a row and the elements below in columns. When the top level is wider than the page, it continues in another row. Its settings have a caption, shown below the graph, and **Dependencies between the elements**, which is off to begin with.
-  - **Work packages**: a table for each work package, in the order and with the codes of the chosen WBS. Its rows show the WBS code, title and progress; the description; the incoming and outgoing dependencies; the connected tasks, with plan, task ID and dates (tasks in plans you cannot read are only counted); and the input and output products, with their configuration identifier. Summary elements are left out. In the PDF a table is kept on one page when it fits.
+  - **Work packages**: a table for each work package, in the order and with the codes of the chosen WBS. Its rows show the WBS code, title and progress; the description; the resources; the incoming and outgoing dependencies; the connected tasks, with plan, task ID and dates (tasks in plans you cannot read are only counted); and the input and output products, with their configuration identifier. Summary elements are left out. In the PDF a table is kept on one page when it fits.
   - **Timeline**: a timeline with its bars and callouts.
+  - **Organization chart**: an organization as a chart, arranged as in its panel (trees and lists), with pictures or initials, titles, names and department colours, its reporting lines and a legend. Large organizations are scaled down to the page, or split between levels. Its settings have a caption.
   - **Activity network**: the work packages from left to right in the order of their dependencies. Those without dependencies are listed below. The arrangement is made for the report and does not follow the places in the panel. Long networks are scaled down to the page, so use a large page in landscape.
-- **Lists**: a **Task list** (the tasks of all plans, or of one), a **WBS list** (the elements of a WBS with codes and descriptions), a **Product list** (all products), each saved product view, and a **Member list** (the project's members with their roles, email and phone).
-- **Project metrics**: the widgets of the Project panel (Project statistics, WBS size, Task size, Product size).
+- **Lists**: a **Task list** (the tasks of all plans, or of one), a **WBS list** (the elements of a WBS with codes and descriptions), a **Product list** (all products), each saved product view, a **Member list** (the project's members with their roles, email and phone) and an **Organization list** (an organization's positions in order, with holder, department, whom they report to, 2nd and 3rd reporting, email and phone).
+- **Project metrics**: the widgets of the Project panel (Project statistics, WBS size, Task size, Product size, Resource size), with the green line of completed work packages, tasks and products, and of positions with a resource.
 
 Drag an element by its title to move it, or use the up and down arrow keys on it. **×** removes it. **Settings** on an element changes:
 

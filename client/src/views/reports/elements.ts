@@ -2,6 +2,7 @@
 import {
   type ActivityNetwork,
   METRIC_TITLES,
+  type Organization,
   METRIC_WIDGET_KINDS,
   type Plan,
   type ProductView,
@@ -20,6 +21,7 @@ export interface ReportSources {
   timelines: Timeline[];
   activityNetworks: ActivityNetwork[];
   productViews: ProductView[];
+  organizations: Organization[];
 }
 
 /** One available element. `create` makes a new element for a report. */
@@ -164,6 +166,18 @@ export function elementChoices(s: ReportSources): { title: string; choices: Elem
             activityNetworkId: onlyOne(s.activityNetworks),
           }),
         },
+        {
+          key: "orgChart",
+          label: "Organization chart",
+          icon: "organization",
+          create: (id) => ({
+            id,
+            title: "",
+            kind: "orgChart",
+            organizationId: onlyOne(s.organizations),
+            caption: "",
+          }),
+        },
       ],
     },
     {
@@ -225,6 +239,17 @@ export function elementChoices(s: ReportSources): { title: string; choices: Elem
           icon: "members",
           create: (id) => ({ id, title: "", kind: "memberList" }),
         },
+        {
+          key: "orgList",
+          label: "Organization list",
+          icon: "organization",
+          create: (id) => ({
+            id,
+            title: "",
+            kind: "orgList",
+            organizationId: onlyOne(s.organizations),
+          }),
+        },
       ],
     },
     {
@@ -244,6 +269,7 @@ export const needsInput = (e: ReportElement): boolean =>
   [
     ...["heading", "text", "picture", "pageBreak", "headerFooter"],
     ...["plan", "wbsGraph", "wbsList", "workPackages", "timeline", "activityNetwork"],
+    ...["orgChart", "orgList"],
   ].includes(e.kind);
 
 /** The name of an element in edit mode: its heading, or what it is. */
@@ -284,7 +310,9 @@ export function defaultTitle(e: ReportElement, s: ReportSources): string {
             ? nameIn(s.activityNetworks, e.activityNetworkId)
             : e.kind === "productList"
               ? nameIn(s.productViews, e.viewId)
-              : null;
+              : e.kind === "orgChart" || e.kind === "orgList"
+                ? nameIn(s.organizations, e.organizationId)
+                : null;
   return reportElementTitle({ ...e, title: "" }, source);
 }
 
@@ -301,6 +329,9 @@ export function elementIcon(e: ReportElement): ContentKind {
       return e.kind;
     case "memberList":
       return "members";
+    case "orgChart":
+    case "orgList":
+      return "organization";
     case "metric":
       return "report";
     case "plan":

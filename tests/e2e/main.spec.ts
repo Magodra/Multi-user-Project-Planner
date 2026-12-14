@@ -2075,8 +2075,9 @@ test("add members and invite users from the Members panel", async ({ page }, inf
   await page.getByRole("link", { name: projectName }).click();
   await page.locator(".pp-topbar").getByRole("button", { name: "Members", exact: true }).click();
   const dialog = page.getByRole("dialog");
-  const rows = page.locator(".pp-table:visible tr");
-  await expect(rows).toHaveCount(1); // the creator
+  const members = page.getByRole("table", { name: "Members" }).locator("tbody");
+  await expect(members).toHaveCount(1); // the creator
+  const kim = () => members.filter({ hasText: `kim-${stamp}` });
 
   // Invite a new user into this project.
   await page.getByRole("button", { name: "+ User", exact: true }).click();
@@ -2089,7 +2090,8 @@ test("add members and invite users from the Members panel", async ({ page }, inf
   await email.fill(`kim-${stamp}@example.com`);
   await dialog.getByRole("button", { name: "Invite", exact: true }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(rows.filter({ hasText: `kim-${stamp}` })).toContainText("EDITOR");
+  await expect(kim()).toContainText("EDITOR");
+  await expect(kim()).toContainText(`kim-${stamp}@example.com`);
 
   // The same username is refused, the same email gives a warning.
   await page.getByRole("button", { name: "+ User", exact: true }).click();
@@ -2115,7 +2117,28 @@ test("add members and invite users from the Members panel", async ({ page }, inf
   await dialog.getByLabel("Role", { exact: true }).selectOption("APPROVER");
   await dialog.getByRole("button", { name: "Add", exact: true }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(rows.filter({ hasText: `kim-${stamp}` })).toHaveCount(2);
+  await expect(kim().locator(".pp-member-role")).toHaveCount(2);
+
+  // The Roles toggle hides the role lines, not the members.
+  const rolesToggle = page.getByRole("button", { name: "Roles", exact: true });
+  await rolesToggle.click();
+  await expect(rolesToggle).toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator(".pp-member-role")).toHaveCount(0);
+  await expect(members).toHaveCount(2);
+  await rolesToggle.click();
+  await expect(kim().locator(".pp-member-role")).toHaveCount(2);
+
+  // Filter by role and search.
+  const roles = page.getByRole("group", { name: "Roles" });
+  await roles.getByLabel("APPROVER", { exact: true }).check();
+  await expect(members).toHaveCount(1);
+  await expect(kim().locator(".pp-member-role")).toHaveCount(1);
+  await expect(kim().locator(".pp-member-role")).toContainText("APPROVER");
+  await roles.getByLabel("APPROVER", { exact: true }).uncheck();
+  await page.getByLabel("Search members", { exact: true }).fill(`kim-${stamp}@`);
+  await expect(members).toHaveCount(1);
+  await page.getByLabel("Search members", { exact: true }).fill("no such member");
+  await expect(page.getByText("No members match the filter.")).toBeVisible();
 });
 
 test("a viewer sees WBSes, activity networks and products without edit buttons", async ({
@@ -2231,7 +2254,9 @@ test("metrics: add, remove, widen and drag widgets in the Project panel", async 
     widget("Project statistics").locator(".pp-stats > div", { hasText: label }).locator("dd");
   const order = () =>
     metrics.locator(".pp-widget").evaluateAll((els) => els.map((e) => e.ariaLabel));
-  await expect.poll(order).toEqual(["Project statistics", "WBS size", "Task size", "Product size"]);
+  await expect
+    .poll(order)
+    .toEqual(["Project statistics", "WBS size", "Task size", "Product size", "Resource size"]);
   await expect(stat("Tasks")).toHaveText("0");
   await expect(widget("Task size")).toContainText("No tasks yet.");
 
@@ -2274,7 +2299,9 @@ test("metrics: add, remove, widen and drag widgets in the Project panel", async 
   await metrics.getByLabel("Period of Task size").selectOption({ label: "Last 30 days" });
   const handle = (name: string) => metrics.getByRole("button", { name, exact: true });
   await dragWithMouse(page, handle("Task size"), widget("Project statistics"));
-  await expect.poll(order).toEqual(["Task size", "Project statistics", "WBS size", "Product size"]);
+  await expect
+    .poll(order)
+    .toEqual(["Task size", "Project statistics", "WBS size", "Product size", "Resource size"]);
   const saved = page.waitForResponse(
     (r) =>
       r.url().includes("/workspaces") &&
@@ -2282,14 +2309,18 @@ test("metrics: add, remove, widen and drag widgets in the Project panel", async 
       r.ok(),
   );
   await handle("Task size").press("ArrowRight");
-  await expect.poll(order).toEqual(["Project statistics", "Task size", "WBS size", "Product size"]);
+  await expect
+    .poll(order)
+    .toEqual(["Project statistics", "Task size", "WBS size", "Product size", "Resource size"]);
   await saved;
 
   // The layout is the same after signing in again.
   await page.reload();
   await signIn(page);
   await page.getByRole("link", { name: projectName }).click();
-  await expect.poll(order).toEqual(["Project statistics", "Task size", "WBS size", "Product size"]);
+  await expect
+    .poll(order)
+    .toEqual(["Project statistics", "Task size", "WBS size", "Product size", "Resource size"]);
   await expect(
     metrics.getByRole("button", { name: "Wide Task size", exact: true }),
   ).toHaveAttribute("aria-pressed", "true");
@@ -2297,10 +2328,12 @@ test("metrics: add, remove, widen and drag widgets in the Project panel", async 
 
   // A removed widget can be added again.
   await metrics.getByRole("button", { name: "Remove Project statistics", exact: true }).click();
-  await expect.poll(order).toEqual(["Task size", "WBS size", "Product size"]);
+  await expect.poll(order).toEqual(["Task size", "WBS size", "Product size", "Resource size"]);
   await metrics.locator("summary", { hasText: "+ Widget" }).click();
   await metrics.getByRole("button", { name: "Project statistics", exact: true }).click();
-  await expect.poll(order).toEqual(["Task size", "WBS size", "Product size", "Project statistics"]);
+  await expect
+    .poll(order)
+    .toEqual(["Task size", "WBS size", "Product size", "Resource size", "Project statistics"]);
   await expect(metrics.locator("summary")).toHaveCount(0);
 });
 
@@ -2506,4 +2539,232 @@ test("reports: headings, text, a picture and page setup", async ({ page }, info)
   expect(pdf).toContain(`(${projectName} on ${date}) Tj`);
   expect(pdf).toContain(`(The site on ${date}) Tj`);
   expect(pdf).toContain("(Page 3 of 3) Tj");
+});
+
+test("organizations: positions, assistants, departments, reporting lines and resources", async ({
+  page,
+}, info) => {
+  await signIn(page);
+  const projectName = `Org ${info.project.name} ${Date.now()}`;
+  await addProject(page, projectName);
+  await page.getByRole("link", { name: projectName }).click();
+  await addPlan(page, "Delivery");
+
+  await page.locator(".pp-topbar summary", { hasText: "Organizations" }).click();
+  await page.getByRole("button", { name: "+ New organization…", exact: true }).click();
+  await page.getByRole("dialog").getByLabel("Name", { exact: true }).fill("Project team");
+  await page.getByRole("dialog").getByRole("button", { name: "Create", exact: true }).click();
+  await expect(page.getByRole("tab", { name: "Project team", exact: true })).toBeVisible();
+
+  const panel = page.locator(".pp-org");
+  const form = page.getByRole("complementary", { name: "Position" });
+  const node = (text: string) => panel.locator(".grv-node", { hasText: text });
+  const menu = async (text: string, item: string) => {
+    await node(text)
+      .getByRole("button", { name: `Menu: ${text}` })
+      .click();
+    await page.getByRole("menuitem", { name: item, exact: true }).click();
+  };
+  /** A new position is selected with its title ready to type over. */
+  const name = async (title: string, holder?: string) => {
+    await expect(form.getByLabel("Title", { exact: true })).toBeFocused();
+    await form.getByLabel("Title", { exact: true }).fill(title);
+    if (holder) await form.getByLabel("Held by", { exact: true }).selectOption({ label: holder });
+    await form.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(form.locator("h3")).toHaveText(title);
+  };
+  await panel
+    .locator(".pp-toolbar")
+    .getByRole("button", { name: "+ Position", exact: true })
+    .click();
+  await name("Project manager", "E2E Admin");
+  await expect(node("Project manager")).toContainText("E2E Admin");
+  await expect(node("Project manager").locator(".pp-org-initials")).toHaveText("EA");
+  await menu("Project manager", "Add assistant");
+  await name("Secretary");
+  await expect(node("Secretary")).toContainText("Vacant");
+  await expect(form.getByLabel("Assistant")).toBeChecked();
+  await menu("Project manager", "Add subordinate");
+  await name("Quality manager");
+  await menu("Project manager", "Add subordinate");
+  await name("Technical lead");
+  await menu("Technical lead", "Add subordinate");
+  await name("Developer");
+  // Assistants sit beside the line down, above the subordinates.
+  // NaN while the graph is redrawn (polls then try again).
+  const top = async (text: string) => (await node(text).boundingBox())?.y ?? NaN;
+  expect(await top("Secretary")).toBeLessThan(await top("Quality manager"));
+  expect(await top("Project manager")).toBeLessThan(await top("Secretary"));
+
+  // A department colours its positions.
+  await node("Technical lead").click();
+  await expect(form.locator("h3")).toHaveText("Technical lead");
+  await form.getByRole("button", { name: "Departments…", exact: true }).click();
+  const departments = page.getByRole("dialog");
+  await departments.getByLabel("Name of the new department").fill("Engineering");
+  await departments.getByLabel("Colour of new department").fill("#15803d");
+  await departments.getByLabel("Style of new department").selectOption("filled");
+  await departments.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(departments.getByLabel("Name of Engineering")).toHaveValue("Engineering");
+  await departments.getByRole("button", { name: "Close", exact: true }).last().click();
+  await expect(departments).toHaveCount(0);
+  await form.getByLabel("Department", { exact: true }).selectOption({ label: "Engineering" });
+  await form.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(node("Technical lead")).toContainText("Engineering");
+
+  // A 2nd reporting line from the developer to the quality manager, drawn dashed.
+  await node("Developer").click();
+  await expect(form.locator("h3")).toHaveText("Developer");
+  await form.getByLabel("Level of the new reporting line").selectOption("2");
+  await form.getByLabel("Reports also to").selectOption({ label: "Quality manager" });
+  await form.getByRole("button", { name: "Add", exact: true }).click();
+  await form.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(panel.locator(".grv-edge.pp-org-line-2")).toHaveCount(1);
+  const toggle = panel.getByRole("button", { name: "Reporting lines", exact: true });
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+
+  // The 2nd reporting lines with right angles instead of curves.
+  const line2 = panel.locator(".grv-edge.pp-org-line-2 .grv-edge-line");
+  await expect(line2).toHaveAttribute("d", /[CQ]/);
+  await panel.getByRole("button", { name: "Organization…", exact: true }).click();
+  const orgDialog = page.getByRole("dialog");
+  await orgDialog.getByLabel("2nd reporting lines").selectOption({ label: "Right angles" });
+  await orgDialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(orgDialog).toHaveCount(0);
+  await expect(line2).not.toHaveAttribute("d", /[CQ]/);
+
+  // Select the line and drag its end on the developer to the developer's right side: stored.
+  const onLine = (fraction: number) =>
+    line2.evaluate((path: SVGPathElement, f) => {
+      const p = path.getPointAtLength(path.getTotalLength() * f);
+      const m = path.getScreenCTM()!;
+      return { x: m.a * p.x + m.c * p.y + m.e, y: m.b * p.x + m.d * p.y + m.f };
+    }, fraction);
+  const mid = await onLine(0.5);
+  await page.mouse.click(mid.x, mid.y);
+  await expect(page.getByRole("complementary", { name: "Reporting lines" })).toBeVisible();
+  const handle = panel.locator('.grv-edge-handle[data-end="source"]');
+  const from = await handle.boundingBox();
+  const developer = (await node("Developer").boundingBox())!;
+  await page.mouse.move(from!.x + from!.width / 2, from!.y + from!.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(developer.x + developer.width - 2, developer.y + developer.height / 2, {
+    steps: 8,
+  });
+  await page.mouse.up();
+  const login = await page.request.post(`${API}/api/auth/login`, {
+    data: { username: "admin", password: PASSWORD },
+  });
+  const headers = { Authorization: `Bearer ${((await login.json()) as { token: string }).token}` };
+  const getJson = async <T>(path: string) =>
+    (await (await page.request.get(`${API}/api${path}`, { headers })).json()) as T;
+  const projectId = (await getJson<{ id: string; name: string }[]>("/projects")).find(
+    (p) => p.name === projectName,
+  )!.id;
+  const organizationId = (
+    await getJson<{ id: string }[]>(`/projects/${projectId}/organizations`)
+  )[0]!.id;
+  await expect
+    .poll(async () => {
+      const list = (await getJson(`/organizations/${organizationId}/positions`)) as {
+        title: string;
+        reportsTo: { fromAnchor?: { x: number; y: number } }[];
+      }[];
+      return list.find((p) => p.title === "Developer")?.reportsTo[0]?.fromAnchor?.x;
+    })
+    .toBeCloseTo(1, 1);
+  // Reset ends: both face the other box again.
+  const lines = page.getByRole("complementary", { name: "Reporting lines" });
+  await lines.getByRole("button", { name: "Reset ends", exact: true }).click();
+  await expect
+    .poll(async () => {
+      const list = (await getJson(`/organizations/${organizationId}/positions`)) as {
+        title: string;
+        reportsTo: { fromAnchor?: { x: number; y: number } }[];
+      }[];
+      return list.find((p) => p.title === "Developer")?.reportsTo[0]?.fromAnchor?.x;
+    })
+    .toBeUndefined();
+  await expect(lines.getByRole("button", { name: "Reset ends", exact: true })).toBeDisabled();
+  await node("Developer").click();
+  await expect(form.locator("h3")).toHaveText("Developer");
+
+  // Reporting to the quality manager instead: the 2nd line to it goes.
+  await form.getByLabel("Reports to", { exact: true }).selectOption({ label: "Quality manager" });
+  await form.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(panel.locator(".grv-edge.pp-org-line-2")).toHaveCount(0);
+  expect(await top("Developer")).toBeGreaterThan(await top("Quality manager"));
+
+  // The project manager's subordinates as a list: in a column; then the whole top level as a tree.
+  const left = async (text: string) => Math.round((await node(text).boundingBox())?.x ?? NaN);
+  expect(await left("Quality manager")).not.toBe(await left("Technical lead"));
+  await menu("Project manager", "Subordinates as a list");
+  const apart = async (f: (t: string) => Promise<number>) =>
+    Math.round((await f("Technical lead")) - (await f("Quality manager")));
+  await expect.poll(() => apart(left)).toBe(0);
+  // The menu selects the position it changed.
+  await expect(form.locator("h3")).toHaveText("Project manager");
+  await expect(form.getByLabel("Subordinates shown as")).toHaveValue("list");
+  await form.getByLabel("Subordinates shown as").selectOption("tree");
+  await form.getByRole("button", { name: "For all on level 1", exact: true }).click();
+  await expect(panel.getByRole("status")).toContainText("Level 1: 1 position(s)");
+  await expect.poll(() => apart(top)).toBe(0);
+
+  // Resources: a project member works on a task.
+  await page.getByRole("tab", { name: "Delivery", exact: true }).click();
+  await page.getByRole("button", { name: "+ Task", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Name", { exact: true }).fill("Kick-off");
+  await dialog.getByLabel("Add a resource (Resources)").selectOption({ label: "E2E Admin" });
+  await expect(dialog.locator(".pp-resource")).toContainText("E2E Admin");
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await page.locator(".gantt_row", { hasText: "Kick-off" }).dblclick();
+  await expect(dialog.locator(".pp-resource")).toContainText("E2E Admin");
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+
+  // The Project panel's metrics: positions, and those with a resource.
+  await page.getByRole("tab", { name: "Project", exact: true }).click();
+  const resources = page.getByRole("region", { name: "Resource size", exact: true });
+  await expect(resources.getByRole("group")).toHaveAttribute(
+    "aria-label",
+    /^5 positions today \(1 with a resource\)/,
+  );
+  await expect(page.getByRole("region", { name: "Project statistics", exact: true })).toContainText(
+    "Positions5",
+  );
+
+  // The Members panel lists the positions after the holder's name.
+  await page.locator(".pp-topbar").getByRole("button", { name: "Members", exact: true }).click();
+  await expect(
+    page.getByRole("table", { name: "Members" }).getByRole("rowgroup", { name: "E2E Admin" }),
+  ).toContainText("Project manager");
+
+  // The organization in a report: the only one is chosen at once.
+  await page.locator(".pp-topbar").getByRole("button", { name: "Reports", exact: true }).click();
+  await page.getByRole("button", { name: "+ Report", exact: true }).click();
+  await page.getByRole("dialog").getByLabel("Report name").fill("Team");
+  await page.getByRole("dialog").getByRole("button", { name: "Create", exact: true }).click();
+  const available = page.getByLabel("Available elements");
+  await available.getByRole("button", { name: "Organization chart", exact: true }).click();
+  await page.waitForTimeout(100);
+  await available.getByRole("button", { name: "Organization list", exact: true }).click();
+  const content = page.getByRole("region", { name: "Report content" });
+  await expect
+    .poll(() => content.getByRole("article").evaluateAll((els) => els.map((e) => e.ariaLabel)))
+    .toEqual(["Organization: Project team", "Organization list: Project team"]);
+  await page
+    .locator(".pp-report-editor > .pp-toolbar")
+    .getByRole("button", { name: "Preview", exact: true })
+    .click();
+  const preview = page.frameLocator('iframe[title="Report preview"]');
+  await expect(preview.locator("h2")).toHaveText([
+    "Organization: Project team",
+    "Organization list: Project team",
+  ]);
+  await expect(preview.locator("svg text", { hasText: "Technical lead" })).toBeVisible();
+  await expect(preview.locator("td", { hasText: "Secretary (assistant)" })).toBeVisible();
 });

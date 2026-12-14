@@ -6,6 +6,7 @@ import { z } from "zod";
 import { GRANULARITIES, METRIC_RANGES, METRIC_WIDGET_KINDS, ROLES } from "./types.js";
 import { CELL_NAMES, PAGE_SIZES, PICTURE_WIDTHS, type PageSize } from "./report.types.js";
 import { DEFAULT_PRODUCT_SOURCE, PRODUCT_DIRECTIONS, PRODUCT_TYPES } from "./product.types.js";
+import { DEPARTMENT_STYLES, ORG_CONNECTORS, ORG_LAYOUTS } from "./organization.types.js";
 
 const id = z.string().min(1);
 const isoDateTime = z.iso.datetime({ offset: true });
@@ -28,6 +29,12 @@ const workingDaysSchema = z.array(z.number().int().min(0).max(6)).min(1).nullabl
 
 /** Percent done, 0–100. */
 const progressSchema = z.number().min(0).max(100);
+
+/** Project members working on a task or work package, or responsible for a product (user ids). */
+const resourceIdsSchema = z
+  .array(id)
+  .max(100)
+  .refine((ids) => new Set(ids).size === ids.length, "A resource is given twice");
 
 export const loginInput = z.object({
   username: z.string().min(1),
@@ -155,6 +162,7 @@ export const createTaskInput = z.object({
   ownership: z.enum(["INTERNAL", "EXTERNAL"]).default("INTERNAL"),
   wbsWorkPackageId: id.nullable().optional(),
   progress: progressSchema.optional(),
+  resourceIds: resourceIdsSchema.optional(),
 });
 
 export const updateTaskInput = z.object({
@@ -173,6 +181,8 @@ export const updateTaskInput = z.object({
   wbsWorkPackageId: id.nullable().optional(),
   /** Percent done (not for activities: theirs is rolled up). Not a schedule change. */
   progress: progressSchema.optional(),
+  /** Project members working on it; the full new list. Not a schedule change. */
+  resourceIds: resourceIdsSchema.optional(),
 });
 
 export const moveTaskInput = z.object({
@@ -449,6 +459,17 @@ export const reportElementSchema = z.discriminatedUnion("kind", [
   z.object({ ...reportElementBase, kind: z.literal("memberList") }),
   z.object({
     ...reportElementBase,
+    kind: z.literal("orgChart"),
+    organizationId: id.nullable().default(null),
+    caption: z.string().max(500).default(""),
+  }),
+  z.object({
+    ...reportElementBase,
+    kind: z.literal("orgList"),
+    organizationId: id.nullable().default(null),
+  }),
+  z.object({
+    ...reportElementBase,
     ...reportPeriod,
     kind: z.literal("taskList"),
     planId: id.nullable().default(null),
@@ -543,6 +564,8 @@ export const updateWBSElementInput = z.object({
   description: z.string().optional(),
   /** Percent done of a work package (summary elements roll it up). */
   progress: progressSchema.optional(),
+  /** Project members working on a work package; the full new list. */
+  resourceIds: resourceIdsSchema.optional(),
   parentId: id.nullable().optional(),
   /** The place among its siblings, 1 = first; default: last under a new parent. */
   sortOrder: z.number().int().min(1).optional(),
@@ -616,6 +639,8 @@ export const createProductInput = z.object({
   productType: productTypeSchema,
   source: z.string().trim().max(200).default(DEFAULT_PRODUCT_SOURCE),
   configurations: z.array(productConfigurationInput).default([]),
+  resourceIds: resourceIdsSchema.optional(),
+  progress: progressSchema.optional(),
 });
 
 /**
@@ -629,6 +654,10 @@ export const updateProductInput = z.object({
   productType: productTypeSchema.optional(),
   source: z.string().trim().max(200).optional(),
   configurations: z.array(productConfigurationInput).optional(),
+  /** Project members responsible for the product; the full new list. */
+  resourceIds: resourceIdsSchema.optional(),
+  /** Percent done, 0–100. */
+  progress: progressSchema.optional(),
 });
 
 /** Use (INPUT) or produce (OUTPUT) a product in a WBS element or a task: give one of the two. */
@@ -665,6 +694,91 @@ export const updateProductViewInput = z.object({
   name: z.string().trim().min(1).max(200).optional(),
   description: z.string().optional(),
   filter: productViewFilterSchema.optional(),
+});
+
+// Organization schemas
+
+const orgConnectors = z.object({
+  "2": z.enum(ORG_CONNECTORS).optional(),
+  "3": z.enum(ORG_CONNECTORS).optional(),
+});
+
+export const createOrganizationInput = z.object({
+  name: z.string().trim().min(1).max(200),
+  description: z.string().default(""),
+  connectors: orgConnectors.optional(),
+});
+
+export const updateOrganizationInput = z.object({
+  version: z.number().int(),
+  name: z.string().trim().min(1).max(200).optional(),
+  description: z.string().optional(),
+  /** Replaces the stored connectors; a level left out is curved. */
+  connectors: orgConnectors.optional(),
+});
+
+const departmentColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, "A colour is written #rrggbb");
+
+export const createDepartmentInput = z.object({
+  name: z.string().trim().min(1).max(200),
+  color: departmentColor.default("#2f6fde"),
+  style: z.enum(DEPARTMENT_STYLES).default("light"),
+});
+
+export const updateDepartmentInput = z.object({
+  version: z.number().int(),
+  name: z.string().trim().min(1).max(200).optional(),
+  color: departmentColor.optional(),
+  style: z.enum(DEPARTMENT_STYLES).optional(),
+});
+
+const orgAnchorSchema = z.object({
+  x: z.number().min(-1).max(1),
+  y: z.number().min(-1).max(1),
+});
+
+const reportingLineSchema = z.object({
+  managerId: id,
+  level: z.union([z.literal(2), z.literal(3)]),
+  fromAnchor: orgAnchorSchema.optional(),
+  toAnchor: orgAnchorSchema.optional(),
+});
+
+/** A new position; `parentId` null = top of the organization. */
+export const createPositionInput = z.object({
+  parentId: id.nullable().default(null),
+  title: z.string().trim().min(1).max(200),
+  departmentId: id.nullable().default(null),
+  /** A project member; null = vacant. */
+  userId: id.nullable().default(null),
+  assistant: z.boolean().default(false),
+  /** The place among its siblings, 1 = first; default: last. */
+  sortOrder: z.number().int().min(1).optional(),
+  reportsTo: z.array(reportingLineSchema).max(10).default([]),
+  /** How its subordinates are drawn. */
+  layout: z.enum(ORG_LAYOUTS).optional(),
+});
+
+/**
+ * Change a position. `parentId` and `sortOrder` move it (the siblings are
+ * renumbered); `reportsTo` is the full new list of 2nd and 3rd reporting lines.
+ */
+export const updatePositionInput = z.object({
+  version: z.number().int(),
+  parentId: id.nullable().optional(),
+  sortOrder: z.number().int().min(1).optional(),
+  title: z.string().trim().min(1).max(200).optional(),
+  departmentId: id.nullable().optional(),
+  userId: id.nullable().optional(),
+  assistant: z.boolean().optional(),
+  reportsTo: z.array(reportingLineSchema).max(10).optional(),
+  layout: z.enum(ORG_LAYOUTS).optional(),
+});
+
+/** Draw the subordinates of every position on one level (1 = the top) the same way. */
+export const levelLayoutInput = z.object({
+  level: z.number().int().min(1).max(100),
+  layout: z.enum(ORG_LAYOUTS),
 });
 
 export type LoginInput = z.infer<typeof loginInput>;
@@ -721,3 +835,11 @@ export type CreateProductLinkInput = z.input<typeof createProductLinkInput>;
 export type UpdateProductLinkInput = z.infer<typeof updateProductLinkInput>;
 export type CreateProductViewInput = z.input<typeof createProductViewInput>;
 export type UpdateProductViewInput = z.input<typeof updateProductViewInput>;
+// Organization types
+export type CreateOrganizationInput = z.input<typeof createOrganizationInput>;
+export type UpdateOrganizationInput = z.input<typeof updateOrganizationInput>;
+export type CreateDepartmentInput = z.input<typeof createDepartmentInput>;
+export type UpdateDepartmentInput = z.input<typeof updateDepartmentInput>;
+export type CreatePositionInput = z.input<typeof createPositionInput>;
+export type UpdatePositionInput = z.input<typeof updatePositionInput>;
+export type LevelLayoutInput = z.input<typeof levelLayoutInput>;

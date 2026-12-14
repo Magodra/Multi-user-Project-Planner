@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { AuditLogEntry, Product, Task, WBSElement } from "@planning/shared";
-import { dailyCounts, productLifetimes, taskLifetimes, workPackageLifetimes } from "./metrics.js";
+import {
+  dailyCounts,
+  intersectIntervals,
+  productLifetimes,
+  stateIntervals,
+  taskLifetimes,
+  workPackageLifetimes,
+} from "./metrics.js";
 
 const at = (day: number, hour = 8) =>
   `2026-03-${String(day).padStart(2, "0")}T${String(hour).padStart(2, "0")}:00:00.000Z`;
@@ -87,5 +94,56 @@ describe("workPackageLifetimes", () => {
       { from: at(1), to: null },
       { from: at(2), to: at(5) },
     ]);
+  });
+});
+
+describe("stateIntervals", () => {
+  const life = { from: at(1), to: at(20) };
+  it("follows the logged changes within the lifetime", () => {
+    expect(
+      stateIntervals(life, [
+        [at(2), true],
+        [at(3), true],
+        [at(5), false],
+        [at(8), true],
+        [at(25), false],
+      ]),
+    ).toEqual([
+      { from: at(2), to: at(5) },
+      { from: at(8), to: at(20) },
+    ]);
+  });
+
+  it("takes an unexplained state today to have changed at the last change", () => {
+    const open = { from: at(1), to: null };
+    expect(stateIntervals(open, [], { on: true, changedAt: at(4) })).toEqual([
+      { from: at(4), to: null },
+    ]);
+    expect(stateIntervals(open, [[at(2), true]], { on: false, changedAt: at(6) })).toEqual([
+      { from: at(2), to: at(6) },
+    ]);
+    expect(stateIntervals(open, [[at(2), true]], { on: true, changedAt: at(6) })).toEqual([
+      { from: at(2), to: null },
+    ]);
+  });
+});
+
+describe("intersectIntervals", () => {
+  it("keeps the times in both", () => {
+    expect(
+      intersectIntervals(
+        [
+          { from: at(1), to: at(5) },
+          { from: at(8), to: null },
+        ],
+        [{ from: at(3), to: at(10) }],
+      ),
+    ).toEqual([
+      { from: at(3), to: at(5) },
+      { from: at(8), to: at(10) },
+    ]);
+    expect(intersectIntervals([{ from: at(1), to: at(2) }], [{ from: at(2), to: null }])).toEqual(
+      [],
+    );
   });
 });

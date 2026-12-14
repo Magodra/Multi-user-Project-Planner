@@ -4,6 +4,18 @@
  * knows which storage backend the server uses.
  */
 import type {
+  CreateDepartmentInput,
+  CreateOrganizationInput,
+  CreatePositionInput,
+  Department,
+  OrgPosition,
+  Organization,
+  UpdateDepartmentInput,
+  UpdateOrganizationInput,
+  UpdatePositionInput,
+  LevelLayoutInput,
+} from "@planning/shared";
+import type {
   AddReferenceInput,
   ApiErrorBody,
   AssignRoleInput,
@@ -391,5 +403,33 @@ export const api = {
     updateView: (id: UUID, input: UpdateProductViewInput) =>
       put<ProductView>(`/api/product-views/${enc(id)}`, input),
     deleteView: (id: UUID) => del(`/api/product-views/${enc(id)}`),
+  },
+  organizations: {
+    list: (projectId: UUID) => get<Organization[]>(`/api/projects/${enc(projectId)}/organizations`),
+    create: (projectId: UUID, input: CreateOrganizationInput) =>
+      post<Organization>(`/api/projects/${enc(projectId)}/organizations`, input),
+    update: (id: UUID, input: UpdateOrganizationInput) =>
+      put<Organization>(`/api/organizations/${enc(id)}`, input),
+    delete: (id: UUID) => del(`/api/organizations/${enc(id)}`),
+    /** All positions of the project's organizations, by title. */
+    projectPositions: (projectId: UUID) =>
+      get<OrgPosition[]>(`/api/projects/${enc(projectId)}/positions`),
+    /** Parents before their subordinates, siblings in order. */
+    positions: (id: UUID) => get<OrgPosition[]>(`/api/organizations/${enc(id)}/positions`),
+    createPosition: (id: UUID, input: CreatePositionInput) =>
+      post<OrgPosition>(`/api/organizations/${enc(id)}/positions`, input),
+    updatePosition: (id: UUID, input: UpdatePositionInput) =>
+      put<OrgPosition>(`/api/org-positions/${enc(id)}`, input),
+    deletePosition: (id: UUID) => del(`/api/org-positions/${enc(id)}`),
+    /** Draw the subordinates of every position on a level the same way. */
+    setLevelLayout: (organizationId: UUID, input: LevelLayoutInput) =>
+      put<{ changed: number }>(`/api/organizations/${enc(organizationId)}/level-layout`, input),
+    departments: (projectId: UUID) =>
+      get<Department[]>(`/api/projects/${enc(projectId)}/departments`),
+    createDepartment: (projectId: UUID, input: CreateDepartmentInput) =>
+      post<Department>(`/api/projects/${enc(projectId)}/departments`, input),
+    updateDepartment: (id: UUID, input: UpdateDepartmentInput) =>
+      put<Department>(`/api/departments/${enc(id)}`, input),
+    deleteDepartment: (id: UUID) => del(`/api/departments/${enc(id)}`),
   },
 };

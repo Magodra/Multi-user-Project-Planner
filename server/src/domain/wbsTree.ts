@@ -55,6 +55,7 @@ export function buildNodes(
         calculatedWBSCode: code,
         masterWBSCode: null,
         progress: e.isWorkPackage ? (e.progress ?? 0) : null,
+        ...(e.isWorkPackage && { resourceIds: e.resourceIds ?? [] }),
       });
       visit(e.id, `${code}.`);
     });

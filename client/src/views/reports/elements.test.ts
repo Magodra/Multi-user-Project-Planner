@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Plan, ReportElement, Timeline } from "@planning/shared";
+import type { Organization, Plan, ReportElement, Timeline } from "@planning/shared";
 import { defaultTitle, elementChoices, elementLabel, insertIndex, placeElement } from "./elements";
 
 const sources = {
@@ -11,6 +11,7 @@ const sources = {
   ] as Timeline[],
   activityNetworks: [],
   productViews: [],
+  organizations: [{ id: "o1", name: "Project team" } as Organization],
 };
 
 describe("elementChoices", () => {
@@ -19,9 +20,15 @@ describe("elementChoices", () => {
     expect(groups.map((g) => [g.title, g.choices.map((c) => c.label)])).toEqual([
       ["Text and pictures", ["Heading", "Text", "Picture"]],
       ["Pages", ["Index", "Page break", "Header and footer", "No front page"]],
-      ["Project content", ["Plan", "WBS", "Work packages", "Timeline", "Activity network"]],
-      ["Lists", ["Task list", "WBS list", "Product list", "Member list"]],
-      ["Project metrics", ["Project statistics", "WBS size", "Task size", "Product size"]],
+      [
+        "Project content",
+        ["Plan", "WBS", "Work packages", "Timeline", "Activity network", "Organization chart"],
+      ],
+      ["Lists", ["Task list", "WBS list", "Product list", "Member list", "Organization list"]],
+      [
+        "Project metrics",
+        ["Project statistics", "WBS size", "Task size", "Product size", "Resource size"],
+      ],
     ]);
     const [plan, wbs, workPackages, timeline] = groups[2]!.choices.map((c) => c.create("e1")) as [
       ReportElement,
@@ -37,6 +44,11 @@ describe("elementChoices", () => {
     expect(defaultTitle(workPackages, sources)).toBe("Work packages");
     expect(timeline).toMatchObject({ timelineId: null });
     expect(defaultTitle(timeline, sources)).toBe("Timeline");
+    const chart = groups[2]!.choices.at(-1)!.create("e2");
+    expect(chart).toMatchObject({ kind: "orgChart", organizationId: "o1", caption: "" });
+    expect(defaultTitle(chart, sources)).toBe("Organization: Project team");
+    const list = groups[3]!.choices.at(-1)!.create("e3");
+    expect(defaultTitle(list, sources)).toBe("Organization list: Project team");
   });
 });
 

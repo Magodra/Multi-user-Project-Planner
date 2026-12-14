@@ -94,6 +94,8 @@ export interface Task extends Versioned, Schedule {
   wbsWorkPackageId?: UUID | null;
   /** Percent done, 0–100 (missing = 0). An activity's is rolled up from its subtasks. */
   progress?: number;
+  /** Project members working on the task (user ids; missing = none). */
+  resourceIds?: UUID[];
 }
 
 /** Use of an external item in a recipient plan. Holds no copy of the dates. */
@@ -280,7 +282,13 @@ export interface WorkspaceViewState {
   taskPlanId?: UUID;
 }
 
-export const METRIC_WIDGET_KINDS = ["statistics", "wbsSize", "taskSize", "productSize"] as const;
+export const METRIC_WIDGET_KINDS = [
+  "statistics",
+  "wbsSize",
+  "taskSize",
+  "productSize",
+  "resourceSize",
+] as const;
 export type MetricWidgetKind = (typeof METRIC_WIDGET_KINDS)[number];
 
 /** The period a graph shows, up to today. */

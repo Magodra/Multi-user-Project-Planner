@@ -773,30 +773,42 @@ export function timelineDrawing(t: Timeline, items: TimelineFigureItem[], width:
   };
 }
 
-/** A number over time as a step line, as in the Project panel's metric widgets. */
+/**
+ * A number over time as a step line, as in the Project panel's metric widgets.
+ * `part`: some of them (e.g. the completed ones) as a green line, with a legend.
+ */
 export function sizeDrawing(
   label: string,
   history: MetricPoint[],
   range: MetricRange,
   today: string,
   width: number,
+  part?: { history: MetricPoint[]; unit: string; label: string },
 ): Drawing {
-  const height = 170;
+  const height = part ? 186 : 170;
   const left = 40;
   const right = width - 40;
   const top = 12;
-  const bottom = height - 18;
+  const bottom = height - (part ? 34 : 18);
   const series = seriesOf(history, range, today);
-  const ticks = axisTicks(Math.max(...series.steps.map((s) => s.count)));
+  const partSeries = part ? seriesOf(part.history, range, today, series.start) : null;
+  const ticks = axisTicks(
+    Math.max(...[series, partSeries].flatMap((s) => s?.steps.map((p) => p.count) ?? [])),
+  );
   const x = (day: number) => left + (day / series.days) * (right - left);
   const y = (count: number) => bottom - (count / ticks.at(-1)!) * (bottom - top);
-  const line: [number, number][] = [];
-  series.steps.forEach((s, i) => {
-    if (i > 0) line.push([x(s.day), y(series.steps[i - 1]!.count)]);
-    line.push([x(s.day), y(s.count)]);
-  });
+  const stepLine = (s: typeof series): [number, number][] => {
+    const points: [number, number][] = [];
+    s.steps.forEach((p, i) => {
+      if (i > 0) points.push([x(p.day), y(s.steps[i - 1]!.count)]);
+      points.push([x(p.day), y(p.count)]);
+    });
+    points.push([right, y(countAt(s, s.days))]);
+    return points;
+  };
+  const line = stepLine(series);
   const current = countAt(series, series.days);
-  line.push([right, y(current)]);
+  const partNow = partSeries ? countAt(partSeries, partSeries.days) : 0;
   const text = (tx: number, ty: number, value: string, anchor?: "end"): Shape => ({
     type: "text",
     x: tx,
@@ -809,7 +821,7 @@ export function sizeDrawing(
   return {
     width,
     height,
-    label: `${label}: ${current} on ${today}`,
+    label: `${label}: ${current} on ${today}${part ? ` (${partNow} ${part.label})` : ""}`,
     header: 0,
     breaks: [],
     shapes: [
@@ -831,8 +843,30 @@ export function sizeDrawing(
         text(left - 6, y(t) + 3, String(t), "end"),
       ]),
       { type: "line", points: line, stroke: COLORS.primary, width: 1.6 },
-      text(left, height - 5, series.start),
-      text(right, height - 5, today, "end"),
+      ...(partSeries && part
+        ? ([
+            { type: "line", points: stepLine(partSeries), stroke: COLORS.part, width: 1.6 },
+            {
+              type: "text",
+              x: right + 6,
+              y: y(partNow) + 3,
+              text: String(partNow),
+              size: 9,
+              fill: COLORS.part,
+              bold: true,
+            },
+            // Legend below the dates.
+            ...legendKey(left, height - 6, COLORS.primary, part.unit),
+            ...legendKey(
+              left + 22 + textWidth(part.unit, SIZE) + 16,
+              height - 6,
+              COLORS.part,
+              part.label,
+            ),
+          ] satisfies Shape[])
+        : []),
+      text(left, bottom + 13, series.start),
+      text(right, bottom + 13, today, "end"),
       {
         type: "text",
         x: right + 6,
@@ -844,4 +878,20 @@ export function sizeDrawing(
       },
     ],
   };
+}
+
+/** A line and its text, for a graph's legend; `y` is the text's baseline. */
+function legendKey(x: number, y: number, color: string, label: string): Shape[] {
+  return [
+    {
+      type: "line",
+      points: [
+        [x, y - 3],
+        [x + 16, y - 3],
+      ],
+      stroke: color,
+      width: 1.6,
+    },
+    { type: "text", x: x + 22, y, text: label, size: SIZE, fill: COLORS.muted },
+  ];
 }

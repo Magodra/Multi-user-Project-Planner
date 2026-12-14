@@ -30,6 +30,17 @@ describe("seriesOf", () => {
     });
   });
 
+  it("shares the days of another series", () => {
+    const main = seriesOf(history, "all", "2026-03-10");
+    const part = seriesOf([{ date: "2026-03-01", count: 1 }], "all", "2026-03-10", main.start);
+    expect(part.start).toBe(main.start);
+    expect(part.days).toBe(main.days);
+    expect(part.steps).toEqual([
+      { day: 0, count: 0 },
+      { day: 51, count: 1 },
+    ]);
+  });
+
   it("handles an empty history and a first change today", () => {
     expect(seriesOf([], "all", "2026-03-10")).toMatchObject({ days: 1, steps: [{ count: 0 }] });
     expect(seriesOf([{ date: "2026-03-10", count: 3 }], "all", "2026-03-10").steps).toEqual([

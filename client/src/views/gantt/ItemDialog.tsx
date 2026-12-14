@@ -16,6 +16,7 @@ import {
 import { api } from "../../api/client";
 import { Dialog, DialogTabs, ErrorText, Field, useAction } from "../../components/ui";
 import { ProgressField } from "../../components/ProgressField";
+import { ResourcesField } from "../../components/ResourcesField";
 import { otherPlanPredecessors } from "./predecessors";
 import { PredecessorsField } from "./PredecessorsField";
 import { TaskApprovals } from "../approvals/TaskApprovals";
@@ -67,6 +68,7 @@ export function ItemDialog({
   const [ownership, setOwnership] = useState(item?.ownership ?? "INTERNAL");
   const [notes, setNotes] = useState(item?.notes ?? "");
   const [progress, setProgress] = useState(item?.progress ?? 0);
+  const [resourceIds, setResourceIds] = useState<string[]>(item?.resourceIds ?? []);
   const [parentId, setParentId] = useState<string | null>(item ? item.parentId : defaultParentId);
   const initialPredecessors = item ? predecessorText(view, item.id) : "";
   const [predecessors, setPredecessors] = useState(
@@ -106,6 +108,7 @@ export function ItemDialog({
           ...(kind !== "activity" ? { start, duration, granularity } : {}),
           ...(proposes && { reason }),
           ...(kind !== "activity" && progress !== (item.progress ?? 0) && { progress }),
+          ...(!sameIds(resourceIds, item.resourceIds ?? []) && { resourceIds }),
         });
         if (parentId !== item.parentId) {
           const fresh = (await api.plans.view(view.plan.id)).items.find((t) => t.id === item.id)!;
@@ -123,6 +126,7 @@ export function ItemDialog({
             notes,
             ownership,
             ...(progress > 0 && { progress }),
+            ...(resourceIds.length > 0 && { resourceIds }),
             ...(defaults?.wbsWorkPackageId && { wbsWorkPackageId: defaults.wbsWorkPackageId }),
           })
         ).id;
@@ -253,6 +257,12 @@ export function ItemDialog({
             rolledUp: "The progress of an activity follows its subtasks, weighted by their length.",
           })}
         />
+        <ResourcesField
+          projectId={view.plan.projectId}
+          value={resourceIds}
+          onChange={setResourceIds}
+          disabled={!canEdit}
+        />
         {proposes && (
           <>
             <p className="pp-hint pp-proposal-note">
@@ -343,3 +353,6 @@ export function ItemDialog({
     </Dialog>
   );
 }
+
+const sameIds = (a: string[], b: string[]) =>
+  a.length === b.length && a.every((id, i) => id === b[i]);

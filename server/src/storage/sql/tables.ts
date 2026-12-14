@@ -176,4 +176,15 @@ export const TABLES: Record<EntityType, TableSpec> = {
     ],
   },
   productView: { table: "product_view", columns: [projectId] },
+  organization: { table: "organization", columns: [projectId] },
+  orgPosition: {
+    table: "org_position",
+    columns: [
+      projectId,
+      s("organizationId", "organization_id"),
+      s("parentId", "parent_id"),
+      s("userId", "user_id"),
+    ],
+  },
+  department: { table: "department", columns: [projectId] },
 };

@@ -137,6 +137,50 @@ button:disabled {
   font-size: 0.8rem;
   color: var(--pp-muted);
 }
+/* Resources: project members on a task, work package or product (ResourcesField). */
+.pp-resources {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+  margin: 0.4rem 0;
+}
+.pp-resources-label {
+  font-size: 0.8rem;
+  color: var(--pp-muted);
+}
+.pp-resource-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pp-resource-list:empty {
+  display: none;
+}
+.pp-resource {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.1rem 0.2rem 0.1rem 0.15rem;
+  border: 1px solid var(--pp-border);
+  border-radius: 999px;
+  background: var(--pp-surface);
+  font-size: 0.85rem;
+}
+.pp-resource-remove {
+  border: none;
+  background: none;
+  padding: 0 0.2rem;
+  line-height: 1;
+  color: var(--pp-muted);
+  cursor: pointer;
+}
+.pp-resource-remove:hover {
+  color: var(--pp-danger, #b42318);
+}
 .pp-check {
   display: inline-flex;
   gap: 0.3rem;
@@ -998,6 +1042,50 @@ body:has(.pp-workspace) {
 .pp-dialog-section {
   border-top: 1px solid var(--pp-border);
   margin-top: 0.6rem;
+}
+
+/* Members panel (views/project/MembersView): a line per member, then their roles */
+.pp-members .pp-scroll {
+  flex: 1;
+  padding: 0;
+}
+.pp-member-table tbody + tbody .pp-member-row th {
+  padding-top: 0.8rem;
+}
+.pp-member-row th {
+  font-weight: normal;
+}
+.pp-member-row .pp-row {
+  align-items: center;
+  margin: 0;
+}
+.pp-member-row .pp-avatar {
+  width: 2rem;
+  height: 2rem;
+}
+.pp-member-name {
+  font-weight: 600;
+}
+.pp-member-contact {
+  display: block;
+  color: var(--pp-muted);
+  font-size: 0.85rem;
+  padding-left: 2.5rem;
+}
+.pp-member-role td:first-child {
+  padding-left: 2.6rem;
+  width: 9rem;
+}
+.pp-member-role td:nth-child(2) {
+  width: 100%;
+}
+.pp-member-actions {
+  text-align: right;
+  white-space: nowrap;
+}
+.pp-b-position {
+  background: color-mix(in srgb, #16a34a 14%, transparent);
+  color: #166534;
 }
 
 /* Products panel, product filters and product links (views/products) */

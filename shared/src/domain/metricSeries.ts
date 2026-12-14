@@ -26,13 +26,23 @@ export interface Series {
   steps: { day: number; count: number }[];
 }
 
-/** The history in a range up to today. "all" starts the day before the first change. */
-export function seriesOf(history: MetricPoint[], range: MetricRange, today: string): Series {
+/**
+ * The history in a range up to today. "all" starts the day before the first
+ * change. `from`: the start of another series to share, so that a second line
+ * (e.g. the completed ones) is drawn on the same days.
+ */
+export function seriesOf(
+  history: MetricPoint[],
+  range: MetricRange,
+  today: string,
+  from?: string,
+): Series {
   const first = history[0]?.date ?? today;
   const start =
-    range === "all"
+    from ??
+    (range === "all"
       ? addDays(first < today ? first : today, -1)
-      : addDays(today, -RANGE_DAYS[range]);
+      : addDays(today, -RANGE_DAYS[range]));
   const before = history.filter((p) => p.date <= start).at(-1)?.count ?? 0;
   return {
     start,

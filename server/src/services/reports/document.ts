@@ -204,6 +204,20 @@ export type Shape =
       stroke: string;
       width: number;
       dashed?: boolean;
+      /** Dots instead of dashes. */
+      dotted?: boolean;
+    }
+  | {
+      /** A JPEG picture, e.g. a profile picture; `round`: cut to the circle in its square. */
+      type: "image";
+      x: number;
+      y: number;
+      w: number;
+      h: number;
+      /** The data URL (HTML) and the file (PDF). */
+      href: string;
+      image: JpegImage;
+      round?: boolean;
     }
   | { type: "polygon"; points: [number, number][]; fill: string }
   | {
@@ -232,6 +246,8 @@ export const COLORS = {
   band: "#f6f7f9",
   primary: "#2f6fde",
   primaryTint: "#eaf1fc",
+  /** Some of what a metric graph counts (completed, held). */
+  part: "#16a34a",
   pending: "#b54708",
   /** The bars and links of the Gantt panel. */
   gantt: {

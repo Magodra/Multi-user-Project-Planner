@@ -15,6 +15,7 @@ import { UserService, type UserServiceOptions } from "./UserService.js";
 import { WBSService } from "./wbsService.js";
 import { ActivityNetworkService } from "./activityNetworkService.js";
 import { ProductService } from "./ProductService.js";
+import { OrganizationService } from "./OrganizationService.js";
 
 export type ServiceOptions = UserServiceOptions;
 
@@ -36,6 +37,7 @@ export class Services {
   readonly wbs: WBSService;
   readonly activityNetwork: ActivityNetworkService;
   readonly products: ProductService;
+  readonly organizations: OrganizationService;
   readonly metrics: MetricsService;
 
   constructor(
@@ -67,6 +69,7 @@ export class Services {
       this.events,
     );
     this.products = new ProductService(storage, this.access, this.audit, this.events, this.wbs);
+    this.organizations = new OrganizationService(storage, this.access, this.audit, this.events);
     this.metrics = new MetricsService(storage, this.access, this.audit);
     this.reports = new ReportService(storage, this.access, this.audit, this.events, this);
   }

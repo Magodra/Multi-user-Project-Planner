@@ -36,6 +36,10 @@ export interface Product extends Versioned {
   source: string;
   /** Its configuration identifiers, in the order the user gave them. */
   configurations: ProductConfiguration[];
+  /** Project members responsible for the product (user ids; missing = none). */
+  resourceIds?: UUID[];
+  /** Percent done, 0–100 (missing = 0). */
+  progress?: number;
 }
 
 export const PRODUCT_DIRECTIONS = ["INPUT", "OUTPUT"] as const;

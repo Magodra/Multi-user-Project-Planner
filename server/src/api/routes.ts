@@ -50,6 +50,13 @@ import {
   updateProductLinkInput,
   createProductViewInput,
   updateProductViewInput,
+  createOrganizationInput,
+  updateOrganizationInput,
+  createPositionInput,
+  updatePositionInput,
+  levelLayoutInput,
+  createDepartmentInput,
+  updateDepartmentInput,
 } from "@planning/shared";
 import type { Services } from "../services/Services.js";
 import { appUrlOf, ctxOf } from "./middleware.js";
@@ -755,6 +762,67 @@ export function apiRoutes(s: Services, publicUrl?: string): Router {
   });
   r.delete("/product-views/:id", async (req, res) => {
     await s.products.deleteView(ctxOf(req), p(req, "id"));
+    res.status(204).end();
+  });
+
+  // Organizations (org charts), their positions, and the project's departments
+  const o = s.organizations;
+  r.get("/projects/:id/organizations", async (req, res) => {
+    res.json(await o.list(ctxOf(req), p(req, "id")));
+  });
+  r.post("/projects/:id/organizations", async (req, res) => {
+    const input = createOrganizationInput.parse(req.body);
+    res.status(201).json(await o.create(ctxOf(req), p(req, "id"), input));
+  });
+  r.get("/projects/:id/positions", async (req, res) => {
+    res.json(await o.projectPositions(ctxOf(req), p(req, "id")));
+  });
+  r.get("/organizations/:id", async (req, res) => {
+    res.json(await o.get(ctxOf(req), p(req, "id")));
+  });
+  r.put("/organizations/:id", async (req, res) => {
+    res.json(await o.update(ctxOf(req), p(req, "id"), updateOrganizationInput.parse(req.body)));
+  });
+  r.delete("/organizations/:id", async (req, res) => {
+    await o.delete(ctxOf(req), p(req, "id"));
+    res.status(204).end();
+  });
+  r.get("/organizations/:id/positions", async (req, res) => {
+    res.json(await o.positions(ctxOf(req), p(req, "id")));
+  });
+  r.post("/organizations/:id/positions", async (req, res) => {
+    const input = createPositionInput.parse(req.body);
+    res.status(201).json(await o.createPosition(ctxOf(req), p(req, "id"), input));
+  });
+  r.put("/organizations/:id/level-layout", async (req, res) => {
+    const changed = await o.setLevelLayout(
+      ctxOf(req),
+      p(req, "id"),
+      levelLayoutInput.parse(req.body),
+    );
+    res.json({ changed });
+  });
+  r.put("/org-positions/:id", async (req, res) => {
+    res.json(await o.updatePosition(ctxOf(req), p(req, "id"), updatePositionInput.parse(req.body)));
+  });
+  r.delete("/org-positions/:id", async (req, res) => {
+    await o.deletePosition(ctxOf(req), p(req, "id"));
+    res.status(204).end();
+  });
+  r.get("/projects/:id/departments", async (req, res) => {
+    res.json(await o.departments(ctxOf(req), p(req, "id")));
+  });
+  r.post("/projects/:id/departments", async (req, res) => {
+    const input = createDepartmentInput.parse(req.body);
+    res.status(201).json(await o.createDepartment(ctxOf(req), p(req, "id"), input));
+  });
+  r.put("/departments/:id", async (req, res) => {
+    res.json(
+      await o.updateDepartment(ctxOf(req), p(req, "id"), updateDepartmentInput.parse(req.body)),
+    );
+  });
+  r.delete("/departments/:id", async (req, res) => {
+    await o.deleteDepartment(ctxOf(req), p(req, "id"));
     res.status(204).end();
   });
 

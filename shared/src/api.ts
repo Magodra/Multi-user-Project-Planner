@@ -118,9 +118,20 @@ export interface ProjectMetrics {
   tasks: number;
   workPackages: number;
   products: number;
+  /** Positions in all the project's organizations. */
+  positions: number;
   taskHistory: MetricPoint[];
+  /** Tasks at 100%; an activity while all its subtasks are. */
+  completedTaskHistory: MetricPoint[];
   workPackageHistory: MetricPoint[];
+  /** Work packages at 100%. */
+  completedWorkPackageHistory: MetricPoint[];
   productHistory: MetricPoint[];
+  /** Products at 100% progress. */
+  completedProductHistory: MetricPoint[];
+  positionHistory: MetricPoint[];
+  /** Positions held by a project member. */
+  heldPositionHistory: MetricPoint[];
 }
 
 /** Dependency problems of one plan (only plans the user can read). */

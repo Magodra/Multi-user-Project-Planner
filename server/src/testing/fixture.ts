@@ -22,6 +22,7 @@ export interface Fixture {
       ownership: "INTERNAL" | "EXTERNAL";
       start: string;
       planId: string;
+      progress: number;
     }>,
   ): Promise<Task>;
 }
@@ -111,6 +112,7 @@ export async function createFixture(storage: StorageAdapter): Promise<Fixture> {
         granularity: "days",
         notes: "",
         ownership: extra.ownership ?? "INTERNAL",
+        ...(extra.progress !== undefined && { progress: extra.progress }),
       }),
   };
 }

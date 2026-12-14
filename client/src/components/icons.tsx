@@ -16,6 +16,7 @@ export type ContentKind =
   | "report"
   | "project"
   | "members"
+  | "organization"
   | "approvals"
   | "heading"
   | "text"
@@ -169,6 +170,19 @@ export function MembersIcon(p: IconProps) {
   );
 }
 
+/** Organization: a person on top, joined to two below (an org chart). */
+export function OrganizationIcon(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <circle cx="8" cy="3.2" r="1.7" />
+      <path d="M5.3 7.6a2.7 2.7 0 0 1 5.4 0" />
+      <path d="M8 8v1.6M3.5 11V9.6h9V11" />
+      <circle cx="3.5" cy="12.8" r="1.5" />
+      <circle cx="12.5" cy="12.8" r="1.5" />
+    </Svg>
+  );
+}
+
 /** Approvals: a check mark in a circle. */
 export function ApprovalsIcon(p: IconProps) {
   return (
@@ -259,6 +273,7 @@ const ICONS: Record<ContentKind, (p: IconProps) => ReactNode> = {
   report: ReportIcon,
   project: ProjectIcon,
   members: MembersIcon,
+  organization: OrganizationIcon,
   approvals: ApprovalsIcon,
   heading: HeadingIcon,
   text: TextIcon,

@@ -4,6 +4,7 @@ import {
   type ActivityNetwork,
   METRIC_WIDGET_KINDS,
   type MetricWidget,
+  type Organization,
   type ProductView,
   type ProductViewFilter,
   type WBSProject,
@@ -24,6 +25,8 @@ export interface PanelParams {
   activityNetwork: { networkId: string };
   /** The project's products: all (viewId null) or those of a saved product view. */
   products: { viewId: string | null };
+  /** One organization's chart. */
+  organization: { organizationId: string };
 }
 
 export type PanelKind = keyof PanelParams;
@@ -61,6 +64,10 @@ export interface WorkspaceActions {
    * from `filter` (e.g. the filter set in a Products panel).
    */
   editProductView(view: ProductView | null, filter?: ProductViewFilter): void;
+  /** Organizations of the workspace's project (top bar, tree, report editor, their panels). */
+  organizations: Organization[];
+  /** Open the organization dialog: edit or delete `organization`, or create one (null). */
+  editOrganization(organization: Organization | null): void;
 }
 
 /** Shown until the user changes the widgets. */
@@ -88,6 +95,8 @@ export const WorkspaceActionsContext = createContext<WorkspaceActions>({
   activityNetworkChanged: () => undefined,
   productViews: [],
   editProductView: () => undefined,
+  organizations: [],
+  editOrganization: () => undefined,
 });
 
 export function useWorkspaceActions(): WorkspaceActions {

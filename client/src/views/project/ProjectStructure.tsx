@@ -1,7 +1,7 @@
 /**
  * The current project as a tree: under each project first its plans, then its
  * subprojects. Subprojects expand on demand; the expanded set is saved in the
- * user's workspace for this project. The project's WBSes, activity networks, products and product views, then its timelines, are listed after the plans. Plans of subprojects open in this
+ * user's workspace for this project. The project's WBSes, activity networks, products and product views, organizations, then its timelines, are listed after the plans. Plans of subprojects open in this
  * workspace too. Inactive subprojects are hidden with their subtrees, as on
  * the projects page.
  */
@@ -33,6 +33,8 @@ export function ProjectStructure() {
     editActivityNetwork,
     productViews,
     editProductView,
+    organizations,
+    editOrganization,
   } = useWorkspaceActions();
   const [editing, setEditing] = useState<{ plan: Plan; projectId: string } | null>(null);
   const [creating, setCreating] = useState(false);
@@ -292,6 +294,43 @@ export function ProjectStructure() {
                     )}
                   </div>
                   <Description text={view.description} depth={depth + 1} />
+                </li>
+              ))}
+            {isRoot &&
+              organizations.map((organization) => (
+                <li key={organization.id} role="treeitem" aria-selected={false}>
+                  <div
+                    className="pp-tree-row pp-tree-organization"
+                    style={{ paddingLeft: `${(depth + 1) * 1.2}rem` }}
+                  >
+                    <span className="pp-tree-toggle" aria-hidden />
+                    <ContentIcon kind="organization" />
+                    <button
+                      type="button"
+                      className="pp-link"
+                      onClick={() =>
+                        openPanel(
+                          "organization",
+                          { organizationId: organization.id },
+                          organization.name,
+                        )
+                      }
+                    >
+                      {organization.name}
+                    </button>
+                    <span className="pp-hint">Organization</span>
+                    {canEditContent && (
+                      <button
+                        type="button"
+                        className="pp-link pp-tree-edit"
+                        aria-label={`Edit organization ${organization.name}`}
+                        onClick={() => editOrganization(organization)}
+                      >
+                        Edit
+                      </button>
+                    )}
+                  </div>
+                  <Description text={organization.description} depth={depth + 1} />
                 </li>
               ))}
             {(timelinesOf.get(id) ?? []).map((timeline) => (

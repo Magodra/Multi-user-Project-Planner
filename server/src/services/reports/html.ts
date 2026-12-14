@@ -32,7 +32,15 @@ function shape(s: Shape): string {
     case "rect":
       return `<rect x="${n(s.x)}" y="${n(s.y)}" width="${n(s.w)}" height="${n(s.h)}"${s.radius ? ` rx="${n(s.radius)}"` : ""} fill="${s.fill}"/>`;
     case "line":
-      return `<polyline points="${points(s.points)}" fill="none" stroke="${s.stroke}" stroke-width="${s.width}" stroke-linejoin="round"${s.dashed ? ' stroke-dasharray="3 2"' : ""}/>`;
+      return `<polyline points="${points(s.points)}" fill="none" stroke="${s.stroke}" stroke-width="${s.width}" stroke-linejoin="round"${s.dotted ? ' stroke-dasharray="0.1 2.2" stroke-linecap="round"' : s.dashed ? ' stroke-dasharray="3 2"' : ""}/>`;
+    case "image": {
+      const at = `x="${n(s.x)}" y="${n(s.y)}" width="${n(s.w)}" height="${n(s.h)}"`;
+      if (!s.round)
+        return `<image ${at} href="${escapeHtml(s.href)}" preserveAspectRatio="xMidYMid slice"/>`;
+      // Named by its place: two clips with one name are the same circle.
+      const id = `clip-${n(s.x)}-${n(s.y)}-${n(s.w)}`.replace(/\./g, "_");
+      return `<clipPath id="${id}"><circle cx="${n(s.x + s.w / 2)}" cy="${n(s.y + s.h / 2)}" r="${n(s.w / 2)}"/></clipPath><image ${at} href="${escapeHtml(s.href)}" preserveAspectRatio="xMidYMid slice" clip-path="url(#${id})"/>`;
+    }
     case "polygon":
       return `<polygon points="${points(s.points)}" fill="${s.fill}"/>`;
     case "text":

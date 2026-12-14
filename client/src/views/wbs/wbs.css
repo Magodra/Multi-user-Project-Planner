@@ -284,11 +284,7 @@
 /* A form section's heading with a button beside it (Connected tasks: + Task). */
 .pp-wbs-section-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 0.4rem;
-}
-.pp-wbs-section-head > button {
-  font-size: 0.8rem;
-  padding: 0.1rem 0.4rem;
 }

@@ -252,6 +252,7 @@ describe.each(serviceBackends)("Reports on $name", (backend) => {
       title: "Manual",
       productType: "DOCUMENT",
       configurations: [{ identifier: "Rev A" }, { identifier: "Rev B" }],
+      progress: 40,
     });
     await f.services.products.addLink(f.alice, product.id, {
       direction: "OUTPUT",
@@ -259,13 +260,13 @@ describe.each(serviceBackends)("Reports on $name", (backend) => {
       taskId: task.id,
     });
     expect(csvRows(await run(await report({ kind: "productList" }), "csv"))).toEqual([
-      "Product,Type,Source,Configuration,Created,Output of,Input to",
-      "Manual,Document,Project,Rev A,2026-01-09,Contract #1 Write,",
-      "Manual,Document,Project,Rev B,,,",
+      "Product,Type,Source,Progress,Configuration,Created,Output of,Input to",
+      "Manual,Document,Project,40%,Rev A,2026-01-09,Contract #1 Write,",
+      "Manual,Document,Project,40%,Rev B,,,",
     ]);
     expect(
       csvRows(await run(await report({ kind: "productList", configurations: false }), "csv")),
-    ).toEqual(["Product,Type,Source,Description", "Manual,Document,Project,"]);
+    ).toEqual(["Product,Type,Source,Progress,Description", "Manual,Document,Project,40%,"]);
   });
 
   it("splits long plans and lists over PDF pages, with Western letters and no others", async () => {
@@ -594,7 +595,11 @@ describe.each(serviceBackends)("Reports on $name", (backend) => {
       lagValue: 2,
       lagUnit: "d",
     });
-    await f.services.wbs.updateElement(f.admin, dig.id, { version: dig.version, progress: 40 });
+    await f.services.wbs.updateElement(f.admin, dig.id, {
+      version: dig.version,
+      progress: 40,
+      resourceIds: [f.alice.user.id],
+    });
     const task = await f.task("Excavate");
     await f.services.items.linkTaskToWorkPackage(f.admin, task.id, dig.id);
     const concrete = await f.services.products.create(f.admin, f.project.id, {
@@ -632,6 +637,7 @@ describe.each(serviceBackends)("Reports on $name", (backend) => {
       "Title: Dig",
       "Progress: 40%",
       "Description: Trench by hand",
+      "Resources: alice",
       "Incoming dependencies: None (muted)",
       "Outgoing dependencies: 1.2 Pour (SS+2d)",
       `Connected tasks: ${f.planA.name} ${task.taskNumber}: Excavate (2026-01-05 – 2026-01-09)`,
@@ -640,9 +646,10 @@ describe.each(serviceBackends)("Reports on $name", (backend) => {
     ]);
     expect(values(tables[1]!)).toContain("Incoming dependencies: 1.1 Dig (SS+2d)");
     expect(values(tables[2]!).slice(0, 2)).toEqual(["WBS code: 2", "Title: Roof"]);
-    // Rows of 3, 1, 2, 1 and 2 fields share the width.
+    expect(values(tables[1]!)).toContain("Resources: None (muted)");
+    // Rows of 3, 1, 1, 2, 1 and 2 fields share the width.
     expect(tables[0]!.match(/colspan="\d+"/g)).toEqual(
-      [4, 4, 4, 12, 6, 6, 12, 6, 6].map((n) => `colspan="${n}"`),
+      [4, 4, 4, 12, 12, 6, 6, 12, 6, 6].map((n) => `colspan="${n}"`),
     );
     // A task in a plan the reader cannot read is only counted.
     const other = await f.services.plans.create(f.admin, f.project.id, {
@@ -692,6 +699,97 @@ describe.each(serviceBackends)("Reports on $name", (backend) => {
       "carol,VIEWER,All plans,,",
     ]);
     expect(await run(def, "html")).toContain("<h2>Member list</h2>");
+  });
+
+  it("draws an organization as a chart, with pictures, departments and reporting lines", async () => {
+    const o = f.services.organizations;
+    const org = await o.create(f.alice, f.project.id, {
+      name: "Team",
+      description: "Who does what",
+    });
+    const eng = await o.createDepartment(f.alice, f.project.id, {
+      name: "Engineering",
+      color: "#15803d",
+      style: "filled",
+    });
+    // Alice has a picture.
+    const alice = (await storage.get("user", f.alice.user.id))!;
+    await f.services.users.update(f.admin, alice.id, {
+      version: alice.version,
+      picture: jpeg(160, 160),
+    });
+    const pm = await o.createPosition(f.alice, org.id, {
+      title: "Project manager",
+      userId: f.alice.user.id,
+    });
+    const qa = await o.createPosition(f.alice, org.id, { title: "Quality", parentId: pm.id });
+    await o.createPosition(f.alice, org.id, {
+      title: "Secretary",
+      parentId: pm.id,
+      assistant: true,
+      userId: f.carol.user.id,
+    });
+    const lead = await o.createPosition(f.alice, org.id, {
+      title: "Lead",
+      parentId: pm.id,
+      departmentId: eng.id,
+      userId: f.bob.user.id,
+    });
+    await o.createPosition(f.alice, org.id, {
+      title: "Developer",
+      parentId: lead.id,
+      reportsTo: [{ managerId: qa.id, level: 2 }],
+    });
+    const def = await report({ kind: "orgChart", organizationId: org.id, caption: "As of $date" });
+    const html = await run(def, "html");
+    expect(html).toContain("<h2>Organization: Team</h2>");
+    expect(html).toContain("Who does what");
+    for (const text of ["Project manager", "alice", "Vacant", "Secretary", "Engineering"])
+      expect(html).toContain(`>${text}</text>`);
+    expect(html).toContain('href="data:image/jpeg;base64,');
+    expect(html).toContain('clip-path="url(#clip-');
+    // Lead is filled in its department's colour; the 2nd reporting line is dashed, in the legend.
+    expect(html).toContain('fill="#15803d"');
+    expect(html).toContain('stroke-dasharray="3 2"');
+    expect(html).toContain(">2nd reporting</text>");
+    expect(html).toContain("As of 2026-");
+    const pdf = pdfText(await run(def, "pdf"));
+    expect(pdf).toContain("(Project manager) Tj");
+    expect(pdf).toContain("/Subtype /Image");
+    expect(pdf).toMatch(/W n [\d.]+ 0 0 [\d.]+ [\d.]+ [\d.]+ cm \/Im1 Do/);
+    expect(await run(await report({ kind: "orgChart" }), "html")).toContain(
+      "No organization has been chosen.",
+    );
+  });
+
+  it("lists an organization's positions, also as CSV", async () => {
+    const o = f.services.organizations;
+    const org = await o.create(f.alice, f.project.id, { name: "Team" });
+    const pm = await o.createPosition(f.alice, org.id, {
+      title: "Project manager",
+      userId: f.alice.user.id,
+    });
+    const qa = await o.createPosition(f.alice, org.id, { title: "Quality", parentId: pm.id });
+    await o.createPosition(f.alice, org.id, {
+      title: "Developer",
+      parentId: pm.id,
+      userId: f.bob.user.id,
+      reportsTo: [{ managerId: qa.id, level: 3 }],
+    });
+    await o.createPosition(f.alice, org.id, {
+      title: "Secretary",
+      parentId: pm.id,
+      assistant: true,
+    });
+    const def = await report({ kind: "orgList", organizationId: org.id });
+    expect(csvRows(await run(def, "csv"))).toEqual([
+      "Position,Name,Department,Reports to,2nd reporting,3rd reporting,Email,Phone",
+      "Project manager,alice,,,,,,",
+      "Quality,Vacant,,Project manager (alice),,,,",
+      "Developer,bob,,Project manager (alice),,Quality,,",
+      "Secretary (assistant),Vacant,,Project manager (alice),,,,",
+    ]);
+    expect(await run(def, "html")).toContain("<h2>Organization list: Team</h2>");
   });
 
   it("draws the done part of a bar darker", async () => {

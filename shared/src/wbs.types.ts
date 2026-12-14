@@ -50,6 +50,8 @@ export interface WBSElement extends Versioned {
   isWorkPackage: boolean;
   /** A work package's percent done, 0–100 (missing = 0). Summary elements roll it up. */
   progress?: number;
+  /** Project members working on a work package (user ids; missing = none). */
+  resourceIds?: UUID[];
   /** Legacy, before placements (stored on the element): converted at startup. */
   parentId?: UUID | null;
   code?: string;
@@ -97,6 +99,8 @@ export interface WBSNode {
    * the mean of the work packages below it in this WBS, null when it has none.
    */
   progress: number | null;
+  /** A work package's resources: project members working on it (user ids). */
+  resourceIds?: UUID[];
 }
 
 /** A work package outside any WBS, with its code in the project's master WBS (null: no WBS). */

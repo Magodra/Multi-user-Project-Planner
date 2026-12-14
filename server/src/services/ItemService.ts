@@ -47,6 +47,7 @@ import type { AgreementUse } from "../domain/approvals.js";
 import { type ChangeEvent, type EventBus, perProject } from "./events.js";
 import { calendarOf } from "./lookups.js";
 import { removeProductLinks } from "./ProductService.js";
+import { assertMembers, sameIds } from "./resources.js";
 import { type ServiceContext, mustGet, newMeta, touch } from "./support.js";
 import {
   agreementUses,
@@ -89,6 +90,7 @@ export class ItemService {
     await this.access.require(ctx, plan.projectId, plan.id, "plan.edit");
     if (input.wbsWorkPackageId) await this.requireWorkPackage(ctx, input.wbsWorkPackageId);
     const { projectId } = plan;
+    await assertMembers(this.storage, projectId, input.resourceIds);
     const saved = await this.storage.transaction(async (tx) => {
       const calendar = await calendarOf(tx, plan.id);
       const planTasks = await tx.query("task", { projectId, planId: plan.id });
@@ -112,6 +114,7 @@ export class ItemService {
         agreementState: "NONE",
         ...(input.wbsWorkPackageId ? { wbsWorkPackageId: input.wbsWorkPackageId } : {}),
         ...(input.progress !== undefined && { progress: input.progress }),
+        ...(input.resourceIds?.length && { resourceIds: input.resourceIds }),
         ...makeSchedule(input.start, input.duration, input.granularity, calendar),
       };
       await tx.save("task", task);
@@ -121,7 +124,7 @@ export class ItemService {
         entityType: "task",
         entityId: task.id,
         action: "create",
-        details: { name: task.name },
+        details: { name: task.name, ...(task.progress && { progress: task.progress }) },
       });
       return mustGet(tx, "task", task.id);
     });
@@ -134,6 +137,7 @@ export class ItemService {
     await this.access.require(ctx, existing.projectId, existing.planId, "plan.edit");
     if (input.wbsWorkPackageId && input.wbsWorkPackageId !== existing.wbsWorkPackageId)
       await this.requireWorkPackage(ctx, input.wbsWorkPackageId);
+    await assertMembers(this.storage, existing.projectId, input.resourceIds, existing.resourceIds);
     const saved = await this.storage.transaction(async (tx) => {
       const task = await mustGet(tx, "task", itemId);
       if (task.version !== input.version)
@@ -166,8 +170,11 @@ export class ItemService {
         ...(input.ownership !== undefined && { ownership: input.ownership }),
         ...(input.wbsWorkPackageId !== undefined && { wbsWorkPackageId: input.wbsWorkPackageId }),
         ...(input.progress !== undefined && children === 0 && { progress: input.progress }),
+        ...(input.resourceIds !== undefined && { resourceIds: input.resourceIds }),
         ...(applySchedule && schedule),
       });
+      const progressChanged = (updated.progress ?? 0) !== (task.progress ?? 0);
+      const resourcesChanged = !sameIds(updated.resourceIds, task.resourceIds);
       const fieldsChanged =
         updated.name !== task.name ||
         updated.notes !== task.notes ||
@@ -181,19 +188,27 @@ export class ItemService {
           updated,
           "update",
           uses.length > 0
-            ? { name: input.name, notes: input.notes, progress: input.progress }
+            ? {
+                name: input.name,
+                notes: input.notes,
+                progress: input.progress,
+                resourceIds: input.resourceIds,
+              }
             : changes,
         );
-      else if ((updated.progress ?? 0) !== (task.progress ?? 0)) {
-        // Progress is not part of the schedule: open requests stay, activities roll up.
+      else if (progressChanged || resourcesChanged) {
+        // Progress and resources are not part of the schedule: open requests stay, activities roll up.
         await tx.save("task", updated);
-        await rollUpPlan(tx, task.projectId, task.planId);
+        if (progressChanged) await rollUpPlan(tx, task.projectId, task.planId);
         await this.audit.record(tx, ctx, {
           projectId: task.projectId,
           entityType: "task",
           entityId: task.id,
           action: "update",
-          details: { progress: updated.progress },
+          details: {
+            ...(progressChanged && { progress: updated.progress }),
+            ...(resourcesChanged && { resourceIds: updated.resourceIds ?? [] }),
+          },
         });
       }
       const proposal =

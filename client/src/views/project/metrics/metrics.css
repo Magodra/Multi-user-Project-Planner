@@ -162,3 +162,27 @@ h2:has(+ .pp-metrics) {
 .pp-chart-tip b {
   color: var(--pp-text);
 }
+/* Some of the counted items (completed, held): a green line. */
+.pp-chart-line.pp-chart-part {
+  stroke: #16a34a;
+}
+.pp-chart-tip-part b {
+  color: #15803d;
+}
+.pp-chart-legend {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.8rem;
+  color: var(--pp-muted);
+}
+.pp-chart-key {
+  display: inline-block;
+  width: 1rem;
+  height: 0;
+  border-top: 2px solid var(--pp-primary);
+}
+.pp-chart-key.pp-chart-part {
+  margin-left: 0.6rem;
+  border-color: #16a34a;
+}

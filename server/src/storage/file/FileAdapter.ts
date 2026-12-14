@@ -62,6 +62,9 @@ const LAYOUT: Record<EntityType, Layout> = {
   product: { scope: "project", mode: "dir", dir: "products/items" },
   productLink: { scope: "project", mode: "collection", file: "products/links.json" },
   productView: { scope: "project", mode: "dir", dir: "products/views" },
+  organization: { scope: "project", mode: "dir", dir: "organizations/charts" },
+  orgPosition: { scope: "project", mode: "collection", file: "organizations/positions.json" },
+  department: { scope: "project", mode: "collection", file: "organizations/departments.json" },
 };
 
 type Collection = Record<string, Versioned>;

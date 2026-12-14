@@ -103,6 +103,20 @@ export interface MemberListElement extends ElementBase {
   kind: "memberList";
 }
 
+/** An organization as a chart: positions with their holders, departments and reporting lines. */
+export interface OrgChartElement extends ElementBase {
+  kind: "orgChart";
+  organizationId: UUID | null;
+  /** Shown below the figure; "" for none. */
+  caption: string;
+}
+
+/** An organization as a table: a row per position, in the order of the chart. */
+export interface OrgListElement extends ElementBase {
+  kind: "orgList";
+  organizationId: UUID | null;
+}
+
 /** 1 = chapter. The headings of other elements are on level 2. */
 export type HeadingLevel = 1 | 2 | 3;
 
@@ -201,10 +215,12 @@ export type ReportElement =
   | ActivityNetworkElement
   | TaskListElement
   | ProductListElement
-  | MemberListElement;
+  | MemberListElement
+  | OrgChartElement
+  | OrgListElement;
 
 export type ReportListElement =
-  WBSListElement | TaskListElement | ProductListElement | MemberListElement;
+  WBSListElement | TaskListElement | ProductListElement | MemberListElement | OrgListElement;
 
 export type ReportFormat = "html" | "pdf" | "csv";
 
@@ -220,6 +236,7 @@ export const METRIC_TITLES: Record<MetricWidgetKind, string> = {
   wbsSize: "WBS size",
   taskSize: "Task size",
   productSize: "Product size",
+  resourceSize: "Resource size",
 };
 
 /** Lists are plain tables, so they can be exported as CSV. */
@@ -227,7 +244,8 @@ export const isListElement = (e: ReportElement): e is ReportListElement =>
   e.kind === "wbsList" ||
   e.kind === "taskList" ||
   e.kind === "productList" ||
-  e.kind === "memberList";
+  e.kind === "memberList" ||
+  e.kind === "orgList";
 
 /** Elements that only set up the pages of the PDF, or follow from the other elements. */
 const isLayoutElement = (e: ReportElement) =>
@@ -322,6 +340,10 @@ export function reportElementTitle(element: ReportElement, sourceName: string | 
       return sourceName ? `Products: ${sourceName}` : "Product list";
     case "memberList":
       return "Member list";
+    case "orgChart":
+      return sourceName ? `Organization: ${sourceName}` : "Organization chart";
+    case "orgList":
+      return sourceName ? `Organization list: ${sourceName}` : "Organization list";
     case "index":
       return "Index";
     case "heading":

@@ -42,17 +42,46 @@ export const RANGE_LABELS: Record<MetricRange, string> = {
   all: "All time",
 };
 
+interface Graph {
+  unit: string;
+  history(m: ProjectMetrics): MetricPoint[];
+  /** Some of them, as a green line. */
+  part?: { label: string; history(m: ProjectMetrics): MetricPoint[] };
+}
+
 /** The widgets with a graph: what they count. */
-const GRAPHS: Partial<
-  Record<MetricWidgetKind, { unit: string; history(m: ProjectMetrics): MetricPoint[] }>
-> = {
-  wbsSize: { unit: "work package", history: (m) => m.workPackageHistory },
-  taskSize: { unit: "task", history: (m) => m.taskHistory },
-  productSize: { unit: "product", history: (m) => m.productHistory },
+const GRAPHS: Partial<Record<MetricWidgetKind, Graph>> = {
+  wbsSize: {
+    unit: "work package",
+    history: (m) => m.workPackageHistory,
+    part: { label: "completed", history: (m) => m.completedWorkPackageHistory },
+  },
+  taskSize: {
+    unit: "task",
+    history: (m) => m.taskHistory,
+    part: { label: "completed", history: (m) => m.completedTaskHistory },
+  },
+  productSize: {
+    unit: "product",
+    history: (m) => m.productHistory,
+    part: { label: "completed", history: (m) => m.completedProductHistory },
+  },
+  resourceSize: {
+    unit: "position",
+    history: (m) => m.positionHistory,
+    part: { label: "with a resource", history: (m) => m.heldPositionHistory },
+  },
 };
 
-/** Live changes that can change the numbers. */
-const COUNTED = new Set<string>(["task", "plan", "wbsElement", "product"]);
+/** Live changes that can change the numbers (also updates: progress, holders). */
+const COUNTED = new Set<string>([
+  "task",
+  "plan",
+  "wbsElement",
+  "product",
+  "organization",
+  "orgPosition",
+]);
 
 /** The widget under the pointer, whatever the size of the dragged one; else the nearest. */
 const underPointer: CollisionDetection = (args) => {
@@ -65,10 +94,7 @@ export function MetricsArea() {
   const { metricWidgets: widgets, setMetricWidgets } = useWorkspaceActions();
   const { data, error } = useLive(
     () => api.projects.metrics(project.id),
-    (c) =>
-      c.projectId === project.id &&
-      COUNTED.has(c.entityType) &&
-      (c.action === "create" || c.action === "delete"),
+    (c) => c.projectId === project.id && COUNTED.has(c.entityType),
     [project.id],
   );
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
@@ -129,7 +155,14 @@ function WidgetContent({ widget, metrics }: { widget: MetricWidget; metrics: Pro
   if (graph) {
     const history = graph.history(metrics);
     return history.length > 0 ? (
-      <SizeChart history={history} range={widget.range} unit={graph.unit} />
+      <SizeChart
+        history={history}
+        range={widget.range}
+        unit={graph.unit}
+        {...(graph.part && {
+          part: { label: graph.part.label, history: graph.part.history(metrics) },
+        })}
+      />
     ) : (
       <Empty>No {graph.unit}s yet.</Empty>
     );
@@ -139,6 +172,7 @@ function WidgetContent({ widget, metrics }: { widget: MetricWidget; metrics: Pro
       <Stat label="Tasks" value={metrics.tasks} />
       <Stat label="Work packages" value={metrics.workPackages} />
       <Stat label="Products" value={metrics.products} />
+      <Stat label="Positions" value={metrics.positions} />
     </dl>
   );
 }

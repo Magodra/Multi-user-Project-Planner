@@ -31,6 +31,9 @@ import type {
   Product,
   ProductLink,
   ProductView,
+  Organization,
+  OrgPosition,
+  Department,
 } from "@planning/shared";
 import { ValidationError } from "../domain/errors.js";
 
@@ -63,6 +66,9 @@ export interface EntityMap {
   product: Product;
   productLink: ProductLink;
   productView: ProductView;
+  organization: Organization;
+  orgPosition: OrgPosition;
+  department: Department;
 }
 
 export type EntityType = keyof EntityMap;
@@ -103,6 +109,9 @@ export const QUERYABLE_FIELDS: { [K in EntityType]: readonly (keyof EntityMap[K]
   product: ["projectId"],
   productLink: ["projectId", "productId", "wbsElementId", "taskId"],
   productView: ["projectId"],
+  organization: ["projectId"],
+  orgPosition: ["projectId", "organizationId", "parentId", "userId"],
+  department: ["projectId"],
 };
 
 export const ENTITY_TYPES = Object.keys(QUERYABLE_FIELDS) as EntityType[];

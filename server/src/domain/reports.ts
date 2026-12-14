@@ -69,9 +69,10 @@ export type ReportSource =
   | { wbsProjectId: string }
   | { timelineId: string }
   | { activityNetworkId: string }
-  | { viewId: string };
+  | { viewId: string }
+  | { organizationId: string };
 
-/** Does the element show this plan, WBS, timeline, activity network or product view? */
+/** Does the element show this plan, WBS, timeline, activity network, product view or organization? */
 export function showsSource(element: ReportElement, source: ReportSource): boolean {
   return Object.entries(source).every(
     ([key, id]) => (element as unknown as Record<string, unknown>)[key] === id,

@@ -44,6 +44,7 @@ import type { AccessService } from "./AccessService.js";
 import type { AuditService } from "./AuditService.js";
 import { type EventBus, perProject } from "./events.js";
 import { removeFromReports } from "./reports/ReportService.js";
+import { assertMembers } from "./resources.js";
 import { type ServiceContext, mustGet, newMeta, touch } from "./support.js";
 import type { WBSService } from "./wbsService.js";
 
@@ -73,6 +74,7 @@ export class ProductService {
     const input = createProductInput.parse(raw);
     await mustGet(this.storage, "project", projectId);
     await this.access.requireProjectEditor(ctx, projectId);
+    await assertMembers(this.storage, projectId, input.resourceIds);
     const product: Product = {
       ...newMeta(ctx),
       projectId,
@@ -81,6 +83,8 @@ export class ProductService {
       productType: input.productType,
       source: input.source || DEFAULT_PRODUCT_SOURCE,
       configurations: buildConfigurations(input.configurations, [], randomUUID),
+      ...(input.resourceIds?.length && { resourceIds: input.resourceIds }),
+      ...(input.progress !== undefined && { progress: input.progress }),
     };
     const saved = await this.storage.transaction(async (tx) => {
       const p = await tx.save("product", product);
@@ -89,7 +93,12 @@ export class ProductService {
         entityType: "product",
         entityId: p.id,
         action: "create",
-        details: { title: p.title, productType: p.productType, source: p.source },
+        details: {
+          title: p.title,
+          productType: p.productType,
+          source: p.source,
+          ...(p.progress !== undefined && { progress: p.progress }),
+        },
       });
       return p;
     });
@@ -105,6 +114,7 @@ export class ProductService {
     const input = updateProductInput.parse(raw);
     const existing = await mustGet(this.storage, "product", productId);
     await this.access.requireProjectEditor(ctx, existing.projectId);
+    await assertMembers(this.storage, existing.projectId, input.resourceIds, existing.resourceIds);
     const saved = await this.storage.transaction(async (tx) => {
       const current = await mustGet(tx, "product", productId);
       if (current.version !== input.version)
@@ -123,6 +133,8 @@ export class ProductService {
           ...(input.description !== undefined && { description: input.description }),
           ...(input.productType !== undefined && { productType: input.productType }),
           ...(input.source !== undefined && { source: input.source || DEFAULT_PRODUCT_SOURCE }),
+          ...(input.resourceIds !== undefined && { resourceIds: input.resourceIds }),
+          ...(input.progress !== undefined && { progress: input.progress }),
           configurations,
         }),
       );
@@ -131,7 +143,12 @@ export class ProductService {
         entityType: "product",
         entityId: p.id,
         action: "update",
-        details: { title: p.title, removedConfigurations: [...removed] },
+        details: {
+          title: p.title,
+          removedConfigurations: [...removed],
+          ...(input.progress !== undefined &&
+            input.progress !== (current.progress ?? 0) && { progress: input.progress }),
+        },
       });
       return p;
     });

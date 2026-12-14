@@ -95,6 +95,113 @@ describe.each(serviceBackends)("Metrics on $name", (backend) => {
     });
   });
 
+  it("counts completed tasks over time; an activity while all its subtasks are", async () => {
+    const { items } = f.services;
+    const phase = await f.task("Phase");
+    const dig = await f.task("Dig", { parentId: phase.id });
+    const pour = await f.task("Pour", { parentId: phase.id, progress: 100 });
+    onDay("2026-03-03");
+    await items.setProgress(f.alice, dig.id, 100);
+    onDay("2026-03-05");
+    const digNow = await items.setProgress(f.alice, dig.id, 60);
+    onDay("2026-03-08");
+    await items.setProgress(f.alice, dig.id, 100);
+    onDay("2026-03-10");
+    await items.delete(f.alice, pour.id, (await storage.get("task", pour.id))!.version);
+    expect(digNow.progress).toBe(60);
+
+    const m = await metrics();
+    // Pour from the start; Dig and with it Phase on the 3rd until the 5th, and from the 8th;
+    // Pour's deletion leaves Phase complete with Dig alone.
+    expect(m.completedTaskHistory).toEqual([
+      { date: "2026-03-01", count: 1 },
+      { date: "2026-03-03", count: 3 },
+      { date: "2026-03-05", count: 1 },
+      { date: "2026-03-08", count: 3 },
+      { date: "2026-03-10", count: 2 },
+    ]);
+  });
+
+  it("counts completed work packages over time", async () => {
+    const { wbs } = f.services;
+    const w = await wbs.createWBSProject(f.admin, f.project.id, {
+      name: "A",
+      description: "",
+      projectNumber: 1,
+    });
+    const dig = await wbs.createElement(f.admin, w.id, { wbsProjectId: w.id, title: "Dig" });
+    onDay("2026-03-04");
+    await wbs.setElementProgress(f.admin, dig.id, 100);
+    onDay("2026-03-06");
+    await wbs.deleteElement(f.admin, dig.id);
+    expect((await metrics()).completedWorkPackageHistory).toEqual([
+      { date: "2026-03-04", count: 1 },
+      { date: "2026-03-06", count: 0 },
+    ]);
+  });
+
+  it("counts completed products over time, also those created complete", async () => {
+    const { products } = f.services;
+    const report = await products.create(f.alice, f.project.id, {
+      title: "Report",
+      productType: "DOCUMENT",
+    });
+    await products.create(f.alice, f.project.id, {
+      title: "Manual",
+      productType: "DOCUMENT",
+      progress: 100,
+    });
+    onDay("2026-03-04");
+    const done = await products.update(f.alice, report.id, {
+      version: report.version,
+      progress: 100,
+    });
+    onDay("2026-03-06");
+    await products.update(f.alice, report.id, { version: done.version, progress: 50 });
+    expect((await metrics()).completedProductHistory).toEqual([
+      { date: "2026-03-01", count: 1 },
+      { date: "2026-03-04", count: 2 },
+      { date: "2026-03-06", count: 1 },
+    ]);
+  });
+
+  it("counts positions, and those held by a project member, over time", async () => {
+    const { organizations } = f.services;
+    const team = await organizations.create(f.alice, f.project.id, { name: "Team" });
+    const pm = await organizations.createPosition(f.alice, team.id, {
+      title: "PM",
+      userId: f.alice.user.id,
+    });
+    const qa = await organizations.createPosition(f.alice, team.id, {
+      title: "QA",
+      parentId: pm.id,
+    });
+    onDay("2026-03-03");
+    await organizations.updatePosition(f.alice, qa.id, {
+      version: qa.version,
+      userId: f.bob.user.id,
+    });
+    onDay("2026-03-05");
+    await organizations.deletePosition(f.alice, pm.id);
+    const other = await organizations.create(f.alice, f.project.id, { name: "Board" });
+    await organizations.createPosition(f.alice, other.id, { title: "Chair" });
+    onDay("2026-03-07");
+    await organizations.delete(f.alice, team.id);
+
+    const m = await metrics();
+    expect(m.positions).toBe(1);
+    expect(m.positionHistory).toEqual([
+      { date: "2026-03-01", count: 2 },
+      { date: "2026-03-07", count: 1 },
+    ]);
+    expect(m.heldPositionHistory).toEqual([
+      { date: "2026-03-01", count: 1 },
+      { date: "2026-03-03", count: 2 },
+      { date: "2026-03-05", count: 1 },
+      { date: "2026-03-07", count: 0 },
+    ]);
+  });
+
   it("is for members of the project only", async () => {
     await expect(metrics(f.outsider)).rejects.toThrow(ForbiddenError);
   });

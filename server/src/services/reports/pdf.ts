@@ -17,6 +17,7 @@ import {
   type Drawing,
   MARGIN,
   type PageAreas,
+  type JpegImage,
   type PageFormat,
   type Picture,
   type RecordField,
@@ -96,7 +97,8 @@ interface Page {
 /** The pages, written from the top down: `y` is the distance from the top of the page. */
 class Pages {
   readonly pages: Page[] = [];
-  readonly pictures: Picture[] = [];
+  /** Each file once, also when it is drawn more often (profile pictures). */
+  readonly pictures: JpegImage[] = [];
   y = MARGIN;
   /** Where the content of the page starts and ends; headers and footers of several lines move it. */
   top = MARGIN;
@@ -151,24 +153,26 @@ class Pages {
   }
 
   rect(x: number, y: number, w: number, h: number, fill: string, radius = 0): void {
+    this.op(`${rgb(fill)} rg ${this.roundedPath(x, y, w, h, radius)} f`);
+  }
+
+  /** A rectangle's outline, with rounded corners (a circle when `radius` is half a square's side). */
+  private roundedPath(x: number, y: number, w: number, h: number, radius: number): string {
     const r = Math.min(radius, w / 2, h / 2);
-    if (r > 0) {
-      // Corners as Bézier curves; 0.552 makes them quarter circles.
-      const c = r * 0.448;
-      const top = this.page.format.height - y;
-      const right = x + w;
-      const bottom = top - h;
-      const at = (...v: number[]) => v.map(n).join(" ");
-      this.op(
-        `${rgb(fill)} rg ${at(x + r, top)} m ${at(right - r, top)} l`,
-        `${at(right - c, top, right, top - c, right, top - r)} c ${at(right, bottom + r)} l`,
-        `${at(right, bottom + c, right - c, bottom, right - r, bottom)} c ${at(x + r, bottom)} l`,
-        `${at(x + c, bottom, x, bottom + c, x, bottom + r)} c ${at(x, top - r)} l`,
-        `${at(x, top - c, x + c, top, x + r, top)} c h f`,
-      );
-      return;
-    }
-    this.op(`${rgb(fill)} rg ${n(x)} ${n(this.page.format.height - y - h)} ${n(w)} ${n(h)} re f`);
+    if (r <= 0) return `${n(x)} ${n(this.page.format.height - y - h)} ${n(w)} ${n(h)} re`;
+    // Corners as Bézier curves; 0.552 makes them quarter circles.
+    const c = r * 0.448;
+    const top = this.page.format.height - y;
+    const right = x + w;
+    const bottom = top - h;
+    const at = (...v: number[]) => v.map(n).join(" ");
+    return [
+      `${at(x + r, top)} m ${at(right - r, top)} l`,
+      `${at(right - c, top, right, top - c, right, top - r)} c ${at(right, bottom + r)} l`,
+      `${at(right, bottom + c, right - c, bottom, right - r, bottom)} c ${at(x + r, bottom)} l`,
+      `${at(x + c, bottom, x, bottom + c, x, bottom + r)} c ${at(x, top - r)} l`,
+      `${at(x, top - c, x + c, top, x + r, top)} c h`,
+    ].join("\n");
   }
 
   private path(points: [number, number][]): string {
@@ -177,19 +181,30 @@ class Pages {
       .join(" ");
   }
 
-  line(points: [number, number][], stroke: string, width: number, dashed = false): void {
+  line(
+    points: [number, number][],
+    stroke: string,
+    width: number,
+    dashed = false,
+    dotted = false,
+  ): void {
     const line = `${rgb(stroke)} RG ${n(width)} w 1 j ${this.path(points)} S`;
-    this.op(dashed ? `[3 2] 0 d ${line} [] 0 d` : line);
+    // Dots: dashes of (almost) no length with round ends.
+    if (dotted) this.op(`[0.1 2.2] 0 d 1 J ${line} [] 0 d 0 J`);
+    else this.op(dashed ? `[3 2] 0 d ${line} [] 0 d` : line);
   }
 
   polygon(points: [number, number][], fill: string): void {
     this.op(`${rgb(fill)} rg ${this.path(points)} h f`);
   }
 
-  picture(picture: Picture, x: number, y: number, w: number, h: number): void {
-    const number = this.pictures.push(picture);
+  /** `round`: cut to the circle in its square. */
+  picture(image: JpegImage, x: number, y: number, w: number, h: number, round = false): void {
+    const known = this.pictures.findIndex((p) => p.data === image.data);
+    const number = known >= 0 ? known + 1 : this.pictures.push(image);
+    const clip = round ? `${this.roundedPath(x, y, w, h, w / 2)} W n ` : "";
     this.op(
-      `q ${n(w)} 0 0 ${n(h)} ${n(x)} ${n(this.page.format.height - y - h)} cm /Im${number} Do Q`,
+      `q ${clip}${n(w)} 0 0 ${n(h)} ${n(x)} ${n(this.page.format.height - y - h)} cm /Im${number} Do Q`,
     );
   }
 
@@ -208,7 +223,7 @@ class Pages {
 
 /** Top and bottom of a shape, to skip what is not on a page. */
 function extent(s: Shape): [number, number] {
-  if (s.type === "rect") return [s.y, s.y + s.h];
+  if (s.type === "rect" || s.type === "image") return [s.y, s.y + s.h];
   if (s.type === "text") return [s.y - s.size, s.y + s.size / 3];
   const ys = s.points.map(([, y]) => y);
   return [Math.min(...ys), Math.max(...ys)];
@@ -229,7 +244,10 @@ function drawPart(p: Pages, d: Drawing, scale: number, from: number, to: number,
       if (bottom < from || top > to) continue;
       if (s.type === "rect")
         p.rect(atX(s.x), atY(s.y), s.w * scale, s.h * scale, s.fill, (s.radius ?? 0) * scale);
-      else if (s.type === "line") p.line(move(s.points), s.stroke, s.width * scale, s.dashed);
+      else if (s.type === "line")
+        p.line(move(s.points), s.stroke, s.width * scale, s.dashed, s.dotted);
+      else if (s.type === "image")
+        p.picture(s.image, atX(s.x), atY(s.y), s.w * scale, s.h * scale, s.round);
       else if (s.type === "polygon") p.polygon(move(s.points), s.fill);
       else {
         const x = s.anchor ? s.x - textWidth(s.text, s.size, s.bold) : s.x;

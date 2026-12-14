@@ -121,6 +121,15 @@ export function ElementSettings({
             onChange={(timelineId) => onChange({ ...e, timelineId })}
           />
         )}
+        {(e.kind === "orgChart" || e.kind === "orgList") && (
+          <SourceField
+            label="Organization"
+            name={name("organization")}
+            value={e.organizationId}
+            sources={sources.organizations}
+            onChange={(organizationId) => onChange({ ...e, organizationId })}
+          />
+        )}
         {e.kind === "activityNetwork" && (
           <SourceField
             label="Activity network"
@@ -231,6 +240,13 @@ export function ElementSettings({
         </Field>
       )}
       {e.kind === "picture" && <PictureSettings element={e} name={name} onChange={onChange} />}
+      {e.kind === "orgChart" && (
+        <CaptionField
+          name={name("caption")}
+          value={e.caption}
+          onCommit={(caption) => onChange({ ...e, caption })}
+        />
+      )}
       {e.kind === "wbsGraph" && (
         <>
           <CaptionField

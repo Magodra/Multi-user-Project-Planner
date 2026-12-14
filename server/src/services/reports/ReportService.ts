@@ -20,6 +20,9 @@ import {
   type PageOrientation,
   type PageSize,
   type MemberListElement,
+  type OrgChartElement,
+  type OrgListElement,
+  type Organization,
   type Plan,
   type PlanElement,
   type ProductListElement,
@@ -88,6 +91,8 @@ import { renderHtml } from "./html.js";
 import { type NetworkNode, networkDrawing } from "./network.js";
 import { renderPdf } from "./pdf.js";
 import { wbsDrawing } from "./wbsFigure.js";
+import { type OrgFigurePosition, orgDrawing } from "./orgFigure.js";
+import type { OrganizationService } from "../OrganizationService.js";
 
 /** A task as reports show it, with its values in the compared baselines. */
 interface TaskRow {
@@ -145,6 +150,7 @@ export class ReportService {
       activityNetwork: ActivityNetworkService;
       projects: ProjectService;
       users: UserService;
+      organizations: OrganizationService;
     },
   ) {}
 
@@ -534,7 +540,139 @@ export class ReportService {
         return this.products(ctx, projectId, e, missing);
       case "memberList":
         return this.members(ctx, projectId, e);
+      case "orgChart":
+      case "orgList": {
+        if (!e.organizationId) return missing("No organization has been chosen.");
+        const organization = await this.storage.get("organization", e.organizationId);
+        if (organization?.projectId !== projectId)
+          return missing("This organization does not exist.");
+        return this.organization(ctx, organization, e, width, variables);
+      }
     }
+  }
+
+  /** An organization as a chart, or as a table with a row per position. */
+  private async organization(
+    ctx: ServiceContext,
+    organization: Organization,
+    e: OrgChartElement | OrgListElement,
+    width: number,
+    variables: Record<string, string>,
+  ): Promise<Content> {
+    const { organizations } = this.sources;
+    const positions = await organizations.positions(ctx, organization.id);
+    const departments = new Map(
+      (await organizations.departments(ctx, organization.projectId)).map((d) => [d.id, d]),
+    );
+    const users = new Map((await this.sources.users.list(ctx)).map((u) => [u.id, u]));
+    const byId = new Map(positions.map((p) => [p.id, p]));
+    const title = reportElementTitle(e, organization.name);
+    const description = organization.description ? [note(organization.description)] : [];
+    const holder = (userId: string | null) =>
+      userId ? (users.get(userId)?.displayName ?? "Unknown user") : null;
+
+    if (e.kind === "orgChart") {
+      if (positions.length === 0) return { title, blocks: [...description, note("No positions.")] };
+      // Each picture read once, so the PDF holds it once.
+      const pictures = new Map<string, OrgFigurePosition["picture"]>();
+      const pictureOf = (userId: string | null) => {
+        const href = userId ? users.get(userId)?.picture : null;
+        if (!userId || !href?.startsWith("data:image/jpeg")) return null;
+        if (!pictures.has(userId)) {
+          const image = readJpeg(href);
+          pictures.set(userId, image ? { href, image } : null);
+        }
+        return pictures.get(userId) ?? null;
+      };
+      const drawing = orgDrawing(
+        title,
+        positions.map((p): OrgFigurePosition => {
+          const name = holder(p.userId);
+          const department = p.departmentId ? departments.get(p.departmentId) : undefined;
+          return {
+            id: p.id,
+            parentId: p.parentId,
+            assistant: p.assistant,
+            title: p.title,
+            name,
+            initials: name ? initialsOf(name) : "",
+            picture: pictureOf(p.userId),
+            department: department
+              ? { name: department.name, color: department.color, style: department.style }
+              : null,
+            reportsTo: p.reportsTo,
+            ...(p.layout && { layout: p.layout }),
+          };
+        }),
+        width,
+        organization.connectors,
+      );
+      return {
+        title,
+        blocks: [
+          ...description,
+          { type: "figure", drawing, caption: captionText(e.caption, variables) },
+        ],
+      };
+    }
+
+    const depthOf = (id: string): number => {
+      let depth = 0;
+      for (let p = byId.get(id); p?.parentId && byId.has(p.parentId); p = byId.get(p.parentId))
+        depth++;
+      return depth;
+    };
+    const positionText = (id: string | null) => {
+      const p = id ? byId.get(id) : undefined;
+      if (!p) return "";
+      const name = holder(p.userId);
+      return name ? `${p.title} (${name})` : p.title;
+    };
+    const linesOf = (p: (typeof positions)[number], level: 2 | 3) =>
+      p.reportsTo
+        .filter((l) => l.level === level)
+        .map((l) => positionText(l.managerId))
+        .join("; ");
+    const columns = [
+      "Position",
+      "Name",
+      "Department",
+      "Reports to",
+      "2nd reporting",
+      "3rd reporting",
+      "Email",
+      "Phone",
+    ];
+    const rows = positions.map((p) => {
+      const user = p.userId ? users.get(p.userId) : undefined;
+      return {
+        depth: depthOf(p.id),
+        values: [
+          p.assistant ? `${p.title} (assistant)` : p.title,
+          holder(p.userId) ?? "Vacant",
+          (p.departmentId && departments.get(p.departmentId)?.name) || "",
+          positionText(p.parentId),
+          linesOf(p, 2),
+          linesOf(p, 3),
+          user?.email ?? "",
+          user?.phone ?? "",
+        ],
+      };
+    });
+    return {
+      title,
+      blocks: [
+        ...description,
+        table(
+          columns,
+          rows.map(({ depth, values }) =>
+            values.map((text, i): TableCell => (i === 0 ? { text, indent: depth } : cell(text))),
+          ),
+          "No positions.",
+        ),
+      ],
+      csv: [columns, ...rows.map((r) => r.values)],
+    };
   }
 
   private async metric(
@@ -545,7 +683,11 @@ export class ReportService {
     width: number,
   ): Promise<Block[]> {
     const m = await this.sources.metrics.projectMetrics(ctx, projectId);
-    const graph = (history: typeof m.taskHistory, unit: string): Block[] =>
+    const graph = (
+      history: typeof m.taskHistory,
+      unit: string,
+      part?: { history: typeof m.taskHistory; label: string },
+    ): Block[] =>
       history.length > 0
         ? [
             {
@@ -556,6 +698,7 @@ export class ReportService {
                 e.range,
                 formatDateKey(now),
                 width,
+                part && { ...part, unit: unit[0]!.toUpperCase() + unit.slice(1) },
               ),
             },
           ]
@@ -569,15 +712,30 @@ export class ReportService {
               { label: "Tasks", value: m.tasks },
               { label: "Work packages", value: m.workPackages },
               { label: "Products", value: m.products },
+              { label: "Positions", value: m.positions },
             ],
           },
         ];
       case "wbsSize":
-        return graph(m.workPackageHistory, "work packages");
+        return graph(m.workPackageHistory, "work packages", {
+          history: m.completedWorkPackageHistory,
+          label: "Completed",
+        });
       case "taskSize":
-        return graph(m.taskHistory, "tasks");
+        return graph(m.taskHistory, "tasks", {
+          history: m.completedTaskHistory,
+          label: "Completed",
+        });
       case "productSize":
-        return graph(m.productHistory, "products");
+        return graph(m.productHistory, "products", {
+          history: m.completedProductHistory,
+          label: "Completed",
+        });
+      case "resourceSize":
+        return graph(m.positionHistory, "positions", {
+          history: m.heldPositionHistory,
+          label: "With a resource",
+        });
     }
   }
 
@@ -810,6 +968,7 @@ export class ReportService {
     );
     // A WBS element links only products of its own project.
     const links = await this.storage.query("productLink", { projectId });
+    const users = new Map((await this.sources.users.list(ctx)).map((u) => [u.id, u.displayName]));
 
     const field = (label: string, lines: string[], bold = false): RecordField =>
       lines.length > 0
@@ -855,6 +1014,12 @@ export class ReportService {
             field("Progress", [progressText(wp.progress)]),
           ],
           [field("Description", wp.description?.trim() ? [wp.description.trim()] : [])],
+          [
+            field(
+              "Resources",
+              (wp.resourceIds ?? []).map((id) => users.get(id) ?? "Unknown user"),
+            ),
+          ],
           [
             field("Incoming dependencies", dependencyLines("fromElementId")),
             field("Outgoing dependencies", dependencyLines("toElementId")),
@@ -954,10 +1119,24 @@ export class ReportService {
       (o) => !view || productMatches(o.product, view.filter),
     );
     const columns = e.configurations
-      ? ["Product", "Type", "Source", "Configuration", "Created", "Output of", "Input to"]
-      : ["Product", "Type", "Source", "Description"];
+      ? [
+          "Product",
+          "Type",
+          "Source",
+          "Progress",
+          "Configuration",
+          "Created",
+          "Output of",
+          "Input to",
+        ]
+      : ["Product", "Type", "Source", "Progress", "Description"];
     const rows = overview.flatMap(({ product: p, configurations }): string[][] => {
-      const product = [p.title, PRODUCT_TYPE_LABELS[p.productType], p.source];
+      const product = [
+        p.title,
+        PRODUCT_TYPE_LABELS[p.productType],
+        p.source,
+        progressText(p.progress ?? 0),
+      ];
       if (!e.configurations) return [[...product, p.description]];
       // A product without configurations has a line too.
       return configurations.length > 0
@@ -1080,4 +1259,11 @@ function renderCsv(rows: (string | number)[][]): string {
     return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   return `\uFEFF${rows.map((r) => `${r.map(csvCell).join(",")}\r\n`).join("")}`;
+}
+
+/** "Priya Nair" → "PN", "admin" → "A" (as the client's avatars). */
+function initialsOf(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  const ends = words.length > 1 ? [words[0]!, words[words.length - 1]!] : words;
+  return ends.map((w) => [...w][0]!.toUpperCase()).join("");
 }
