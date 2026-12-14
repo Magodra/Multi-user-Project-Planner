@@ -22,7 +22,7 @@ import {
   type UUID,
   type UpdatePositionInput,
   connectorOf,
-  reportingLevelText,
+  lineLabelOf,
 } from "@planning/shared";
 import { api } from "../../api/client";
 import { ErrorText } from "../../components/ui";
@@ -45,7 +45,8 @@ import {
   orgGraphData,
   parseLineId,
   placeOf,
-  withAnchors,
+  hasRoute,
+  withRoute,
   siblingsOf,
   subordinatesOf,
 } from "./orgGraph";
@@ -90,19 +91,25 @@ export function OrgChartView({ organizationId }: { organizationId: UUID }) {
   const graphRef = useRef<GraphView | null>(null);
 
   // Redrawn only when what it shows changes (users carry pictures).
-  const connectors = organization?.connectors ?? {};
-  const connectorsKey = JSON.stringify([
+  const look = {
+    connectors: organization?.connectors ?? {},
+    lineLabels: organization?.lineLabels ?? {},
+  };
+  const lineLabel = (level: ReportingLevel) => lineLabelOf(organization, level);
+  const lookKey = JSON.stringify([
     connectorOf(organization, 2),
     connectorOf(organization, 3),
+    lineLabel(2),
+    lineLabel(3),
   ]);
   const usersKey = JSON.stringify(users.map((u) => [u.id, u.displayName, u.picture ?? null]));
   const data = useMemo(
     () =>
       positionData && departmentData
-        ? orgGraphData(positions, departments, users, showRef.current, canEdit, connectors)
+        ? orgGraphData(positions, departments, users, showRef.current, canEdit, look)
         : null,
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [positionData, departmentData, usersKey, canEdit, connectorsKey],
+    [positionData, departmentData, usersKey, canEdit, lookKey],
   );
   const { selection, setSelection, edgeSelection, setEdgeSelection, select } = useGraphSelection(
     graphRef,
@@ -176,7 +183,7 @@ export function OrgChartView({ organizationId }: { organizationId: UUID }) {
   /** Draw a reporting line from a position: the user clicks the other manager. */
   const drawLine = (p: OrgPosition, level: ReportingLevel) => {
     if (!showRef.current) setLayers(true);
-    setNotice(`Click the position '${p.title}' also reports to (${reportingLevelText(level)}).`);
+    setNotice(`Click the position '${p.title}' also reports to (${lineLabel(level)}).`);
     graphRef.current?.startLink(p.id, LINE_LAYERS[level]);
   };
 
@@ -192,16 +199,26 @@ export function OrgChartView({ organizationId }: { organizationId: UUID }) {
   };
 
   /**
-   * An end of a reporting line dragged around its box (or reset with a
-   * double-click on its handle): store where it now sits.
+   * A reporting line's route changed in the graph: an end dragged around its
+   * box, a segment or bend moved, or a handle double-clicked (an end faces
+   * the other box again, a bend goes). Store the new route.
    */
   const lineUpdated = ({ edge_id, edge }: GraphEvents["edge_updated"]) => {
     const line = parseLineId(String(edge_id));
     const p = line && positions.find((x) => x.id === line.positionId);
     const old = p?.reportsTo.find((l) => l.managerId === line?.managerId);
     if (!p || !old) return;
-    const next = withAnchors(old, edge.source_anchor, edge.target_anchor);
-    if (JSON.stringify(next) === JSON.stringify(old)) return;
+    // Where the boxes stand, so the report keeps the bends at the same place relative to them.
+    const box = (id: string) => {
+      const b = graphRef.current?.getNodeBox(id);
+      return b && { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+    };
+    const [a, b] = [box(p.id), box(old.managerId)];
+    const next = withRoute(old, edge, a && b ? { x: b.x - a.x, y: b.y - a.y } : null);
+    // Only the span changed (the boxes moved): nothing to store.
+    const { span: _was, ...oldRoute } = old;
+    const { span: _now, ...nextRoute } = next;
+    if (JSON.stringify(nextRoute) === JSON.stringify(oldRoute)) return;
     // The line stays selected (no position is selected afterwards).
     void change(async () => {
       await api.organizations.updatePosition(p.id, {
@@ -216,13 +233,10 @@ export function OrgChartView({ organizationId }: { organizationId: UUID }) {
     positions
       .find((p) => p.id === l.positionId)
       ?.reportsTo.find((x) => x.managerId === l.managerId);
-  const anchored = (l: { positionId: string; managerId: string }) => {
-    const line = lineOf(l);
-    return !!(line?.fromAnchor || line?.toAnchor);
-  };
+  const routed = (l: { positionId: string; managerId: string }) => hasRoute(lineOf(l));
 
-  /** Let the ends of reporting lines face the other box again. */
-  const resetEnds = (ids: string[]) =>
+  /** Route reporting lines automatically again: no bends, ends facing the other box. */
+  const resetRoutes = (ids: string[]) =>
     void change(async () => {
       const lines = ids.map(parseLineId).filter((l) => l !== null);
       for (const positionId of new Set(lines.map((l) => l.positionId))) {
@@ -235,9 +249,7 @@ export function OrgChartView({ organizationId }: { organizationId: UUID }) {
         );
         await api.organizations.updatePosition(p.id, {
           version: p.version,
-          reportsTo: p.reportsTo.map((l) =>
-            reset.has(l.managerId) ? withAnchors(l, null, null) : l,
-          ),
+          reportsTo: p.reportsTo.map((l) => (reset.has(l.managerId) ? withRoute(l, null) : l)),
         });
       }
     });
@@ -333,11 +345,11 @@ export function OrgChartView({ organizationId }: { organizationId: UUID }) {
         action: () => void update(p, { assistant: !p.assistant }),
       },
       {
-        text: `Add ${reportingLevelText(2)}…`,
+        text: `Add ${lineLabel(2)}…`,
         separated: true,
         action: () => drawLine(p, 2),
       },
-      { text: `Add ${reportingLevelText(3)}…`, action: () => drawLine(p, 3) },
+      { text: `Add ${lineLabel(3)}…`, action: () => drawLine(p, 3) },
       { text: "Delete…", danger: true, separated: true, action: () => remove(p) },
     ];
   };
@@ -391,8 +403,8 @@ export function OrgChartView({ organizationId }: { organizationId: UUID }) {
           </button>
           <ResetLayoutButton graphRef={graphRef} disabled={!data} />
           <span className="pp-org-legend" aria-label="Legend">
-            <span className="pp-org-legend-line pp-org-legend-2" /> 2nd
-            <span className="pp-org-legend-line pp-org-legend-3" /> 3rd reporting
+            <span className="pp-org-legend-line pp-org-legend-2" /> {lineLabel(2)}
+            <span className="pp-org-legend-line pp-org-legend-3" /> {lineLabel(3)}
           </span>
           <span className="pp-hint">
             {canEdit
@@ -464,7 +476,7 @@ export function OrgChartView({ organizationId }: { organizationId: UUID }) {
           <ul className="pp-wbs-deps">
             {selectedLines.map((l) => (
               <li key={`${l.positionId}|${l.managerId}`}>
-                {reportingLevelText(l.level)}:{" "}
+                {lineLabel(l.level)}:{" "}
                 <button
                   type="button"
                   className="pp-link-button"
@@ -486,17 +498,19 @@ export function OrgChartView({ organizationId }: { organizationId: UUID }) {
           {canEdit && (
             <>
               <p className="pp-hint">
-                Drag the round handles on a selected line's ends to move them around the boxes;
-                double-click a handle to let that end face the other box again.
+                Drag the round handles on a selected line's ends to move them around the boxes, and
+                the handles on its segments to route it (on a straight or curved line, the dot in a
+                segment's middle adds a bend). Double-click an end's handle to let it face the other
+                box again, a bend's handle to remove the bend.
               </p>
               <div className="pp-row">
                 <button
                   type="button"
-                  disabled={busy || !selectedLines.some(anchored)}
-                  onClick={() => resetEnds(edgeSelection)}
-                  title="Let both ends face the other box again"
+                  disabled={busy || !selectedLines.some(routed)}
+                  onClick={() => resetRoutes(edgeSelection)}
+                  title="Route the line automatically again: no bends, both ends facing the other box"
                 >
-                  Reset ends
+                  Reset route
                 </button>
                 <button
                   type="button"
@@ -527,6 +541,7 @@ export function OrgChartView({ organizationId }: { organizationId: UUID }) {
           onLevelLayout={(level, layout) => void levelLayout(selectedPosition, level, layout)}
           onEditDepartments={() => setEditingDepartments(true)}
           onClose={() => select(null)}
+          lineLabels={organization.lineLabels}
         />
       )}
       {editingDepartments && (

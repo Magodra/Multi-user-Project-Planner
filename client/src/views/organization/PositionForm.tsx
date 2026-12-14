@@ -15,7 +15,8 @@ import {
   type ReportingLine,
   type UpdatePositionInput,
   levelOf,
-  reportingLevelText,
+  lineLabelOf,
+  type OrgLineLabels,
 } from "@planning/shared";
 import { UserAvatar } from "../../components/UserAvatar";
 import { useProjectMembers } from "../../components/ResourcesField";
@@ -37,6 +38,7 @@ export function PositionForm({
   onLevelLayout,
   onEditDepartments,
   onClose,
+  lineLabels,
 }: {
   position: OrgPosition;
   positions: OrgPosition[];
@@ -54,7 +56,12 @@ export function PositionForm({
   onLevelLayout(level: number, layout: OrgLayout): void;
   onEditDepartments(): void;
   onClose(): void;
+  /** The organization's names of its reporting lines. */
+  lineLabels?: OrgLineLabels;
 }) {
+  // A level in the lists: its own name, or "2nd" / "3rd".
+  const shortName = (level: ReportingLevel) =>
+    lineLabels?.[`${level}`]?.trim() || (level === 2 ? "2nd" : "3rd");
   const { users } = useProject();
   const members = useProjectMembers(position.projectId);
   const [title, setTitle] = useState(position.title);
@@ -264,8 +271,8 @@ export function PositionForm({
                         )
                       }
                     >
-                      <option value={2}>2nd</option>
-                      <option value={3}>3rd</option>
+                      <option value={2}>{shortName(2)}</option>
+                      <option value={3}>{shortName(3)}</option>
                     </select>
                     <button
                       type="button"
@@ -299,8 +306,8 @@ export function PositionForm({
                 value={newLevel}
                 onChange={(e) => setNewLevel(Number(e.target.value) as ReportingLevel)}
               >
-                <option value={2}>2nd</option>
-                <option value={3}>3rd</option>
+                <option value={2}>{shortName(2)}</option>
+                <option value={3}>{shortName(3)}</option>
               </select>
               <select
                 name="newLineManager"
@@ -348,7 +355,7 @@ export function PositionForm({
             title={`Click the position '${position.title}' also reports to`}
             onClick={() => onDrawLine(2)}
           >
-            Draw {reportingLevelText(2)}…
+            Draw {lineLabelOf({ lineLabels }, 2)}…
           </button>
           <button
             type="button"
@@ -356,7 +363,7 @@ export function PositionForm({
             title={`Click the position '${position.title}' also reports to`}
             onClick={() => onDrawLine(3)}
           >
-            Draw {reportingLevelText(3)}…
+            Draw {lineLabelOf({ lineLabels }, 3)}…
           </button>
         </div>
       )}

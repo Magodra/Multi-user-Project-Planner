@@ -10,6 +10,7 @@ import {
   type OrgPosition,
   type Organization,
   connectorOf,
+  lineLabelOf,
 } from "@planning/shared";
 import { ForbiddenError, RuleViolationError, ValidationError } from "../domain/errors.js";
 import type { StorageAdapter } from "../storage/StorageAdapter.js";
@@ -64,7 +65,7 @@ describe.each(serviceBackends)("Organizations on $name", (backend) => {
     ).rejects.toThrow(ForbiddenError);
   });
 
-  it("keeps where reporting lines end on the boxes", async () => {
+  it("keeps where reporting lines end on the boxes and how they are routed", async () => {
     const pm = await add("Project manager");
     const qa = await add("Quality", { parentId: pm.id });
     const lead = await add("Lead", { parentId: pm.id });
@@ -80,6 +81,46 @@ describe.each(serviceBackends)("Organizations on $name", (backend) => {
       f.services.organizations.updatePosition(f.alice, qa.id, {
         version: saved.version,
         reportsTo: [{ ...line, fromAnchor: { x: 2, y: 0 } }],
+      }),
+    ).rejects.toThrow();
+    // The route through bends (corners of a right-angled line).
+    const bends = [
+      { x: -40, y: 20 },
+      { x: 60.5, y: 20 },
+    ];
+    const routed = await f.services.organizations.updatePosition(f.alice, qa.id, {
+      version: saved.version,
+      reportsTo: [{ ...line, bends, span: { x: 420, y: -200 } }],
+    });
+    expect((await fresh(routed)).reportsTo).toEqual([
+      { ...line, bends, span: { x: 420, y: -200 } },
+    ]);
+    await expect(
+      f.services.organizations.updatePosition(f.alice, qa.id, {
+        version: routed.version,
+        reportsTo: [{ ...line, bends: Array.from({ length: 51 }, () => ({ x: 0, y: 0 })) }],
+      }),
+    ).rejects.toThrow();
+  });
+
+  it("keeps the names of the reporting lines, default when empty", async () => {
+    const { organizations } = f.services;
+    expect(lineLabelOf(org, 2)).toBe("2nd reporting");
+    const saved = await organizations.update(f.alice, org.id, {
+      version: org.version,
+      lineLabels: { "2": "  Functional ", "3": "" },
+    });
+    expect(saved.lineLabels).toEqual({ "2": "Functional" });
+    expect([lineLabelOf(saved, 2), lineLabelOf(saved, 3)]).toEqual(["Functional", "3rd reporting"]);
+    const board = await organizations.create(f.alice, f.project.id, {
+      name: "Board",
+      lineLabels: { "3": "Advisory" },
+    });
+    expect(lineLabelOf(await organizations.get(f.carol, board.id), 3)).toBe("Advisory");
+    await expect(
+      organizations.update(f.alice, org.id, {
+        version: saved.version,
+        lineLabels: { "2": "x".repeat(61) },
       }),
     ).rejects.toThrow();
   });

@@ -6,7 +6,13 @@ import { z } from "zod";
 import { GRANULARITIES, METRIC_RANGES, METRIC_WIDGET_KINDS, ROLES } from "./types.js";
 import { CELL_NAMES, PAGE_SIZES, PICTURE_WIDTHS, type PageSize } from "./report.types.js";
 import { DEFAULT_PRODUCT_SOURCE, PRODUCT_DIRECTIONS, PRODUCT_TYPES } from "./product.types.js";
-import { DEPARTMENT_STYLES, ORG_CONNECTORS, ORG_LAYOUTS } from "./organization.types.js";
+import {
+  DEPARTMENT_STYLES,
+  MAX_LINE_BENDS,
+  MAX_LINE_LABEL,
+  ORG_CONNECTORS,
+  ORG_LAYOUTS,
+} from "./organization.types.js";
 
 const id = z.string().min(1);
 const isoDateTime = z.iso.datetime({ offset: true });
@@ -703,10 +709,15 @@ const orgConnectors = z.object({
   "3": z.enum(ORG_CONNECTORS).optional(),
 });
 
+/** Empty = the default name. */
+const orgLineLabel = z.string().trim().max(MAX_LINE_LABEL).optional();
+const orgLineLabels = z.object({ "2": orgLineLabel, "3": orgLineLabel });
+
 export const createOrganizationInput = z.object({
   name: z.string().trim().min(1).max(200),
   description: z.string().default(""),
   connectors: orgConnectors.optional(),
+  lineLabels: orgLineLabels.optional(),
 });
 
 export const updateOrganizationInput = z.object({
@@ -715,6 +726,8 @@ export const updateOrganizationInput = z.object({
   description: z.string().optional(),
   /** Replaces the stored connectors; a level left out is curved. */
   connectors: orgConnectors.optional(),
+  /** Replaces the stored names; a level left out (or empty) has the default name. */
+  lineLabels: orgLineLabels.optional(),
 });
 
 const departmentColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, "A colour is written #rrggbb");
@@ -737,11 +750,18 @@ const orgAnchorSchema = z.object({
   y: z.number().min(-1).max(1),
 });
 
+const orgPointSchema = z.object({
+  x: z.number().min(-1e5).max(1e5),
+  y: z.number().min(-1e5).max(1e5),
+});
+
 const reportingLineSchema = z.object({
   managerId: id,
   level: z.union([z.literal(2), z.literal(3)]),
   fromAnchor: orgAnchorSchema.optional(),
   toAnchor: orgAnchorSchema.optional(),
+  bends: z.array(orgPointSchema).max(MAX_LINE_BENDS).optional(),
+  span: orgPointSchema.optional(),
 });
 
 /** A new position; `parentId` null = top of the organization. */

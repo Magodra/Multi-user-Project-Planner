@@ -1,7 +1,14 @@
 /** Main flows, run in both hosted and file:// mode against the same server. */
+import { readFileSync } from "node:fs";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
 const API = "http://localhost:8181";
+/** The release the client was built from (set by `npm version`). */
+const VERSION = (
+  JSON.parse(readFileSync(new URL("../../client/package.json", import.meta.url), "utf8")) as {
+    version: string;
+  }
+).version;
 const PASSWORD = "e2e-password";
 
 /**
@@ -43,6 +50,8 @@ async function signIn(page: Page) {
   const { setupRequired } = (await (await page.request.get(`${API}/api/auth/info`)).json()) as {
     setupRequired: boolean;
   };
+  // The release, in the lower right corner of the sign-in page.
+  await expect(page.getByLabel("Version", { exact: true })).toHaveText(`Version ${VERSION}`);
   await page.getByLabel("Username").fill("admin");
   if (setupRequired) await page.getByLabel("Display name").fill("E2E Admin");
   await page.getByLabel("Password").fill(PASSWORD);
@@ -2632,9 +2641,14 @@ test("organizations: positions, assistants, departments, reporting lines and res
   await panel.getByRole("button", { name: "Organization…", exact: true }).click();
   const orgDialog = page.getByRole("dialog");
   await orgDialog.getByLabel("2nd reporting lines").selectOption({ label: "Right angles" });
+  // And named "Functional", in the legend and the line's tooltip.
+  await orgDialog.getByLabel("2nd reporting name").fill("Functional");
   await orgDialog.getByRole("button", { name: "Save", exact: true }).click();
   await expect(orgDialog).toHaveCount(0);
   await expect(line2).not.toHaveAttribute("d", /[CQ]/);
+  const legend = panel.getByLabel("Legend", { exact: true });
+  await expect(legend).toContainText("Functional");
+  await expect(legend).toContainText("3rd reporting");
 
   // Select the line and drag its end on the developer to the developer's right side: stored.
   const onLine = (fraction: number) =>
@@ -2676,19 +2690,37 @@ test("organizations: positions, assistants, departments, reporting lines and res
       return list.find((p) => p.title === "Developer")?.reportsTo[0]?.fromAnchor?.x;
     })
     .toBeCloseTo(1, 1);
-  // Reset ends: both face the other box again.
-  const lines = page.getByRole("complementary", { name: "Reporting lines" });
-  await lines.getByRole("button", { name: "Reset ends", exact: true }).click();
-  await expect
-    .poll(async () => {
-      const list = (await getJson(`/organizations/${organizationId}/positions`)) as {
+  type Route = { fromAnchor?: { x: number; y: number }; bends?: { x: number; y: number }[] };
+  const developerLine = async () =>
+    (
+      (await getJson(`/organizations/${organizationId}/positions`)) as {
         title: string;
-        reportsTo: { fromAnchor?: { x: number; y: number } }[];
-      }[];
-      return list.find((p) => p.title === "Developer")?.reportsTo[0]?.fromAnchor?.x;
-    })
-    .toBeUndefined();
-  await expect(lines.getByRole("button", { name: "Reset ends", exact: true })).toBeDisabled();
+        reportsTo: Route[];
+      }[]
+    ).find((p) => p.title === "Developer")?.reportsTo[0];
+  // Drag a segment of the still selected line across: its corners are stored as bends.
+  const segment = panel.locator(".grv-segment-handle").first();
+  await expect(segment).toBeVisible();
+  const across = (await segment.getAttribute("class"))!.includes("--vertical");
+  const s = (await segment.boundingBox())!;
+  await page.mouse.move(s.x + s.width / 2, s.y + s.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(
+    s.x + s.width / 2 + (across ? 40 : 0),
+    s.y + s.height / 2 + (across ? 0 : 40),
+    {
+      steps: 8,
+    },
+  );
+  await page.mouse.up();
+  await expect.poll(async () => (await developerLine())?.bends?.length ?? 0).toBeGreaterThan(0);
+  // Reset route: no bends, both ends facing the other box again.
+  const lines = page.getByRole("complementary", { name: "Reporting lines" });
+  await lines.getByRole("button", { name: "Reset route", exact: true }).click();
+  await expect
+    .poll(async () => JSON.stringify(await developerLine()))
+    .not.toMatch(/fromAnchor|bends/);
+  await expect(lines.getByRole("button", { name: "Reset route", exact: true })).toBeDisabled();
   await node("Developer").click();
   await expect(form.locator("h3")).toHaveText("Developer");
 

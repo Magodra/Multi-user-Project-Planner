@@ -12,8 +12,11 @@ import {
   type DepartmentStyle,
   type OrgConnector,
   type OrgAnchor,
-  type OrgConnectors,
+  type OrgPoint,
+  ORG_BOX_SIZE,
+  type Organization,
   connectorOf,
+  lineLabelOf,
   type OrgLayout,
   type ReportingLevel,
   type ReportingLine,
@@ -59,8 +62,17 @@ const HGAP = 14;
 const LEVEL_GAP = 26;
 /** Between assistant rows, and from the manager to the first. */
 const AV = 10;
-/** From the line down to an assistant, and to subordinates in a column. */
+/** From the line down to an assistant. */
 const AGAP = 12;
+/**
+ * Subordinates in a column, as ar-graph-view's (its `indent` 24, half its
+ * level gap 24, scaled from the panel's boxes to these): their left side this
+ * far right of the manager's, the first this far below it, and the line down
+ * (the spine) half the indent in from the manager's left side.
+ */
+const INDENT = 17;
+const COLUMN_GAP = 17;
+const SPINE = INDENT / 2;
 const AVATAR = 28;
 const LINE = { stroke: COLORS.muted, width: 0.9 };
 const LEVEL_COLORS: Record<ReportingLevel, string> = { 2: COLORS.slots[0], 3: COLORS.slots[1] };
@@ -79,7 +91,7 @@ export function orgDrawing(
   label: string,
   positions: OrgFigurePosition[],
   width: number,
-  connectors: OrgConnectors = {},
+  look: Pick<Organization, "connectors" | "lineLabels"> = {},
 ): Drawing {
   const ids = new Set(positions.map((p) => p.id));
   const children = new Map<string | null, OrgFigurePosition[]>();
@@ -114,11 +126,11 @@ export function orgDrawing(
     const rightNeed = Math.max(
       W / 2,
       assistants.length > 0 ? AGAP + W : 0,
-      column ? AGAP + Math.max(...subs.map((s) => s.b.w)) : rowWidth / 2,
+      column ? INDENT - W / 2 + Math.max(...subs.map((s) => s.b.w)) : rowWidth / 2,
     );
     const assistantRows = Math.ceil(assistants.length / 2);
     const assistantsEnd = H + assistantRows * (AV + H);
-    const subsTop = assistantsEnd + LEVEL_GAP;
+    const subsTop = assistantsEnd + (column ? COLUMN_GAP : LEVEL_GAP);
     const subsHeight = column
       ? subs.reduce((sum, s) => sum + s.b.h, 0) + AV * (subs.length - 1)
       : Math.max(0, ...subs.map((s) => s.b.h));
@@ -140,15 +152,25 @@ export function orgDrawing(
           line([cx, y + H / 2], [i % 2 === 0 ? x : x + W, y + H / 2]);
           drawBox(a, x, y);
         });
-        if (column) {
-          // Each subtree hangs from the line down, its top box's left side facing it.
+        if (column && subs.length > 0) {
+          // Each subtree hangs from the spine near the manager's left side, its top box facing it.
+          const spine = cx - W / 2 + SPINE;
+          let spineTop = top + H;
+          if (assistants.length > 0) {
+            // Past the assistants down the middle, then across to the spine.
+            spineTop = top + assistantsEnd + COLUMN_GAP / 2;
+            line([cx, bottom], [cx, spineTop], [spine, spineTop]);
+          }
           let y = top + subsTop;
+          let last = spineTop;
           for (const s of subs) {
-            s.b.place(cx + AGAP, y);
-            line([cx, y + H / 2], [cx + AGAP + s.b.center - W / 2, y + H / 2]);
-            bottom = y + H / 2;
+            const left = cx - W / 2 + INDENT;
+            s.b.place(left, y);
+            line([spine, y + H / 2], [left + s.b.center - W / 2, y + H / 2]);
+            last = y + H / 2;
             y += s.b.h + AV;
           }
+          line([spine, spineTop], [spine, last]);
           levels.add(top + subsTop);
         } else if (subs.length > 0) {
           const bus = top + subsTop - LEVEL_GAP / 2;
@@ -164,7 +186,7 @@ export function orgDrawing(
           line([Math.min(cx, ...drops), bus], [Math.max(cx, ...drops), bus]);
           bottom = bus;
         }
-        line([cx, top + H], [cx, bottom]);
+        if (bottom > top + H) line([cx, top + H], [cx, bottom]);
       },
     };
   };
@@ -197,13 +219,7 @@ export function orgDrawing(
       used.add(r.level);
       secondary.push({
         type: "line",
-        points: connectorPoints(
-          from,
-          to,
-          connectorOf({ connectors }, r.level),
-          r.fromAnchor,
-          r.toAnchor,
-        ),
+        points: connectorPoints(from, to, connectorOf(look, r.level), r),
         stroke: LEVEL_COLORS[r.level],
         width: 1.1,
         ...(r.level === 2 ? { dashed: true } : { dotted: true }),
@@ -229,7 +245,7 @@ export function orgDrawing(
         width: 1.1,
         ...(level === 2 ? { dashed: true } : { dotted: true }),
       });
-      const text = `${level === 2 ? "2nd" : "3rd"} reporting`;
+      const text = lineLabelOf(look, level);
       legend.push({ type: "text", x: lx + 26, y, text, size: 7, fill: COLORS.text });
       lx += 26 + textWidth(text, 7) + 14;
     }
@@ -271,6 +287,8 @@ function edgePoint(from: { x: number; y: number }, to: { x: number; y: number })
 }
 
 type Box = { x: number; y: number };
+/** How a reporting line is routed (all optional). */
+export type LineRoute = Pick<ReportingLine, "fromAnchor" | "toAnchor" | "bends" | "span">;
 type Point = [number, number];
 /** An end of a line: the point on the box and the direction out of it. */
 type End = { at: Point; out: Point };
@@ -313,15 +331,17 @@ function facingEnds(from: Box, to: Box): [End, End] {
  * the other box. Straight: without anchors between the box edges on the line
  * between the centres. Right angles: out of each side, through the middle
  * between them. Curved: a cubic Bézier leaving and arriving along the sides'
- * normals.
+ * normals. With `bends` (the panel's, moved to these boxes) the line runs
+ * through them as in the panel (`routeThrough`).
  */
 export function connectorPoints(
   from: Box,
   to: Box,
   connector: OrgConnector,
-  fromAnchor?: OrgAnchor,
-  toAnchor?: OrgAnchor,
+  route: LineRoute = {},
 ): Point[] {
+  const { fromAnchor, toAnchor, bends } = route;
+  if (bends?.length) return routeThrough(from, to, connector, route);
   const facing = facingEnds(from, to);
   const a = (fromAnchor && anchoredEnd(from, fromAnchor)) || facing[0];
   const b = (toAnchor && anchoredEnd(to, toAnchor)) || facing[1];
@@ -353,6 +373,214 @@ export function connectorPoints(
       u * u * u * a.at[k] + 3 * u * u * t * c1[k] + 3 * u * t * t * c2[k] + t * t * t * b.at[k];
     return [mix(0), mix(1)];
   });
+}
+
+/** Clearance of a right-angled line in front of a box before it turns. */
+const CLEAR = 12;
+
+const centreOf = (box: Box): Point => [box.x + W / 2, box.y + H / 2];
+
+/** Where the ray from a box's centre towards a point leaves the box. */
+function exitToward(box: Box, p: Point): Point {
+  const [cx, cy] = centreOf(box);
+  const [dx, dy] = [p[0] - cx, p[1] - cy];
+  if (dx === 0 && dy === 0) return [cx, cy];
+  const t = Math.min(
+    dx === 0 ? Infinity : W / 2 / Math.abs(dx),
+    dy === 0 ? Infinity : H / 2 / Math.abs(dy),
+  );
+  return [cx + dx * Math.min(t, 1), cy + dy * Math.min(t, 1)];
+}
+
+/**
+ * The end of a right-angled line on a box towards its first corner `first`
+ * (`next` the corner after it): at the anchor, or else out of the side facing
+ * the corner, in line with it where the side allows.
+ */
+function orthogonalEnd(box: Box, first: Point, next: Point | undefined, anchor?: OrgAnchor): End {
+  const stored = anchor && anchoredEnd(box, anchor);
+  if (stored) return stored;
+  const [cx, cy] = centreOf(box);
+  const inX = Math.abs(first[0] - cx) <= W / 2;
+  const inY = Math.abs(first[1] - cy) <= H / 2;
+  // Leave across the first segment: up or down to a horizontal one.
+  const vertical =
+    next && (Math.abs(next[0] - first[0]) > 1e-6 || Math.abs(next[1] - first[1]) > 1e-6)
+      ? Math.abs(next[0] - first[0]) > Math.abs(next[1] - first[1])
+      : inX || !inY;
+  const s = (vertical ? Math.sign(first[1] - cy) : Math.sign(first[0] - cx)) || 1;
+  const half = vertical ? W / 2 : H / 2;
+  const margin = Math.min(10, half / 2);
+  const along = Math.max(
+    -half + margin,
+    Math.min(half - margin, vertical ? first[0] - cx : first[1] - cy),
+  );
+  return vertical
+    ? { at: [cx + along, cy + (s * H) / 2], out: [0, s] }
+    : { at: [cx + (s * W) / 2, cy + along], out: [s, 0] };
+}
+
+/** From an end to a corner with right angles: one turn, or out a little first. */
+function toCorner(end: End, p: Point): Point[] {
+  const horizontal = end.out[0] !== 0;
+  const [a, d] = [end.at, end.out];
+  const ahead = horizontal ? (p[0] - a[0]) * d[0] : (p[1] - a[1]) * d[1];
+  const inLine = horizontal ? Math.abs(p[1] - a[1]) < 1e-6 : Math.abs(p[0] - a[0]) < 1e-6;
+  if (ahead >= CLEAR || (inLine && ahead > 0))
+    return [a, horizontal ? [p[0], a[1]] : [a[0], p[1]], p];
+  const o: Point = [a[0] + d[0] * CLEAR, a[1] + d[1] * CLEAR];
+  return [a, o, horizontal ? [o[0], p[1]] : [p[0], o[1]], p];
+}
+
+/** A polyline without repeated points and without corners that lie in line. */
+function simplify(points: Point[]): Point[] {
+  const out: Point[] = [];
+  for (const p of points) {
+    const last = out[out.length - 1];
+    if (last && Math.abs(last[0] - p[0]) < 1e-6 && Math.abs(last[1] - p[1]) < 1e-6) continue;
+    const before = out[out.length - 2];
+    if (
+      before &&
+      last &&
+      Math.abs(
+        (last[0] - before[0]) * (p[1] - last[1]) - (last[1] - before[1]) * (p[0] - last[0]),
+      ) < 1e-6
+    )
+      out.pop();
+    out.push(p);
+  }
+  return out;
+}
+
+/**
+ * A coordinate of a bend from the panel to the figure, along one axis. `p`:
+ * the panel's box centres and half box size, `f` the figure's. A bend keeps
+ * its place relative to the two boxes: between their sides (in the gap
+ * between them, or across a box) it is mapped linearly between the same
+ * sides, beyond them it keeps its distance, scaled to the figure's boxes.
+ * Without matching sides (the boxes overlap on this axis in one of the
+ * two), the centres alone are used.
+ */
+/** An element of a list known to be there. */
+const at = <T>(list: readonly T[], i: number): T => list[i] as T;
+
+function mapAxis(
+  v: number,
+  p: { a: number; b: number; half: number },
+  f: { a: number; b: number; half: number },
+): number {
+  const scale = f.half / p.half;
+  const strictly = (pairs: [number, number][]) =>
+    pairs.every((x, i) => i === 0 || (x[0] > at(pairs, i - 1)[0] && x[1] > at(pairs, i - 1)[1]));
+  const sides: [number, number][] = (
+    [
+      [p.a - p.half, f.a - f.half],
+      [p.a + p.half, f.a + f.half],
+      [p.b - p.half, f.b - f.half],
+      [p.b + p.half, f.b + f.half],
+    ] as [number, number][]
+  ).sort((x, y) => x[0] - y[0] || x[1] - y[1]);
+  const centres = (
+    [
+      [p.a, f.a],
+      [p.b, f.b],
+    ] as [number, number][]
+  ).sort((x, y) => x[0] - y[0]);
+  const pairs = strictly(sides)
+    ? sides
+    : strictly(centres)
+      ? centres
+      : [[p.a, f.a] as [number, number]];
+  const first = at(pairs, 0);
+  const last = at(pairs, pairs.length - 1);
+  if (v <= first[0]) return first[1] + (v - first[0]) * scale;
+  if (v >= last[0]) return last[1] + (v - last[0]) * scale;
+  const i = pairs.findIndex((x) => x[0] >= v);
+  const [p0, f0] = at(pairs, i - 1);
+  const [p1, f1] = at(pairs, i);
+  return f0 + ((v - p0) / (p1 - p0)) * (f1 - f0);
+}
+
+/**
+ * A reporting line through the bends stored in the panel, as ar-graph-view
+ * draws it. The bends are relative to the middle between the boxes' centres,
+ * in the panel's pixels; with the boxes' `span` there they keep their place
+ * relative to the boxes (`mapAxis`), else they are scaled to these boxes. Right angles: the bends
+ * are the corners (a corner added where two are not in line), and each end
+ * leaves its box towards the nearest one. Straight: through the bends.
+ * Curved: a smooth curve through them, leaving an anchor square to its side.
+ */
+function routeThrough(from: Box, to: Box, connector: OrgConnector, route: LineRoute): Point[] {
+  const { fromAnchor, toAnchor, span } = route;
+  const bends: OrgPoint[] = route.bends ?? [];
+  const [ax, ay] = centreOf(from);
+  const [bx, by] = centreOf(to);
+  const [mx, my] = [(ax + bx) / 2, (ay + by) / 2];
+  const [sx, sy] = [W / ORG_BOX_SIZE.width, H / ORG_BOX_SIZE.height];
+  const axis = (k: "x" | "y", v: number) => {
+    const [fa, fb, half] = k === "x" ? [ax, bx, W / 2] : [ay, by, H / 2];
+    const panelHalf = (k === "x" ? ORG_BOX_SIZE.width : ORG_BOX_SIZE.height) / 2;
+    const m = k === "x" ? mx : my;
+    if (!span) return m + v * (k === "x" ? sx : sy);
+    return mapAxis(v, { a: -span[k] / 2, b: span[k] / 2, half: panelHalf }, { a: fa, b: fb, half });
+  };
+  const pts = bends.map((b): Point => [axis("x", b.x), axis("y", b.y)]);
+  if (connector === "orthogonal") {
+    const corners: Point[] = [at(pts, 0)];
+    for (const p of pts.slice(1)) {
+      const last = at(corners, corners.length - 1);
+      if (Math.abs(last[0] - p[0]) > 1e-6 && Math.abs(last[1] - p[1]) > 1e-6)
+        corners.push([p[0], last[1]]);
+      corners.push(p);
+    }
+    const first = at(corners, 0);
+    const last = at(corners, corners.length - 1);
+    const start = toCorner(orthogonalEnd(from, first, corners[1], fromAnchor), first);
+    const end = toCorner(orthogonalEnd(to, last, corners[corners.length - 2], toAnchor), last);
+    return simplify([...start, ...corners.slice(1, -1), ...end.reverse()]);
+  }
+  const a = (fromAnchor && anchoredEnd(from, fromAnchor)) || null;
+  const b = (toAnchor && anchoredEnd(to, toAnchor)) || null;
+  const f: Point[] = [
+    a ? a.at : exitToward(from, at(pts, 0)),
+    ...pts,
+    b ? b.at : exitToward(to, at(pts, pts.length - 1)),
+  ];
+  if (connector === "straight") return f;
+  // Curved: a cubic piece between each two points, tangents as ar-graph-view's.
+  const sub = (p: Point, q: Point): Point => [p[0] - q[0], p[1] - q[1]];
+  const len = (v: Point) => Math.hypot(v[0], v[1]);
+  const n = f.length - 1;
+  const tangent = (i: number): Point => {
+    if (i === 0) {
+      const v = sub(at(f, 1), at(f, 0));
+      return a ? [a.out[0] * len(v), a.out[1] * len(v)] : v;
+    }
+    if (i === n) {
+      const v = sub(at(f, n), at(f, n - 1));
+      return b ? [-b.out[0] * len(v), -b.out[1] * len(v)] : v;
+    }
+    const v = sub(at(f, i + 1), at(f, i - 1));
+    return [v[0] / 2, v[1] / 2];
+  };
+  const steps = 8;
+  const out: Point[] = [at(f, 0)];
+  for (let i = 0; i < n; i++) {
+    const [t0, t1] = [tangent(i), tangent(i + 1)];
+    const c1: Point = [at(f, i)[0] + t0[0] / 3, at(f, i)[1] + t0[1] / 3];
+    const c2: Point = [at(f, i + 1)[0] - t1[0] / 3, at(f, i + 1)[1] - t1[1] / 3];
+    for (let k = 1; k <= steps; k++) {
+      const t = k / steps;
+      const u = 1 - t;
+      const mix = (j: 0 | 1) =>
+        u * u * u * at(f, i)[j] +
+        3 * u * u * t * c1[j] +
+        3 * u * t * t * c2[j] +
+        t * t * t * at(f, i + 1)[j];
+      out.push([mix(0), mix(1)]);
+    }
+  }
+  return out;
 }
 
 function swatch(d: OrgFigureDepartment, x: number, y: number): Shape[] {

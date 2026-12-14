@@ -1,6 +1,6 @@
 /** The organization figure's arrangement: trees, lists and the automatic layout. */
 import { describe, expect, it } from "vitest";
-import type { OrgLayout } from "@planning/shared";
+import type { OrgConnectors, OrgLayout, OrgLineLabels } from "@planning/shared";
 import { type OrgFigurePosition, connectorPoints, orgDrawing } from "./orgFigure.js";
 
 const position = (id: string, parentId: string | null, layout?: OrgLayout): OrgFigurePosition => ({
@@ -42,6 +42,8 @@ describe("orgDrawing", () => {
 
   it("stacks whole subtrees in a list, indented from the line down", () => {
     const at = boxes(team("list"));
+    // As the panel: indented from the manager's left side, not hanging from its middle.
+    expect(at.get("A")!.x - at.get("PM")!.x).toBe(17);
     expect(at.get("A")!.x).toBe(at.get("B")!.x);
     expect(at.get("A")!.x).toBeGreaterThan(at.get("PM")!.x);
     // A's subtree comes before B.
@@ -91,14 +93,71 @@ describe("connectorPoints", () => {
 
   it("ends at stored anchors, leaving along the side they are on", () => {
     // The lower box's right side to the upper box's left side.
-    const square = connectorPoints(below, top, "orthogonal", { x: 1, y: 0 }, { x: -1, y: 0 });
+    const square = connectorPoints(below, top, "orthogonal", {
+      fromAnchor: { x: 1, y: 0 },
+      toAnchor: { x: -1, y: 0 },
+    });
     expect(square[0]).toEqual([300 + 150, 200 + 22]);
     expect(square.at(-1)).toEqual([0, 22]);
     expect(square).toHaveLength(4);
     // A corner anchor is on the box's outline; straight lines go there directly.
-    expect(connectorPoints(below, top, "straight", { x: -1, y: -1 })[0]).toEqual([300, 200]);
+    expect(connectorPoints(below, top, "straight", { fromAnchor: { x: -1, y: -1 } })[0]).toEqual([
+      300, 200,
+    ]);
     // One side vertical, the other horizontal: one bend.
-    expect(connectorPoints(below, top, "orthogonal", undefined, { x: 1, y: 0 })).toHaveLength(3);
+    expect(connectorPoints(below, top, "orthogonal", { toAnchor: { x: 1, y: 0 } })).toHaveLength(3);
+  });
+
+  it("runs through the panel's bends, scaled to the figure's boxes", () => {
+    // The middle between the centres is (225, 122); a panel box is 210 × 64, a figure box 150 × 44.
+    const square = connectorPoints(below, top, "orthogonal", { bends: [{ x: 0, y: 0 }] });
+    // Out of each box towards the corner, turning once on its level.
+    expect(square).toEqual([
+      [310, 200],
+      [310, 122],
+      [140, 122],
+      [140, 44],
+    ]);
+    const bend = [{ x: 70, y: -32 }];
+    const straight = connectorPoints(below, top, "straight", { bends: bend });
+    expect(straight).toHaveLength(3);
+    expect(straight[1]![0]).toBeCloseTo(275);
+    expect(straight[1]![1]).toBeCloseTo(100);
+    const curve = connectorPoints(below, top, "curved", { bends: bend });
+    expect(curve.some(([x, y]) => Math.abs(x - 275) < 1e-6 && Math.abs(y - 100) < 1e-6)).toBe(true);
+    // An anchored end stays where it is.
+    expect(
+      connectorPoints(below, top, "orthogonal", {
+        fromAnchor: { x: 1, y: 0 },
+        bends: [{ x: 0, y: 0 }],
+      })[0],
+    ).toEqual([450, 222]);
+  });
+
+  it("keeps bends at their place relative to the boxes where they stood in the panel", () => {
+    // In the panel the boxes' centres were 420 apart across and 200 up: a 210 wide gap
+    // between them. The corners are 25 into that gap, level with each box's centre.
+    const left = { x: 0, y: 200 };
+    const right = { x: 300, y: 0 };
+    const points = connectorPoints(left, right, "orthogonal", {
+      bends: [
+        { x: -80, y: 100 },
+        { x: -80, y: -100 },
+      ],
+      span: { x: 420, y: -200 },
+    });
+    // The figure's gap is 150 wide (150 to 300): the line turns 25/210 of it in.
+    const x = 150 + (25 / 210) * 150;
+    expect(points).toHaveLength(4);
+    [
+      [150, 222],
+      [x, 222],
+      [x, 22],
+      [300, 22],
+    ].forEach(([px, py], i) => {
+      expect(points[i]![0]).toBeCloseTo(px!);
+      expect(points[i]![1]).toBeCloseTo(py!);
+    });
   });
 
   it("uses the organization's connector per level in the figure", () => {
@@ -107,12 +166,27 @@ describe("connectorPoints", () => {
       position("A", "PM"),
       { ...position("B", "PM"), reportsTo: [{ managerId: "A", level: 2 as const }] },
     ];
-    const lineOf = (connectors: Parameters<typeof orgDrawing>[3]) =>
-      orgDrawing("Team", positions, 800, connectors).shapes.find(
+    const lineOf = (connectors: OrgConnectors) =>
+      orgDrawing("Team", positions, 800, { connectors }).shapes.find(
         (s) => s.type === "line" && s.dashed,
       );
     expect(lineOf({ "2": "orthogonal" })).toMatchObject({ points: { length: 4 } });
     expect(lineOf({ "2": "straight" })).toMatchObject({ points: { length: 2 } });
     expect((lineOf({}) as { points: unknown[] }).points.length).toBeGreaterThan(4);
+  });
+
+  it("names the reporting lines in the legend as the organization does", () => {
+    const positions = [
+      position("PM", null),
+      position("A", "PM"),
+      { ...position("B", "PM"), reportsTo: [{ managerId: "A", level: 2 as const }] },
+    ];
+    const texts = (lineLabels?: OrgLineLabels) =>
+      orgDrawing("Team", positions, 800, { lineLabels })
+        .shapes.filter((s) => s.type === "text")
+        .map((s) => (s as { text: string }).text);
+    expect(texts()).toContain("2nd reporting");
+    expect(texts({ "2": "Functional" })).toContain("Functional");
+    expect(texts({ "2": "Functional" })).not.toContain("2nd reporting");
   });
 });

@@ -8,7 +8,8 @@ import {
   placeOf,
   possibleLineManagers,
   possibleManagers,
-  withAnchors,
+  hasRoute,
+  withRoute,
 } from "./orgGraph";
 
 let n = 0;
@@ -73,13 +74,20 @@ describe("orgGraphData", () => {
   it("ends reporting lines at their stored anchors, editable with handles", () => {
     const anchored = position("qa", {
       reportsTo: [
-        { managerId: "pm", level: 2, fromAnchor: { x: 1, y: 0 }, toAnchor: { x: 0, y: 1 } },
+        {
+          managerId: "pm",
+          level: 2,
+          fromAnchor: { x: 1, y: 0 },
+          toAnchor: { x: 0, y: 1 },
+          bends: [{ x: 120, y: -40 }],
+        },
       ],
     });
     const d = orgGraphData([pm, anchored], departments, users);
     expect(d.edges![0]).toMatchObject({
       source_anchor: { x: 1, y: 0 },
       target_anchor: { x: 0, y: 1 },
+      bends: [{ x: 120, y: -40 }],
     });
     expect(d.view).toMatchObject({ edge_handles: true });
     expect(orgGraphData([pm], departments, users, true, false).view).toMatchObject({
@@ -87,21 +95,60 @@ describe("orgGraphData", () => {
     });
   });
 
-  it("stores the line ends the graph reports, rounded, and forgets reset ones", () => {
-    const line = { managerId: "pm", level: 2 as const, toAnchor: { x: 0, y: 1 } };
-    expect(withAnchors(line, { x: 0.123456, y: -1 }, null)).toEqual({
+  it("stores the route the graph reports, rounded, and forgets reset parts", () => {
+    const line = {
+      managerId: "pm",
+      level: 2 as const,
+      toAnchor: { x: 0, y: 1 },
+      bends: [{ x: 1, y: 2 }],
+    };
+    expect(
+      withRoute(line, {
+        source_anchor: { x: 0.123456, y: -1 },
+        bends: [
+          { x: 10.04, y: -3.06 },
+          { x: 10.04, y: 50 },
+        ],
+      }),
+    ).toEqual({
       managerId: "pm",
       level: 2,
       fromAnchor: { x: 0.123, y: -1 },
+      bends: [
+        { x: 10, y: -3.1 },
+        { x: 10, y: 50 },
+      ],
     });
+    // With bends, where the boxes stood.
+    expect(withRoute(line, { bends: [{ x: 1, y: 2 }] }, { x: 300.04, y: -180 })).toMatchObject({
+      bends: [{ x: 1, y: 2 }],
+      span: { x: 300, y: -180 },
+    });
+    expect(withRoute(line, {}, { x: 1, y: 1 })).not.toHaveProperty("span");
+    // No bends left: routed automatically again.
+    expect(withRoute(line, { bends: [] })).toEqual({ managerId: "pm", level: 2 });
+    expect(withRoute(line, null)).toEqual({ managerId: "pm", level: 2 });
+    expect(hasRoute(line)).toBe(true);
+    expect(hasRoute({ managerId: "pm", level: 2, bends: [] })).toBe(false);
   });
 
   it("draws each level with the organization's connector, curved by default", () => {
     const routing = (d: typeof data) =>
       Object.values(d.link_layers ?? {}).map((l) => (l.style as { routing: string }).routing);
     expect(routing(data)).toEqual(["curved", "curved"]);
-    const square = orgGraphData([pm, dev], departments, users, true, true, { "3": "orthogonal" });
+    const square = orgGraphData([pm, dev], departments, users, true, true, {
+      connectors: { "3": "orthogonal" },
+    });
     expect(routing(square)).toEqual(["curved", "orthogonal"]);
+    // Named as the organization names them.
+    const named = orgGraphData([pm, assistant, lead, dev], departments, users, true, true, {
+      lineLabels: { "3": "Advisory" },
+    });
+    expect(Object.values(named.link_layers ?? {}).map((l) => l.text)).toEqual([
+      "2nd reporting",
+      "Advisory",
+    ]);
+    expect(named.edges?.[0]?.tooltip).toMatch(/^Advisory: /);
   });
 
   it("knows whom a position may report to", () => {

@@ -194,6 +194,15 @@ button:disabled {
   place-items: center;
   height: 100%;
 }
+/* The release, in the sign-in page's lower right corner. */
+.pp-version {
+  position: fixed;
+  right: 0.8rem;
+  bottom: 0.5rem;
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--pp-muted);
+}
 .pp-login {
   background: var(--pp-surface);
   border: 1px solid var(--pp-border);

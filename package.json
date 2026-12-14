@@ -26,7 +26,10 @@
     "test:e2e": "playwright test",
     "docs:images": "node scripts/docs-images.mjs",
     "migrate": "npm run migrate -w @planning/server",
-    "migrate:make": "npm run migrate:make -w @planning/server --"
+    "migrate:make": "npm run migrate:make -w @planning/server --",
+    "preversion": "node scripts/update-version.mjs --check",
+    "version": "node scripts/update-version.mjs && git add CHANGELOG.md package-lock.json shared/package.json server/package.json client/package.json",
+    "postversion": "git push --follow-tags"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

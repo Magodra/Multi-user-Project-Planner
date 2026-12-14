@@ -1,9 +1,17 @@
+import { readFileSync } from "node:fs";
 import { connect } from "node:net";
 import { defineConfig, defaultClientConditions, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import { viteSingleFile } from "vite-plugin-singlefile";
 
 const server = process.env.PLANNING_SERVER_URL ?? "http://localhost:8080";
+
+/** The release, from package.json: `npm version` sets it in every package (scripts/update-version.mjs). */
+const version = (
+  JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")) as {
+    version: string;
+  }
+).version;
 
 /** Resolves true once the server accepts TCP connections, false after the timeout. */
 async function waitForServer(url: string, timeoutMs: number): Promise<boolean> {
@@ -57,6 +65,8 @@ export default defineConfig({
   base: "./",
   plugins: [waitForApiServer(), react(), viteSingleFile({ removeViteModuleLoader: true })],
   resolve: { conditions: ["source", ...defaultClientConditions] },
+  // Shown on the sign-in page (client/src/version.ts).
+  define: { __APP_VERSION__: JSON.stringify(version) },
   build: {
     target: "es2022",
     assetsInlineLimit: Number.MAX_SAFE_INTEGER,

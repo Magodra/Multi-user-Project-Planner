@@ -12,6 +12,7 @@ import {
   REPORTING_LEVELS,
   connectorOf,
   reportingLevelText,
+  MAX_LINE_LABEL,
 } from "@planning/shared";
 import { api } from "../../api/client";
 import { Dialog, ErrorText, Field, useAction } from "../../components/ui";
@@ -35,6 +36,10 @@ export function OrganizationDialog({
     "2": connectorOf(organization, 2),
     "3": connectorOf(organization, 3),
   });
+  const [lineLabels, setLineLabels] = useState<Record<"2" | "3", string>>({
+    "2": organization?.lineLabels?.["2"] ?? "",
+    "3": organization?.lineLabels?.["3"] ?? "",
+  });
   const { busy, error, run } = useAction();
   const valid = name.trim() !== "";
 
@@ -48,11 +53,13 @@ export function OrganizationDialog({
               name: name.trim(),
               description,
               connectors,
+              lineLabels,
             })
           : await api.organizations.create(projectId, {
               name: name.trim(),
               description,
               connectors,
+              lineLabels,
             }),
       );
     });
@@ -115,9 +122,19 @@ export function OrganizationDialog({
             onChange={(e) => setDescription(e.target.value)}
           />
         </Field>
-        <div className="pp-row">
-          {REPORTING_LEVELS.map((level) => (
-            <Field key={level} label={`${reportingLevelText(level)} lines`}>
+        {REPORTING_LEVELS.map((level) => (
+          <div key={level} className="pp-row">
+            <Field label={`${reportingLevelText(level)} name`}>
+              <input
+                name={`organizationLineLabel${level}`}
+                value={lineLabels[`${level}`]}
+                maxLength={MAX_LINE_LABEL}
+                placeholder={reportingLevelText(level)}
+                title="Shown in the legends of the chart and of reports; empty = the default name"
+                onChange={(e) => setLineLabels({ ...lineLabels, [`${level}`]: e.target.value })}
+              />
+            </Field>
+            <Field label={`${reportingLevelText(level)} lines`}>
               <select
                 name={`organizationConnector${level}`}
                 value={connectors[`${level}`]}
@@ -132,8 +149,8 @@ export function OrganizationDialog({
                 ))}
               </select>
             </Field>
-          ))}
-        </div>
+          </div>
+        ))}
         {/* Lets Enter in a field submit the form. */}
         <button type="submit" hidden />
       </form>

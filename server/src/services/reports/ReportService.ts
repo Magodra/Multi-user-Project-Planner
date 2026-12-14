@@ -6,6 +6,7 @@
  * when and by whom it is run.
  */
 import {
+  lineLabelOf,
   type ActivityNetwork,
   type Baseline,
   type BaselineItem,
@@ -605,7 +606,7 @@ export class ReportService {
           };
         }),
         width,
-        organization.connectors,
+        organization,
       );
       return {
         title,
@@ -638,8 +639,8 @@ export class ReportService {
       "Name",
       "Department",
       "Reports to",
-      "2nd reporting",
-      "3rd reporting",
+      lineLabelOf(organization, 2),
+      lineLabelOf(organization, 3),
       "Email",
       "Phone",
     ];

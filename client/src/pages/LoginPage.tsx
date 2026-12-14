@@ -5,6 +5,7 @@ import { api } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { ErrorText, Field, useAction } from "../components/ui";
 import { apiUrl, configError, isFileMode } from "../config";
+import { APP_VERSION } from "../version";
 
 export function LoginPage() {
   const { signIn } = useAuth();
@@ -103,6 +104,9 @@ export function LoginPage() {
         )}
         {info && <p className="pp-hint">Authentication: {info.mode}</p>}
       </form>
+      <p className="pp-version" aria-label="Version">
+        Version {APP_VERSION}
+      </p>
     </main>
   );
 }

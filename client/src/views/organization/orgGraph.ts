@@ -6,15 +6,17 @@
 import type { Anchor, EdgeData, GraphData, NodeData } from "ar-graph-view";
 import {
   type Department,
-  type OrgConnectors,
+  type Organization,
   type OrgPosition,
   type PublicUser,
   type ReportingLevel,
   type ReportingLine,
+  MAX_LINE_BENDS,
+  ORG_BOX_SIZE,
   connectorOf,
   departmentLook,
   isListLayout,
-  reportingLevelText,
+  lineLabelOf,
 } from "@planning/shared";
 import { initials } from "../../components/userPicture";
 
@@ -36,22 +38,43 @@ export function parseLineId(
   return { positionId, managerId, level: level === "2" ? 2 : 3 };
 }
 
+/** The route fields of a drawn edge, as `edge_updated` reports them. */
+export type EdgeRoute = Pick<EdgeData, "source_anchor" | "target_anchor" | "bends">;
+
 /**
- * A reporting line with the ends the graph reports (null or missing: facing
- * the other box again), rounded so that a stored line compares equal.
+ * A reporting line with the route the graph reports: its ends (missing:
+ * facing the other box) and bends (none: routed automatically), rounded so
+ * that a stored line compares equal. `null` resets the route. `span`: where
+ * the manager's box centre is relative to the position's, kept with bends.
  */
-export function withAnchors(
+export function withRoute(
   line: ReportingLine,
-  from: Anchor | null | undefined,
-  to: Anchor | null | undefined,
+  route: EdgeRoute | null,
+  span?: { x: number; y: number } | null,
 ): ReportingLine {
   const round = (a: Anchor) => ({
     x: Math.round(a.x * 1000) / 1000,
     y: Math.round(a.y * 1000) / 1000,
   });
-  const { fromAnchor: _from, toAnchor: _to, ...rest } = line;
-  return { ...rest, ...(from && { fromAnchor: round(from) }), ...(to && { toAnchor: round(to) }) };
+  const px = (p: { x: number; y: number }) => ({
+    x: Math.round(p.x * 10) / 10,
+    y: Math.round(p.y * 10) / 10,
+  });
+  const { fromAnchor: _from, toAnchor: _to, bends: _bends, span: _span, ...rest } = line;
+  const from = route?.source_anchor;
+  const to = route?.target_anchor;
+  const bends = route?.bends?.slice(0, MAX_LINE_BENDS);
+  return {
+    ...rest,
+    ...(from && { fromAnchor: round(from) }),
+    ...(to && { toAnchor: round(to) }),
+    ...(bends?.length && { bends: bends.map(px), ...(span && { span: px(span) }) }),
+  };
 }
+
+/** Whether a reporting line has a route of its own (moved ends or bends). */
+export const hasRoute = (line: ReportingLine | undefined): boolean =>
+  !!(line?.fromAnchor || line?.toAnchor || line?.bends?.length);
 
 /**
  * A position's body: picture (or initials), title, holder and department,
@@ -71,7 +94,7 @@ export const POSITION_TEMPLATE =
 
 /** Every position has the same size (named node style). */
 export const POSITION_STYLE = "pp_position";
-const POSITION_SIZE = { width: 210, height: 64 };
+const POSITION_SIZE = { ...ORG_BOX_SIZE };
 
 const LINE_COLORS: Record<ReportingLevel, string> = { 2: "#7c3aed", 3: "#0891b2" };
 
@@ -83,7 +106,7 @@ const pictureOf = (user: PublicUser | undefined) =>
  * The organization as an org chart: positions under the position they report
  * to, assistants beside the line down, and 2nd and 3rd reporting lines as
  * link layers that can be hidden, drawn with the organization's
- * `connectors` and ending where their stored anchors say. `editable`:
+ * `connectors`, named by its `lineLabels`, and ending where their stored anchors say. `editable`:
  * positions can be dragged onto each other, and line ends moved.
  */
 export function orgGraphData(
@@ -92,7 +115,7 @@ export function orgGraphData(
   users: PublicUser[],
   showLines = true,
   editable = true,
-  connectors: OrgConnectors = {},
+  look: Pick<Organization, "connectors" | "lineLabels"> = {},
 ): GraphData {
   const ids = new Set(positions.map((p) => p.id));
   const nodes: NodeData[] = positions.map((p) => {
@@ -137,18 +160,19 @@ export function orgGraphData(
         layer: LINE_LAYERS[l.level],
         ...(l.fromAnchor && { source_anchor: l.fromAnchor }),
         ...(l.toAnchor && { target_anchor: l.toAnchor }),
-        tooltip: `${reportingLevelText(l.level)}: ${p.title} → ${positions.find((m) => m.id === l.managerId)?.title ?? ""}`,
+        ...(l.bends?.length && { bends: l.bends }),
+        tooltip: `${lineLabelOf(look, l.level)}: ${p.title} → ${positions.find((m) => m.id === l.managerId)?.title ?? ""}`,
       })),
   );
   const layer = (level: ReportingLevel) => ({
-    text: reportingLevelText(level),
+    text: lineLabelOf(look, level),
     visible: showLines,
     layouts: ["hierarchy" as const],
     style: {
       dash: level === 2 ? "dashed" : "dotted",
       stroke: LINE_COLORS[level],
       stroke_width: 1.6,
-      routing: connectorOf({ connectors }, level),
+      routing: connectorOf(look, level),
       target_arrow: "none",
       class: `pp-org-line pp-org-line-${level}`,
     },
@@ -160,7 +184,8 @@ export function orgGraphData(
       template: "position",
       // Dragging a position onto another (held there until it is marked) makes it report to it.
       reparent: editable,
-      // A selected reporting line has handles on its ends, to move them around the boxes.
+      // A selected reporting line has handles on its ends, to move them around the boxes,
+      // and on its segments and bends, to route it.
       edge_handles: editable,
       selection: true,
       fit: true,

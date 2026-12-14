@@ -20,6 +20,8 @@ import {
   type UpdatePositionInput,
   REPORTING_LEVELS,
   connectorOf,
+  lineLabelOf,
+  type OrgLineLabels,
   createDepartmentInput,
   createOrganizationInput,
   createPositionInput,
@@ -80,6 +82,7 @@ export class OrganizationService {
       name: input.name,
       description: input.description,
       ...(input.connectors && { connectors: input.connectors }),
+      ...(input.lineLabels && { lineLabels: lineLabelsOf(input.lineLabels) }),
     };
     const saved = await this.storage.transaction(async (tx) => {
       const o = await tx.save("organization", organization);
@@ -114,8 +117,12 @@ export class OrganizationService {
           ...(input.name !== undefined && { name: input.name }),
           ...(input.description !== undefined && { description: input.description }),
           ...(input.connectors !== undefined && { connectors: input.connectors }),
+          ...(input.lineLabels !== undefined && { lineLabels: lineLabelsOf(input.lineLabels) }),
         }),
       );
+      const labelsChanged =
+        input.lineLabels !== undefined &&
+        REPORTING_LEVELS.some((l) => lineLabelOf(current, l) !== lineLabelOf(o, l));
       const connectorsChanged =
         input.connectors !== undefined &&
         REPORTING_LEVELS.some((l) => connectorOf(current, l) !== connectorOf(o, l));
@@ -124,7 +131,11 @@ export class OrganizationService {
         entityType: "organization",
         entityId: o.id,
         action: "update",
-        details: { name: o.name, ...(connectorsChanged && { connectors: o.connectors }) },
+        details: {
+          name: o.name,
+          ...(connectorsChanged && { connectors: o.connectors }),
+          ...(labelsChanged && { lineLabels: o.lineLabels }),
+        },
       });
       return o;
     });
@@ -477,4 +488,14 @@ function assertUniqueName(departments: Department[], department: Department): vo
   const name = department.name.toLowerCase();
   if (departments.some((d) => d.id !== department.id && d.name.toLowerCase() === name))
     throw new ValidationError(`There is already a department '${department.name}'`);
+}
+
+/** The names given (trimmed); empty ones are left out, so those levels have the default name. */
+function lineLabelsOf(labels: OrgLineLabels): OrgLineLabels {
+  const out: OrgLineLabels = {};
+  for (const level of REPORTING_LEVELS) {
+    const text = labels[`${level}`]?.trim();
+    if (text) out[`${level}`] = text;
+  }
+  return out;
 }

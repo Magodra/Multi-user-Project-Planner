@@ -20,7 +20,24 @@ export interface Organization extends Versioned {
   description: string;
   /** How the 2nd and 3rd reporting lines are drawn; missing = curved. */
   connectors?: OrgConnectors;
+  /**
+   * The names of the 2nd and 3rd reporting lines, e.g. "Functional", shown in
+   * legends, menus and forms; missing = "2nd reporting" / "3rd reporting".
+   */
+  lineLabels?: OrgLineLabels;
 }
+
+/** Per reporting level: "2" and "3". */
+export type OrgLineLabels = Partial<Record<`${ReportingLevel}`, string>>;
+
+/** At most this many characters in a reporting line's name. */
+export const MAX_LINE_LABEL = 60;
+
+/** The name of an organization's 2nd or 3rd reporting lines (`reportingLevelText` by default). */
+export const lineLabelOf = (
+  organization: Pick<Organization, "lineLabels"> | null | undefined,
+  level: ReportingLevel,
+): string => organization?.lineLabels?.[`${level}`]?.trim() || reportingLevelText(level);
 
 /** The shape of a reporting line between two positions. */
 export const ORG_CONNECTORS = ["curved", "straight", "orthogonal"] as const;
@@ -72,13 +89,17 @@ export const ORG_LAYOUT_LABELS: Record<OrgLayout, string> = {
   list: "List",
 };
 
-/** Subordinates in a column? (`hasDeeper`: one of them has subordinates of its own.) */
+/**
+ * Subordinates in a column? (`hasDeeper`: one of them has subordinates of its
+ * own.) Automatically, as ar-graph-view's `org` preset (`leaves: "column"`):
+ * subordinates that have none of their own, even a single one.
+ */
 export const isListLayout = (
   layout: OrgLayout | undefined,
   subordinates: number,
   hasDeeper: boolean,
 ): boolean =>
-  layout === "list" ? subordinates > 0 : layout === "tree" ? false : subordinates > 1 && !hasDeeper;
+  layout === "list" ? subordinates > 0 : layout === "tree" ? false : subordinates > 0 && !hasDeeper;
 
 export interface ReportingLine {
   /** A position in the same organization. */
@@ -88,7 +109,34 @@ export interface ReportingLine {
   fromAnchor?: OrgAnchor;
   /** Where the line reaches the manager; missing = facing this position. */
   toAnchor?: OrgAnchor;
+  /**
+   * Points the line runs through, set by dragging its segments and bends in
+   * the panel; missing = routed automatically. In chart pixels (a box is
+   * `ORG_BOX_SIZE`), relative to the middle between the two boxes' centres,
+   * so they move with the boxes. The corners of a right-angled line, the
+   * bends of a straight one, points a curved one passes through.
+   */
+  bends?: OrgPoint[];
+  /**
+   * With `bends`: where the manager's box centre was, relative to this
+   * position's, in the panel when the line was routed. The report figure,
+   * whose boxes stand elsewhere, keeps each bend at the same place relative to
+   * the two boxes with it.
+   */
+  span?: OrgPoint;
 }
+
+/** A point of a reporting line's route (see `ReportingLine.bends`). */
+export interface OrgPoint {
+  x: number;
+  y: number;
+}
+
+/** The size of a position's box in the panel, the unit of `ReportingLine.bends`. */
+export const ORG_BOX_SIZE = { width: 210, height: 64 } as const;
+
+/** At most this many bends per reporting line. */
+export const MAX_LINE_BENDS = 50;
 
 /**
  * A point on a position's box where a line ends: -1 to 1 from the centre to
