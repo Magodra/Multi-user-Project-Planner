@@ -2,7 +2,7 @@
 
 All notable changes to the Multi-user Project Planning System. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions are released with `npm version <version>` (see CLAUDE.md §12).
 
-## Unreleased
+## 0.2.0
 
 ### Added
 
