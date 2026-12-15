@@ -35,6 +35,8 @@ import {
 import {
   assertNoDependencyCycle,
   checkDependency,
+  dependencyOrder,
+  earliestSchedule,
   assertNotOwnActivity,
   missingTaskNumbers,
   reorderSiblings,
@@ -506,6 +508,77 @@ describe("task order, numbers and dependencies", () => {
     const byId = new Map([parent, child].map((t) => [t.id, t]));
     expect(() => assertNotOwnActivity(parent, child, byId)).toThrow(RuleViolationError);
     expect(() => assertNotOwnActivity(child, parent, byId)).toThrow(RuleViolationError);
+  });
+});
+
+describe("earliest schedule of a new task", () => {
+  const day = (d: number) => `2026-01-${String(d).padStart(2, "0")}T00:00:00.000Z`;
+  const pred = { start: day(5), end: day(8), duration: 3, granularity: "days" as const }; // Mon–Wed
+  const dep = (type: "FS" | "SS" | "FF" | "SF", lag = 0) => ({
+    type,
+    lag,
+    lagUnit: "days" as const,
+  });
+  const at = (
+    from: number,
+    duration: number,
+    constraints: { dep: ReturnType<typeof dep>; predecessor: typeof pred }[],
+    granularity: "days" | "weeks" = "days",
+  ) => {
+    const s = earliestSchedule(day(from), duration, granularity, constraints, DEFAULT_CALENDAR);
+    return [s.start.slice(0, 10), s.end.slice(0, 10)];
+  };
+
+  it("starts at the start, on a working day", () => {
+    expect(at(6, 2, [])).toEqual(["2026-01-06", "2026-01-08"]);
+    expect(at(10, 2, [])).toEqual(["2026-01-12", "2026-01-14"]); // Saturday → Monday
+  });
+
+  it("starts as early as each dependency allows, never before the start", () => {
+    expect(at(1, 2, [{ dep: dep("FS"), predecessor: pred }])).toEqual(["2026-01-08", "2026-01-10"]);
+    expect(at(1, 2, [{ dep: dep("SS", 1), predecessor: pred }])).toEqual([
+      "2026-01-06",
+      "2026-01-08",
+    ]);
+    // Finish-to-finish: it may start before the predecessor ends.
+    expect(at(1, 2, [{ dep: dep("FF"), predecessor: pred }])).toEqual(["2026-01-06", "2026-01-08"]);
+    expect(at(13, 2, [{ dep: dep("FS"), predecessor: pred }])).toEqual([
+      "2026-01-13",
+      "2026-01-15",
+    ]);
+    // The latest of several.
+    expect(
+      at(1, 1, [
+        { dep: dep("SS"), predecessor: pred },
+        { dep: dep("FS", 2), predecessor: pred },
+      ]),
+    ).toEqual(["2026-01-12", "2026-01-13"]);
+  });
+
+  it("moves a task in weeks to the next week when its week starts too early", () => {
+    expect(at(1, 1, [{ dep: dep("FS"), predecessor: pred }], "weeks")).toEqual([
+      "2026-01-12",
+      "2026-01-19",
+    ]);
+  });
+});
+
+describe("dependency order", () => {
+  it("puts each after those it depends on, otherwise in the given order", () => {
+    const link = (fromElementId: string, toElementId: string) => ({ fromElementId, toElementId });
+    expect(dependencyOrder(["a", "b", "c"], [])).toEqual(["a", "b", "c"]);
+    expect(dependencyOrder(["a", "b", "c"], [link("c", "a")])).toEqual(["b", "c", "a"]);
+    expect(dependencyOrder(["a", "b", "c"], [link("b", "a"), link("c", "b")])).toEqual([
+      "c",
+      "b",
+      "a",
+    ]);
+    // A loop (not expected) keeps the given order at the end.
+    expect(dependencyOrder(["a", "b", "c"], [link("a", "b"), link("b", "a")])).toEqual([
+      "c",
+      "a",
+      "b",
+    ]);
   });
 });
 

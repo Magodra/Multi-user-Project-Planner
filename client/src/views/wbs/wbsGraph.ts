@@ -25,6 +25,13 @@ export function childrenOf(elements: WBSNode[], parentId: string | null): WBSNod
     .sort((a, b) => a.sortOrder - b.sortOrder);
 }
 
+/** The work packages below a summary element (null = the whole WBS), in WBS order. */
+export function workPackagesUnder(elements: WBSNode[], summaryId: string | null): WBSNode[] {
+  return childrenOf(elements, summaryId).flatMap((e) =>
+    e.isWorkPackage ? [e] : workPackagesUnder(elements, e.id),
+  );
+}
+
 /** Node body (template "wbs"): the title. Values are HTML-escaped by the library. */
 export const NODE_TEMPLATE =
   '<div class="pp-wbs-node"><div class="pp-wbs-title">{{text}}</div></div>';

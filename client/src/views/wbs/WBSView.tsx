@@ -49,8 +49,10 @@ import {
   neighbour,
   outdent,
   rootNodeId,
+  workPackagesUnder,
   toGraphData,
 } from "./wbsGraph";
+import { WorkPackageTasksDialog } from "./WorkPackageTasksDialog";
 import "./wbs.css";
 
 /** Help for the Link button (both graph panels). */
@@ -107,6 +109,8 @@ export function WBSView({ wbsProjectId }: { wbsProjectId: UUID }) {
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  /** The "Create tasks" dialog: for the whole WBS (null) or below a summary element. */
+  const [creatingTasks, setCreatingTasks] = useState<{ under: WBSNode | null } | null>(null);
   const [busy, setBusy] = useState(false);
   /** The node menu: which node, and where (relative to the graph area). */
   const [menu, setMenu] = useState<{ nodeId: string; x: number; y: number } | null>(null);
@@ -202,6 +206,9 @@ export function WBSView({ wbsProjectId }: { wbsProjectId: UUID }) {
   };
 
   const list = elements ?? [];
+  const tasksPackages = creatingTasks
+    ? workPackagesUnder(list, creatingTasks.under?.id ?? null)
+    : [];
   const dependencies = loaded?.dependencies ?? [];
   const add = (parentId: string | null, isWorkPackage: boolean, sortOrder?: number) =>
     change(async () => {
@@ -329,6 +336,11 @@ export function WBSView({ wbsProjectId }: { wbsProjectId: UUID }) {
       : [
           { text: "Add work package", action: () => void add(element.id, true) },
           { text: "Add summary element", action: () => void add(element.id, false) },
+          {
+            text: "Create tasks…",
+            separated: true,
+            action: () => setCreatingTasks({ under: element }),
+          },
         ];
     return [
       ...children,
@@ -449,6 +461,11 @@ export function WBSView({ wbsProjectId }: { wbsProjectId: UUID }) {
                   ? [
                       { text: "Add work package", action: () => void add(null, true) },
                       { text: "Add summary element", action: () => void add(null, false) },
+                      {
+                        text: "Create tasks…",
+                        separated: true,
+                        action: () => setCreatingTasks({ under: null }),
+                      },
                     ]
                   : nodeMenuItems(list.find((el) => el.id === menu.nodeId))
               }
@@ -482,7 +499,33 @@ export function WBSView({ wbsProjectId }: { wbsProjectId: UUID }) {
             });
           }}
           onAdd={(isWorkPackage) => void add(null, isWorkPackage)}
+          onCreateTasks={() => setCreatingTasks({ under: null })}
           onClose={() => select(null)}
+        />
+      )}
+      {creatingTasks && (
+        <WorkPackageTasksDialog
+          wbs={wbs}
+          under={creatingTasks.under}
+          packages={tasksPackages.length}
+          withTasks={
+            usage ? tasksPackages.filter((e) => (usage[e.id]?.tasks ?? 0) > 0).length : null
+          }
+          onCreated={(result, planName) => {
+            setCreatingTasks(null);
+            const n = result.tasks.length;
+            setNotice(
+              `${n} ${n === 1 ? "task" : "tasks"} created in ${planName}` +
+                (result.dependencies
+                  ? `, linked by ${result.dependencies} ${result.dependencies === 1 ? "dependency" : "dependencies"}`
+                  : "") +
+                (result.skipped
+                  ? `; ${result.skipped} ${result.skipped === 1 ? "work package" : "work packages"} with tasks skipped`
+                  : "") +
+                ".",
+            );
+          }}
+          onClose={() => setCreatingTasks(null)}
         />
       )}
       {!selectedElement && selectedDependencies.length > 0 && (
@@ -533,6 +576,7 @@ export function WBSView({ wbsProjectId }: { wbsProjectId: UUID }) {
             })
           }
           onAddChild={(isWorkPackage) => void add(selectedElement.id, isWorkPackage)}
+          onCreateTasks={() => setCreatingTasks({ under: selectedElement })}
           moves={movesOf(selectedElement)}
           onClose={() => select(null)}
         />

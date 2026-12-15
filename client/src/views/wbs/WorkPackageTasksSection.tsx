@@ -42,6 +42,7 @@ export function WorkPackageTasksSection({
         {canAdd && (
           <button
             type="button"
+            className="pp-primary"
             onClick={() => setAdding(true)}
             title="Create a task for this work package in a plan"
           >

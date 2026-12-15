@@ -13,7 +13,7 @@
  *   at the WBS's top level.
  */
 
-import type { IsoDateTime, UUID, Versioned } from "./types.js";
+import type { IsoDateTime, Task, UUID, Versioned } from "./types.js";
 
 /**
  * Root level of a WBS in a project.
@@ -126,6 +126,16 @@ export interface WorkPackageTasks {
   tasks: WorkPackageTask[];
   /** How many more there are in plans the user cannot read. */
   hidden: number;
+}
+
+/** The result of creating tasks for the work packages of a WBS. */
+export interface WorkPackageTasksCreated {
+  /** The new tasks, in the WBS's order. */
+  tasks: Task[];
+  /** Work packages left out because they already had tasks. */
+  skipped: number;
+  /** Dependencies created between the tasks. */
+  dependencies: number;
 }
 
 /** What a work package is used by: products it uses and produces, and tasks linked to it. */

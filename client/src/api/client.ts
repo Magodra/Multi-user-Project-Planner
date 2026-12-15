@@ -105,6 +105,8 @@ import type {
   CreateProductViewInput,
   UpdateProductViewInput,
   UUID,
+  CreateWorkPackageTasksInput,
+  WorkPackageTasksCreated,
 } from "@planning/shared";
 import { apiUrl, configError } from "../config";
 
@@ -368,6 +370,9 @@ export const api = {
     updateDependency: (id: UUID, input: UpdateWBSDependencyInput) =>
       put<WBSDependency>(`/api/wbs-dependencies/${enc(id)}`, input),
     deleteDependency: (id: UUID) => del(`/api/wbs-dependencies/${enc(id)}`),
+    /** A task in a plan for each work package of the WBS (`ItemService.createForWorkPackages`). */
+    createTasks: (wbsProjectId: UUID, input: CreateWorkPackageTasksInput) =>
+      post<WorkPackageTasksCreated>(`/api/wbs-projects/${enc(wbsProjectId)}/tasks`, input),
   },
   activityNetworks: {
     list: (projectId: UUID) =>

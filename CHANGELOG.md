@@ -2,6 +2,18 @@
 
 All notable changes to the Multi-user Project Planning System. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions are released with `npm version <version>` (see CLAUDE.md §12).
 
+## Unreleased
+
+### Added
+
+- **Maximize a panel**: the button at the right of each group's tabs, or a double-click on a tab, fills the workspace with that group and restores it again.
+- **Tab menu**: right-click a tab to maximize or restore it, float it above the other panels, or close it, the other tabs or all tabs of its group.
+- **Create tasks for all work packages**: "Create tasks…" in a WBS's form creates a task in a chosen plan for each work package (in a summary element's form: each work package below it), optionally skipping work packages that already have tasks, and linking and scheduling the tasks like the work packages' dependencies. Also as the MCP tool `create_work_package_tasks`.
+
+### Changed
+
+- The "+ Task" button under a work package's connected tasks is blue, like the other "+" buttons.
+
 ## 0.2.0
 
 ### Added

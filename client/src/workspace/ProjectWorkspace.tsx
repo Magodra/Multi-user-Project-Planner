@@ -7,8 +7,11 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FunctionCompone
 import {
   DockviewReact,
   themeLight,
+  type BuiltInContextMenuItem,
   type DockviewApi,
   type DockviewReadyEvent,
+  type GetTabContextMenuItemsParams,
+  type IDockviewHeaderActionsProps,
   type IDockviewPanelHeaderProps,
   type IDockviewPanelProps,
 } from "dockview-react";
@@ -148,6 +151,10 @@ function IconTab({ api, params }: IDockviewPanelHeaderProps) {
         middleDown.current = false;
       }}
       onPointerLeave={() => (middleDown.current = false)}
+      onDoubleClick={(e) => {
+        if ((e.target as Element).closest("button")) return;
+        toggleMaximized(api.group.api);
+      }}
     >
       {kind && <ContentIcon kind={kind} />}
       <span className="dv-default-tab-content">{title}</span>
@@ -170,6 +177,71 @@ function IconTab({ api, params }: IDockviewPanelHeaderProps) {
           className="dv-svg"
         >
           <path d="M2.1 27.3L0 25.2L11.55 13.65L0 2.1L2.1 0L13.65 11.55L25.2 0L27.3 2.1L15.75 13.65L27.3 25.2L25.2 27.3L13.65 15.75L2.1 27.3Z" />
+        </svg>
+      </button>
+    </div>
+  );
+}
+
+type GroupApi = IDockviewHeaderActionsProps["api"];
+
+/** Maximize a group in the grid, or restore it; floating groups stay as they are. */
+function toggleMaximized(group: GroupApi) {
+  if (group.location.type !== "grid") return;
+  if (group.isMaximized()) group.exitMaximized();
+  else group.maximize();
+}
+
+/** The tabs' right-click menu: Dockview's built-in items. */
+const tabMenuItems = (_: GetTabContextMenuItemsParams): BuiltInContextMenuItem[] => [
+  "maximize",
+  "float",
+  "separator",
+  "close",
+  "closeOthers",
+  "closeAll",
+];
+
+/** Maximize / restore button at the right of each group's tab strip (grid groups only). */
+function GroupActions({ api, containerApi }: IDockviewHeaderActionsProps) {
+  const [maximized, setMaximized] = useState(() => api.isMaximized());
+  const [inGrid, setInGrid] = useState(() => api.location.type === "grid");
+  useEffect(() => {
+    const subs = [
+      containerApi.onDidMaximizedGroupChange(() => setMaximized(api.isMaximized())),
+      api.onDidLocationChange((e) => setInGrid(e.location.type === "grid")),
+    ];
+    setMaximized(api.isMaximized());
+    return () => subs.forEach((s) => s.dispose());
+  }, [api, containerApi]);
+  if (!inGrid) return null;
+  const label = maximized ? "Restore panel" : "Maximize panel";
+  return (
+    <div className="pp-group-actions">
+      <button
+        type="button"
+        className="pp-group-action"
+        aria-label={label}
+        aria-pressed={maximized}
+        title={`${label} (or double-click its tab)`}
+        onClick={() => toggleMaximized(api)}
+      >
+        <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden focusable="false">
+          {maximized ? (
+            <path
+              d="M6 1v5H1M10 1v5h5M6 15v-5H1M10 15v-5h5"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+            />
+          ) : (
+            <path
+              d="M1 6V1h5M15 6V1h-5M1 10v5h5M15 10v5h-5"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+            />
+          )}
         </svg>
       </button>
     </div>
@@ -651,6 +723,8 @@ export function ProjectWorkspace() {
             <DockviewReact
               components={components}
               defaultTabComponent={IconTab}
+              rightHeaderActionsComponent={GroupActions}
+              getTabContextMenuItems={tabMenuItems}
               onReady={onReady}
               theme={themeLight}
             />

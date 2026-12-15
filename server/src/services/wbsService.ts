@@ -970,7 +970,7 @@ async function saveOrder(
 }
 
 /** The nodes of one WBS: its summary elements and the project's work packages, as placed there. */
-async function nodesOf(tx: StorageAdapter, wbs: WBSProject): Promise<WBSNode[]> {
+export async function nodesOf(tx: StorageAdapter, wbs: WBSProject): Promise<WBSNode[]> {
   const summaries = (await tx.query("wbsElement", { wbsProjectId: wbs.id })).filter(
     (e) => !e.isWorkPackage,
   );
@@ -1005,7 +1005,10 @@ function newPlacement(
 }
 
 /** The dependencies shown in a WBS: between work packages (project-wide) and its own. */
-async function visibleDependencies(tx: StorageAdapter, wbs: WBSProject): Promise<WBSDependency[]> {
+export async function visibleDependencies(
+  tx: StorageAdapter,
+  wbs: WBSProject,
+): Promise<WBSDependency[]> {
   return (await tx.query("wbsDependency", { projectId: wbs.projectId })).filter(
     (d) => d.wbsProjectId === null || d.wbsProjectId === undefined || d.wbsProjectId === wbs.id,
   );

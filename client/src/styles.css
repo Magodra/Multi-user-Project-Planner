@@ -1220,3 +1220,28 @@ body:has(.pp-workspace) {
 .pp-product-links select {
   max-width: 14rem;
 }
+/* Maximize / restore button at the right of each panel group's tab strip. */
+.pp-group-actions {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  padding: 0 0.3rem;
+}
+.pp-group-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  border: none;
+  border-radius: var(--pp-radius);
+  background: transparent;
+  color: var(--pp-muted);
+  cursor: pointer;
+}
+.pp-group-action:hover,
+.pp-group-action:focus-visible {
+  background: var(--pp-border);
+  color: inherit;
+}

@@ -29,6 +29,7 @@ import {
   createActivityNetworkInput,
   createWBSDependencyInput,
   updateWBSDependencyInput,
+  createWorkPackageTasksInput,
   linkWBSElementsInput,
   createProductInput,
   updateProductInput,
@@ -77,6 +78,7 @@ export const MCP_TOOL_NAMES = [
   "link_task_to_work_package",
   "unlink_task_from_work_package",
   "list_task_work_package_links",
+  "create_work_package_tasks",
   "list_activity_networks",
   "get_activity_network",
   "create_activity_network",
@@ -519,6 +521,18 @@ export function createMcpServer(services: Services, ctx: ServiceContext): McpSer
       },
     },
     ({ projectId, ...filter }) => run(() => services.wbs.listTaskLinks(ctx, projectId, filter)),
+  );
+
+  server.registerTool(
+    "create_work_package_tasks",
+    {
+      title: "Create tasks for work packages",
+      description:
+        "Create a task in a plan for each work package of a WBS (or, with `summaryElementId`, below that summary element), in the WBS's order, each named and linked like its work package, starting at `start` with `duration` in `granularity`. `skipLinked` (default true) leaves out work packages that already have tasks in any plan. `linkDependencies` (default true) links each new task to the tasks of the work packages it depends on, in that plan, and starts it as early as these dependencies allow. Existing tasks are not changed.",
+      inputSchema: { wbsProjectId: id, ...createWorkPackageTasksInput.shape },
+    },
+    ({ wbsProjectId, ...input }) =>
+      run(() => services.items.createForWorkPackages(ctx, wbsProjectId, input)),
   );
 
   server.registerTool(

@@ -299,6 +299,18 @@ describe.each(serviceBackends)("MCP server on $name", (backend) => {
       links: [{ taskId: task.id, workPackageId: wp.id, workPackageTitle: "Dig" }],
       hidden: 0,
     });
+    const made = await ok<{ tasks: { name: string; wbsWorkPackageId: string }[]; skipped: number }>(
+      "create_work_package_tasks",
+      { wbsProjectId: first.id, planId: f.planA.id, start: MONDAY, skipLinked: false },
+    );
+    expect(made.tasks.map((t) => [t.name, t.wbsWorkPackageId])).toEqual([["Dig", wp.id]]);
+    expect(
+      await ok("create_work_package_tasks", {
+        wbsProjectId: first.id,
+        planId: f.planA.id,
+        start: MONDAY,
+      }),
+    ).toEqual({ tasks: [], skipped: 1, dependencies: 0 });
     const summary = await ok<Entity>("create_wbs_element", {
       wbsProjectId: first.id,
       title: "Ground",
@@ -314,7 +326,7 @@ describe.each(serviceBackends)("MCP server on $name", (backend) => {
 
     expect(await ok("delete_wbs_element", { elementId: wp.id })).toMatchObject({
       deletedElements: 1,
-      removedTaskLinks: 1,
+      removedTaskLinks: 2,
     });
     await ok("delete_activity_network", { networkId: network.id });
     await ok("delete_wbs_project", { wbsProjectId: second.id });

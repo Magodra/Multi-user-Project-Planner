@@ -484,6 +484,55 @@ test("the Gantt follows its panel's size after moving to a new group", async ({ 
   await expect.poll(fits).toBe(true);
 });
 
+test("maximize and restore a panel group, and float a panel from its tab menu", async ({
+  page,
+}, info) => {
+  await signIn(page);
+  const projectName = `Maximize ${info.project.name} ${Date.now()}`;
+  await addProject(page, projectName);
+  await page.getByRole("link", { name: projectName }).click();
+  await addPlan(page, "Big plan");
+  await page.getByRole("button", { name: "Big plan", exact: true }).click();
+  const tab = page.getByRole("tab", { name: "Big plan" });
+  const group = page.locator(".dv-groupview").first();
+  const box = (await group.boundingBox())!;
+  await tab.dragTo(group, { targetPosition: { x: box.width - 5, y: box.height / 2 } });
+  const groups = page.locator(".dv-groupview");
+  await expect(groups).toHaveCount(2);
+  const host = page.locator(".pp-gantt-host");
+  const dock = page.locator(".pp-dock");
+  const width = async () => (await host.boundingBox())?.width ?? 0;
+  const dockWidth = (await dock.boundingBox())!.width;
+  expect(await width()).toBeLessThan(dockWidth * 0.8);
+
+  // The button at the right of the plan's tab strip fills the workspace with it, and restores it.
+  const planGroup = groups.filter({ has: tab });
+  await planGroup.getByRole("button", { name: "Maximize panel" }).click();
+  await expect.poll(width).toBeGreaterThan(dockWidth * 0.95);
+  await planGroup.getByRole("button", { name: "Restore panel" }).click();
+  await expect.poll(width).toBeLessThan(dockWidth * 0.8);
+
+  // Double-clicking the tab does the same.
+  await tab.dblclick();
+  await expect.poll(width).toBeGreaterThan(dockWidth * 0.95);
+  await tab.dblclick();
+  await expect.poll(width).toBeLessThan(dockWidth * 0.8);
+
+  // The tab's right-click menu maximizes too, and floats the panel above the others.
+  await tab.click({ button: "right" });
+  await page.getByText("Maximize", { exact: true }).click();
+  await expect.poll(width).toBeGreaterThan(dockWidth * 0.95);
+  await tab.click({ button: "right" });
+  await page.getByText("Restore", { exact: true }).click();
+  await expect.poll(width).toBeLessThan(dockWidth * 0.8);
+  await tab.click({ button: "right" });
+  await page.getByText("Float", { exact: true }).click();
+  await expect(page.locator(".dv-resize-container")).toHaveCount(1);
+  await expect(page.locator(".dv-resize-container .pp-gantt-host")).toBeVisible();
+  // A floating group has no maximize button.
+  await expect(page.getByRole("button", { name: "Maximize panel" })).toHaveCount(1);
+});
+
 test("the task list marks external tasks", async ({ page }, info) => {
   await signIn(page);
   const projectName = `External ${info.project.name} ${Date.now()}`;
@@ -1481,6 +1530,108 @@ test("work package icons, and a new task for a work package with suggested prede
   await expect(dialog).toHaveCount(0);
   await page.getByRole("tab", { name: "Delivery", exact: true }).click();
   await expect(page.locator(".gantt_row", { hasText: "Foundation" })).toContainText("2");
+});
+
+test("create tasks in a plan for all work packages of a WBS", async ({ page }, info) => {
+  await signIn(page);
+  const projectName = `WBS tasks ${info.project.name} ${Date.now()}`;
+  await addProject(page, projectName);
+  await page.getByRole("link", { name: projectName }).click();
+  await addPlan(page, "Delivery");
+
+  await page.locator(".pp-topbar summary", { hasText: "WBS" }).click();
+  await page.getByRole("button", { name: "+ New WBS…", exact: true }).click();
+  await page.getByRole("dialog").getByLabel("Title", { exact: true }).fill("Site");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  const form = page.getByRole("complementary", { name: "WBS element" });
+  const node = (text: string) => page.locator(".grv-node", { hasText: text });
+  for (const title of ["Groundwork", "Foundation", "Roof"]) {
+    await page
+      .locator(".pp-wbs-main .pp-toolbar")
+      .getByRole("button", { name: "+ Work package", exact: true })
+      .click();
+    await expect(form.locator("h3")).toContainText("New ");
+    await form.getByLabel("Title", { exact: true }).fill(title);
+    await form.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(form.locator("h3")).toContainText(title);
+  }
+  // Groundwork comes before Foundation, and already has a task.
+  await node("Groundwork").click();
+  await node("Foundation").click({ modifiers: ["Control"] });
+  await page
+    .locator(".pp-wbs-main .pp-toolbar")
+    .getByRole("button", { name: "Link", exact: true })
+    .click();
+  await node("Groundwork").click();
+  const connected = form.getByRole("region", { name: "Connected tasks", exact: true });
+  await connected.getByRole("button", { name: "+ Task", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(node("Groundwork").locator(".pp-wbs-usage-tasks")).toHaveClass(/pp-on/);
+
+  // The WBS's form: Create tasks… for the other two, in the chosen plan, linked like their work packages.
+  await node("Site").click();
+  const wbsForm = page.getByRole("complementary", { name: "WBS", exact: true });
+  await wbsForm.getByRole("button", { name: "Create tasks…", exact: true }).click();
+  await expect(dialog.getByLabel("Plan", { exact: true })).toHaveValue(/.+/);
+  await expect(dialog.locator("select[name=tasksPlanId] option:checked")).toHaveText("Delivery");
+  await expect(
+    dialog.getByLabel("Skip work packages that already have tasks (in any plan)"),
+  ).toBeChecked();
+  await expect(dialog).toContainText("2 tasks will be created; 1 with tasks are skipped.");
+  await dialog.getByLabel("Skip work packages that already have tasks (in any plan)").uncheck();
+  await expect(dialog).toContainText("3 tasks will be created.");
+  await dialog.getByLabel("Skip work packages that already have tasks (in any plan)").check();
+  await dialog.getByRole("button", { name: "Create tasks", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(
+    page
+      .getByRole("status")
+      .filter({ hasText: "2 tasks created in Delivery, linked by 1 dependency" }),
+  ).toHaveText(
+    "2 tasks created in Delivery, linked by 1 dependency; 1 work package with tasks skipped.",
+  );
+  await expect(node("Roof").locator(".pp-wbs-usage-tasks")).toHaveClass(/pp-on/);
+
+  // A summary element's form has it too, for the work packages below it.
+  await page
+    .locator(".pp-wbs-main .pp-toolbar")
+    .getByRole("button", { name: "+ Summary", exact: true })
+    .click();
+  await expect(form.locator("h3")).toContainText("New ");
+  await form.getByLabel("Title", { exact: true }).fill("Finishing");
+  await form.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(form.locator("h3")).toContainText("Finishing");
+  await form.getByRole("button", { name: "+ Work package", exact: true }).click();
+  await expect(form.locator("h3")).toContainText("New ");
+  await form.getByLabel("Title", { exact: true }).fill("Paint");
+  await form.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(form.locator("h3")).toContainText("Paint");
+  // In the form, near the top (no scrolling), and in the node's ⋯ menu.
+  await node("Finishing").click();
+  await expect(form.getByRole("button", { name: "Create tasks…", exact: true })).toBeInViewport();
+  await page.getByRole("button", { name: "Menu: Finishing", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Create tasks…", exact: true }).click();
+  await expect(dialog).toContainText("A task for each work package below Finishing");
+  await expect(dialog).toContainText("1 task will be created.");
+  await dialog.getByRole("button", { name: "Create tasks", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(
+    page.getByRole("status").filter({ hasText: "1 task created in Delivery" }),
+  ).toBeVisible();
+
+  // In the plan: Foundation (ID 2) follows Groundwork's task (ID 1); Roof has no predecessor.
+  await page.getByRole("tab", { name: "Delivery", exact: true }).click();
+  const row = (name: string) => page.locator(".gantt_row", { hasText: name });
+  await expect(row("Foundation")).toBeVisible();
+  await expect(row("Foundation").locator(".gantt_cell").first()).toHaveText("2");
+  await expect(row("Roof").locator(".gantt_cell").first()).toHaveText("3");
+  await expect(row("Paint").locator(".gantt_cell").first()).toHaveText("4");
+  await expect(row("Foundation").locator(".gantt_cell[data-column-name=predecessors]")).toHaveText(
+    "1",
+  );
+  await expect(row("Roof").locator(".gantt_cell[data-column-name=predecessors]")).toHaveText("");
 });
 
 test("build a WBS in the graph, edit elements in the form and link a task", async ({

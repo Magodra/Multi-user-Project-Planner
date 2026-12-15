@@ -68,6 +68,7 @@ export function WBSElementForm({
   focusTitle = false,
   onFocused,
   onAddChild,
+  onCreateTasks,
   moves,
 }: {
   element: WBSNode;
@@ -92,6 +93,8 @@ export function WBSElementForm({
   onRemoveDependency(dependency: WBSDependency): void;
   /** Add a sub-element (summary elements only; omitted where the panel cannot add elements). */
   onAddChild?(isWorkPackage: boolean): void;
+  /** Open the dialog that creates a task for each work package below this summary element. */
+  onCreateTasks?(): void;
   /** Move buttons (the WBS panel; omitted in activity networks, which have no hierarchy). */
   moves?: ElementMoves;
   /** A new element: focus the title with its text selected, ready to type over. */
@@ -252,6 +255,31 @@ export function WBSElementForm({
           )}
         </fieldset>
       </form>
+      {canEdit && (
+        <div className="pp-row pp-wbs-actions">
+          {onAddChild && !element.isWorkPackage && (
+            <AddButtons busy={busy} onAdd={onAddChild} under={element.title} />
+          )}
+          {onCreateTasks && !element.isWorkPackage && (
+            <button
+              type="button"
+              onClick={onCreateTasks}
+              disabled={busy}
+              title={`Create a task in a plan for each work package below '${element.title}'`}
+            >
+              Create tasks…
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onLink}
+            disabled={busy}
+            title="Then click the element in the graph that depends on this one"
+          >
+            Link to…
+          </button>
+        </div>
+      )}
 
       {element.isWorkPackage && (
         <WorkPackageTasksSection
@@ -275,21 +303,6 @@ export function WBSElementForm({
         target={{ wbsElementId: element.id }}
         disabled={busy || !canEdit}
       />
-      {canEdit && (
-        <div className="pp-row pp-wbs-actions">
-          {onAddChild && !element.isWorkPackage && (
-            <AddButtons busy={busy} onAdd={onAddChild} under={element.title} />
-          )}
-          <button
-            type="button"
-            onClick={onLink}
-            disabled={busy}
-            title="Then click the element in the graph that depends on this one"
-          >
-            Link to…
-          </button>
-        </div>
-      )}
     </aside>
   );
 }
@@ -339,6 +352,7 @@ export function WBSProjectForm({
   onSave,
   onDelete,
   onAdd,
+  onCreateTasks,
   onClose,
 }: {
   wbs: WBSProject;
@@ -355,6 +369,8 @@ export function WBSProjectForm({
   }): void;
   onDelete(): void;
   onAdd(isWorkPackage: boolean): void;
+  /** Open the dialog that creates a task for each work package in a plan. */
+  onCreateTasks?(): void;
   onClose(): void;
 }) {
   const [name, setName] = useState(wbs.name);
@@ -462,6 +478,16 @@ export function WBSProjectForm({
       {canEdit && (
         <div className="pp-row pp-wbs-actions">
           <AddButtons busy={busy} onAdd={onAdd} under={wbs.name} />
+          {onCreateTasks && (
+            <button
+              type="button"
+              onClick={onCreateTasks}
+              disabled={busy}
+              title="Create a task in a plan for each work package of this WBS"
+            >
+              Create tasks…
+            </button>
+          )}
           <span className="pp-spacer" />
           <button type="button" className="pp-danger" onClick={onDelete} disabled={busy}>
             Delete WBS…

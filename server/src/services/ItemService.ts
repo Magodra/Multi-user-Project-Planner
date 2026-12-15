@@ -4,6 +4,7 @@ import {
   type ChangeTaskLevelInput,
   type CreateDependencyInput,
   type CreateTaskInput,
+  type CreateWorkPackageTasksInput,
   type Dependency,
   type MoveReferenceInput,
   type MoveTaskInput,
@@ -15,7 +16,10 @@ import {
   type SetPredecessorsInput,
   type Task,
   type UpdateTaskInput,
+  type WorkPackageTasksCreated,
   addCalendarUnits,
+  createWorkPackageTasksInput,
+  lagUnitOf,
   calendarDaysBetween,
   makeSchedule,
   parsePredecessors,
@@ -23,6 +27,8 @@ import {
 import {
   assertNoDependencyCycle,
   assertNotOwnActivity,
+  dependencyOrder,
+  earliestSchedule,
   missingTaskNumbers,
   normalizeDependency,
   reorderSiblings,
@@ -48,6 +54,8 @@ import { type ChangeEvent, type EventBus, perProject } from "./events.js";
 import { calendarOf } from "./lookups.js";
 import { removeProductLinks } from "./ProductService.js";
 import { assertMembers, sameIds } from "./resources.js";
+import { descendants } from "../domain/wbsTree.js";
+import { nodesOf, visibleDependencies } from "./wbsService.js";
 import { type ServiceContext, mustGet, newMeta, touch } from "./support.js";
 import {
   agreementUses,
@@ -1173,6 +1181,177 @@ export class ItemService {
     this.events.emit(await this.eventFor(saved, "link_task_to_work_package", task));
 
     return saved;
+  }
+
+  /**
+   * A task in a plan for each work package of a WBS (or, with
+   * `summaryElementId`, below one of its summary elements), in the WBS's order,
+   * at the top level and linked to its work package, all in one transaction. With
+   * `skipLinked`, work packages that already have tasks (in any plan) are left
+   * out. With `linkDependencies`, each dependency of a work package on another
+   * one (project-wide; not those with summary elements) links the new task to
+   * that work package's tasks in the plan, new or existing, and the new task
+   * starts as early as these allow (never before `start`). Existing tasks are
+   * not changed. Needs `plan.edit` on the plan and read access to the WBS.
+   */
+  async createForWorkPackages(
+    ctx: ServiceContext,
+    wbsProjectId: string,
+    rawInput: CreateWorkPackageTasksInput,
+  ): Promise<WorkPackageTasksCreated> {
+    const input = createWorkPackageTasksInput.parse(rawInput);
+    const wbs = await mustGet(this.storage, "wbsProject", wbsProjectId);
+    await this.access.require(ctx, wbs.projectId, null, "project.read");
+    const plan = await mustGet(this.storage, "plan", input.planId);
+    await this.access.require(ctx, plan.projectId, plan.id, "plan.edit");
+    const { projectId } = plan;
+    const result = await this.storage.transaction(async (tx) => {
+      const nodes = await nodesOf(tx, wbs);
+      const all = nodes.filter((n) => n.isWorkPackage);
+      let packages = all;
+      if (input.summaryElementId) {
+        const summary = nodes.find((n) => n.id === input.summaryElementId);
+        if (!summary || summary.isWorkPackage)
+          throw new ValidationError("Choose a summary element of this WBS", "not_summary_element");
+        const below = new Set(descendants(nodes, summary.id).map((n) => n.id));
+        packages = all.filter((n) => below.has(n.id));
+      }
+      let selected = packages;
+      if (input.skipLinked) {
+        selected = [];
+        for (const wp of packages)
+          if ((await tx.query("task", { wbsWorkPackageId: wp.id })).length === 0) selected.push(wp);
+      }
+      const skipped = packages.length - selected.length;
+      if (selected.length === 0) return { tasks: [], skipped, dependencies: 0, deps: [] };
+
+      const calendar = await calendarOf(tx, plan.id);
+      const chosen = new Set(selected.map((wp) => wp.id));
+      // Predecessors may be any work package of the WBS, also outside the summary element.
+      const packageIds = new Set(all.map((wp) => wp.id));
+      const wbsDeps = input.linkDependencies
+        ? (await visibleDependencies(tx, wbs)).filter(
+            (d) =>
+              chosen.has(d.toElementId) &&
+              packageIds.has(d.fromElementId) &&
+              d.fromElementId !== d.toElementId,
+          )
+        : [];
+      // The tasks already shown in the plan, per work package: predecessors too.
+      const existing = new Map<string, Task[]>();
+      for (const row of (await this.planRows(tx, plan)).values()) {
+        const wp = row.item.wbsWorkPackageId;
+        if (wp) existing.set(wp, [...(existing.get(wp) ?? []), row.item]);
+      }
+      const incoming = new Map<string, typeof wbsDeps>();
+      for (const d of wbsDeps)
+        incoming.set(d.toElementId, [...(incoming.get(d.toElementId) ?? []), d]);
+
+      // Schedule in dependency order (the WBS has no loops), WBS order among equals.
+      const order = dependencyOrder(
+        selected.map((wp) => wp.id),
+        wbsDeps.filter((d) => chosen.has(d.fromElementId)),
+      );
+      const firstNumber = await this.nextTaskNumber(tx, projectId, plan.id);
+      const firstSort = await this.nextSortOrder(tx, projectId, plan.id, null);
+      const created = new Map<string, Task>();
+      const lagOf = (d: (typeof wbsDeps)[number]) => ({
+        type: d.linkType,
+        lag: d.lagValue ?? 0,
+        lagUnit: (d.lagUnit && lagUnitOf(d.lagUnit)) || input.granularity,
+      });
+      for (const id of order) {
+        const index = selected.findIndex((wp) => wp.id === id);
+        const wp = selected[index]!;
+        const constraints = (incoming.get(id) ?? []).flatMap((d) => {
+          const preds = [...(existing.get(d.fromElementId) ?? [])];
+          const made = created.get(d.fromElementId);
+          if (made) preds.push(made);
+          return preds.map((predecessor) => ({ dep: lagOf(d), predecessor }));
+        });
+        const task: Task = {
+          ...newMeta(ctx),
+          projectId,
+          planId: plan.id,
+          parentId: null,
+          taskNumber: firstNumber + index,
+          name: wp.title,
+          notes: "",
+          sortOrder: firstSort + index,
+          ownership: "INTERNAL",
+          agreementState: "NONE",
+          wbsWorkPackageId: wp.id,
+          ...earliestSchedule(
+            input.start,
+            input.duration,
+            input.granularity,
+            constraints,
+            calendar,
+          ),
+        };
+        created.set(id, task);
+      }
+      const tasks = selected.map((wp) => created.get(wp.id)!);
+      for (const task of tasks) {
+        await tx.save("task", task);
+        await this.audit.record(tx, ctx, {
+          projectId,
+          entityType: "task",
+          entityId: task.id,
+          action: "create",
+          details: { name: task.name, wbsWorkPackageId: task.wbsWorkPackageId, wbsProjectId },
+        });
+      }
+      const deps = new Map<string, Dependency>();
+      for (const d of wbsDeps) {
+        const to = created.get(d.toElementId)!;
+        const made = created.get(d.fromElementId);
+        const preds = [...(existing.get(d.fromElementId) ?? []), ...(made ? [made] : [])];
+        for (const from of preds) {
+          const key = `${from.id}|${to.id}|${d.linkType}`;
+          if (deps.has(key)) continue;
+          const { lag, lagUnit } = lagOf(d);
+          const dep: Dependency = {
+            ...newMeta(ctx),
+            projectId,
+            planId: plan.id,
+            fromItemId: from.id,
+            toItemId: to.id,
+            type: d.linkType,
+            lag,
+            lagUnit,
+          };
+          deps.set(key, dep);
+          await tx.save("dependency", dep);
+          await this.audit.record(tx, ctx, {
+            projectId,
+            entityType: "dependency",
+            entityId: dep.id,
+            action: "create",
+            details: { fromItemId: dep.fromItemId, type: dep.type, lag, lagUnit, planId: plan.id },
+          });
+        }
+      }
+      await rollUpPlan(tx, projectId, plan.id);
+      const saved: Task[] = [];
+      for (const t of tasks) saved.push(await mustGet(tx, "task", t.id));
+      return { tasks: saved, skipped, dependencies: deps.size, deps: [...deps.values()] };
+    });
+    const { deps, ...out } = result;
+    const first = out.tasks[0];
+    if (first) {
+      // One event per project, not one per task: every open view reloads once.
+      this.events.emit(
+        perProject([projectId, wbs.projectId], {
+          entityType: "task",
+          entityId: first.id,
+          action: "create",
+          planIds: [plan.id],
+        }),
+      );
+      if (deps.length > 0) this.emitDependency(plan, first.id, "create");
+    }
+    return out;
   }
 
   /**

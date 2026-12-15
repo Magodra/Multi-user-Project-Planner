@@ -42,6 +42,7 @@ import {
   updateActivityNetworkInput,
   createWBSDependencyInput,
   updateWBSDependencyInput,
+  createWorkPackageTasksInput,
   linkWBSElementsInput,
   setTaskWBSLinkInput,
   createProductInput,
@@ -675,6 +676,10 @@ export function apiRoutes(s: Services, publicUrl?: string): Router {
   r.post("/wbs-projects/:id/dependencies/chain", async (req, res) => {
     const { elementIds } = linkWBSElementsInput.parse(req.body);
     res.status(201).json(await s.wbs.linkElements(ctxOf(req), p(req, "id"), elementIds));
+  });
+  r.post("/wbs-projects/:id/tasks", async (req, res) => {
+    const input = createWorkPackageTasksInput.parse(req.body);
+    res.status(201).json(await s.items.createForWorkPackages(ctxOf(req), p(req, "id"), input));
   });
   r.put("/wbs-dependencies/:id", async (req, res) => {
     const input = updateWBSDependencyInput.parse(req.body);

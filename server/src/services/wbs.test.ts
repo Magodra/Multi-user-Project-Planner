@@ -671,6 +671,117 @@ describe.each(serviceBackends)("WBS access on $name", (backend) => {
     expect((await items.get(f.alice, task.id)).wbsWorkPackageId ?? null).toBeNull();
   });
 
+  it("creates a task in a plan for each work package, in WBS order, linked and scheduled by dependencies", async () => {
+    const f = await createFixture(storage);
+    const { wbs, items } = f.services;
+    const w = await wbs.createWBSProject(f.admin, f.project.id, {
+      name: "W",
+      description: "",
+      projectNumber: 1,
+    });
+    const add = (title: string, isWorkPackage = true, parentId: string | null = null) =>
+      wbs.createElement(f.admin, w.id, { wbsProjectId: w.id, title, isWorkPackage, parentId });
+    const spec = await add("Spec");
+    const build = await add("Build");
+    const design = await add("Design");
+    const phase = await add("Phase", false);
+    const test = await add("Test", true, phase.id);
+    const dep = (from: string, to: string, extra: object = {}) =>
+      wbs.addDependency(f.admin, w.id, { fromElementId: from, toElementId: to, ...extra });
+    await dep(spec.id, design.id);
+    await dep(design.id, build.id, { lagValue: 2, lagUnit: "d" });
+    await dep(phase.id, build.id); // with a summary element: not used for tasks
+    // Spec already has a task in plan A: Monday 5 to Friday 9 January.
+    const specTask = await items.create(f.admin, {
+      planId: f.planA.id,
+      parentId: null,
+      name: "Spec task",
+      start: "2026-01-05T00:00:00.000Z",
+      duration: 5,
+      granularity: "days",
+      notes: "",
+      ownership: "INTERNAL",
+      wbsWorkPackageId: spec.id,
+    });
+    const input = {
+      planId: f.planA.id,
+      start: "2026-01-05T00:00:00.000Z",
+      duration: 2,
+      granularity: "days" as const,
+    };
+
+    await expect(items.createForWorkPackages(f.carol, w.id, input)).rejects.toThrow(ForbiddenError);
+    await expect(
+      items.createForWorkPackages(f.alice, w.id, { ...input, planId: f.planB.id }),
+    ).rejects.toThrow(ForbiddenError);
+
+    const result = await items.createForWorkPackages(f.alice, w.id, input);
+    expect(result.skipped).toBe(1);
+    expect(result.dependencies).toBe(2);
+    // In WBS order, numbered after the plan's tasks, at the top level, linked to their work packages.
+    expect(
+      result.tasks.map((t) => [
+        t.name,
+        t.taskNumber - specTask.taskNumber,
+        t.parentId,
+        t.wbsWorkPackageId,
+      ]),
+    ).toEqual([
+      ["Build", 1, null, build.id],
+      ["Design", 2, null, design.id],
+      ["Test", 3, null, test.id],
+    ]);
+    const byName = new Map(result.tasks.map((t) => [t.name, t]));
+    // Design after Spec (Friday 9) on Monday 12; Build two working days after Design (ends Tuesday 13).
+    expect(byName.get("Design")).toMatchObject({
+      start: "2026-01-12T00:00:00.000Z",
+      end: "2026-01-14T00:00:00.000Z",
+    });
+    expect(byName.get("Build")).toMatchObject({
+      start: "2026-01-16T00:00:00.000Z",
+      end: "2026-01-20T00:00:00.000Z",
+    });
+    expect(byName.get("Test")!.start).toBe("2026-01-05T00:00:00.000Z");
+    const view = await f.services.plans.getView(f.alice, f.planA.id);
+    const links = view.dependencies
+      .map(
+        (d) =>
+          `${view.items.find((t) => t.id === d.fromItemId)!.name}>${view.items.find((t) => t.id === d.toItemId)!.name} ${d.type}${d.lag}${d.lagUnit}`,
+      )
+      .sort();
+    expect(links).toEqual(["Design>Build FS2days", "Spec task>Design FS0days"]);
+    expect(view.dependencyIssues).toEqual([]);
+
+    // Again: every work package has a task now.
+    expect(await items.createForWorkPackages(f.alice, w.id, input)).toEqual({
+      tasks: [],
+      skipped: 4,
+      dependencies: 0,
+    });
+    // Without skipping and without dependencies: every work package, all at the start.
+    const again = await items.createForWorkPackages(f.admin, w.id, {
+      ...input,
+      planId: f.planB.id,
+      skipLinked: false,
+      linkDependencies: false,
+    });
+    expect(again.tasks.map((t) => [t.name, t.start])).toEqual(
+      ["Spec", "Build", "Design", "Test"].map((n) => [n, input.start]),
+    );
+    expect(again.dependencies).toBe(0);
+    // Below a summary element: only its work packages; a work package is refused.
+    const below = await items.createForWorkPackages(f.admin, w.id, {
+      ...input,
+      planId: f.planB.id,
+      skipLinked: false,
+      summaryElementId: phase.id,
+    });
+    expect(below.tasks.map((t) => t.name)).toEqual(["Test"]);
+    await expect(
+      items.createForWorkPackages(f.admin, w.id, { ...input, summaryElementId: spec.id }),
+    ).rejects.toThrow(/summary element/);
+  });
+
   it("lists a work package's tasks from every plan, and tells its project of changes", async () => {
     const f = await createFixture(storage);
     const { wbs, items, projects, plans } = f.services;

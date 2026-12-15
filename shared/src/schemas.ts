@@ -622,6 +622,23 @@ export const linkWBSElementsInput = z.object({
   elementIds: z.array(id).min(2),
 });
 
+/**
+ * Create a task in a plan for each work package of a WBS, in the WBS's order.
+ * `skipLinked` leaves out work packages that already have tasks (in any plan);
+ * `linkDependencies` links the new tasks like the work packages' dependencies.
+ * With `summaryElementId`, only the work packages below that summary element.
+ */
+export const createWorkPackageTasksInput = z.object({
+  planId: id,
+  summaryElementId: id.nullable().optional(),
+  skipLinked: z.boolean().default(true),
+  linkDependencies: z.boolean().default(true),
+  /** The earliest start; dependencies may move a task later. */
+  start: isoDateTime,
+  duration: z.number().min(0).default(1),
+  granularity: granularitySchema.default("days"),
+});
+
 /** Link or unlink a Task to a WBS Work Package. */
 export const setTaskWBSLinkInput = z.object({
   wbsWorkPackageId: id.nullable().default(null),
@@ -847,6 +864,7 @@ export type UpdateActivityNetworkInput = z.infer<typeof updateActivityNetworkInp
 export type CreateWBSDependencyInput = z.input<typeof createWBSDependencyInput>;
 export type UpdateWBSDependencyInput = z.infer<typeof updateWBSDependencyInput>;
 export type LinkWBSElementsInput = z.infer<typeof linkWBSElementsInput>;
+export type CreateWorkPackageTasksInput = z.input<typeof createWorkPackageTasksInput>;
 export type SetTaskWBSLinkInput = z.infer<typeof setTaskWBSLinkInput>;
 // Product types
 export type CreateProductInput = z.input<typeof createProductInput>;

@@ -25,6 +25,10 @@ const UNIT_BY_SUFFIX: Record<string, Granularity> = {
   mo: "months",
   y: "years",
 };
+/** The unit of a lag suffix ("h", "d", "w", "mo", "y"), as WBS dependencies store it. */
+export function lagUnitOf(suffix: string): Granularity | undefined {
+  return UNIT_BY_SUFFIX[suffix];
+}
 const SUFFIX_BY_UNIT = Object.fromEntries(
   Object.entries(UNIT_BY_SUFFIX).map(([k, v]) => [v, k]),
 ) as Record<Granularity, string>;

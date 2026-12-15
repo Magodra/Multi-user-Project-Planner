@@ -4,8 +4,11 @@ import {
   type Granularity,
   type Schedule,
   type WorkingCalendar,
+  addCalendarUnits,
   addWorkingLag,
   compareIso,
+  makeSchedule,
+  startOfUnit,
 } from "@planning/shared";
 import { RuleViolationError } from "./errors.js";
 
@@ -150,4 +153,92 @@ export function checkDependency(
   const required = addWorkingLag(anchor, dep.lag, dep.lagUnit, calendar);
   const actual = toStart ? successor.start : successor.end;
   return { required, actual, violated: compareIso(actual, required) < 0 };
+}
+
+/** A predecessor of a task that is still to be scheduled. */
+export interface PredecessorConstraint {
+  dep: Pick<Dependency, "type" | "lag" | "lagUnit">;
+  predecessor: Schedule;
+}
+
+/** Hard stop for stepping a start forward; far beyond any real lag. */
+const MAX_STEPS = 10_000;
+
+/**
+ * The schedule of a new task: at `from` or later, as early as every
+ * predecessor's dependency allows (see `checkDependency`). Hour and day tasks
+ * start at a working moment. Nothing else is moved.
+ */
+export function earliestSchedule(
+  from: string,
+  duration: number,
+  granularity: Granularity,
+  constraints: PredecessorConstraint[],
+  calendar: WorkingCalendar,
+): Schedule {
+  let start = startOfUnit(from, granularity);
+  for (const { dep, predecessor } of constraints) {
+    const anchor = dep.type === "FS" || dep.type === "FF" ? predecessor.end : predecessor.start;
+    const required = addWorkingLag(anchor, dep.lag, dep.lagUnit, calendar);
+    // A finish constraint: start the task's duration before the required finish.
+    const candidate =
+      dep.type === "FS" || dep.type === "SS" || duration === 0
+        ? required
+        : granularity === "hours" || granularity === "days"
+          ? addWorkingLag(required, -duration, granularity, calendar)
+          : addCalendarUnits(required, -duration, granularity);
+    if (compareIso(candidate, start) > 0) start = candidate;
+  }
+  const working = (at: string) =>
+    granularity === "hours" || granularity === "days"
+      ? addWorkingLag(addWorkingLag(at, 1, granularity, calendar), -1, granularity, calendar)
+      : at;
+  let schedule = makeSchedule(
+    working(startOfUnit(start, granularity)),
+    duration,
+    granularity,
+    calendar,
+  );
+  // Snapping to the unit may start it too early: step forward until every dependency holds.
+  for (
+    let i = 0;
+    i < MAX_STEPS &&
+    constraints.some((c) => checkDependency(c.dep, c.predecessor, schedule, calendar).violated);
+    i++
+  )
+    schedule = makeSchedule(
+      working(addCalendarUnits(schedule.start, 1, granularity)),
+      duration,
+      granularity,
+      calendar,
+    );
+  return schedule;
+}
+
+/**
+ * Ids in an order where each comes after those it depends on (`deps`: from →
+ * to, both among `ids`), otherwise in the given order. Loops are not expected
+ * (WBS dependencies have none); any left over keep the given order at the end.
+ */
+export function dependencyOrder(
+  ids: string[],
+  deps: { fromElementId: string; toElementId: string }[],
+): string[] {
+  const waiting = new Map(ids.map((id) => [id, 0]));
+  for (const d of deps) waiting.set(d.toElementId, (waiting.get(d.toElementId) ?? 0) + 1);
+  const out: string[] = [];
+  const done = new Set<string>();
+  for (let progress = true; progress && out.length < ids.length;) {
+    progress = false;
+    for (const id of ids) {
+      if (done.has(id) || (waiting.get(id) ?? 0) > 0) continue;
+      done.add(id);
+      out.push(id);
+      progress = true;
+      for (const d of deps)
+        if (d.fromElementId === id) waiting.set(d.toElementId, waiting.get(d.toElementId)! - 1);
+      break;
+    }
+  }
+  return [...out, ...ids.filter((id) => !done.has(id))];
 }
