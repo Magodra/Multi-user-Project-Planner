@@ -1,6 +1,6 @@
 {
   "name": "multi-user-project-planner",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "Web-based, multi-user project planning system with multiple plans, baselines, branching and approvals.",
   "license": "MIT",
